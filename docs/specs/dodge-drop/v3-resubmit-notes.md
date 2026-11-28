@@ -65,12 +65,15 @@ translated (a unit test checks every upgrade has it).
 Thank you for the feedback on v2.8.4. We treated "overall quality" as a call for a clearly better game, not a small
 tweak, and rebuilt the parts a new player sees first:
 
+- A new look: neon night sky. You fly a small original plane (its exhaust flame grows with speed and it banks into
+  turns) through falling storm clouds with lightning; the cloud art stays inside its hit box, so every hit is fair.
+  New logo, drifting background clouds and panel art in one consistent style.
 - Landscape and portrait layouts. On a 16:9 desktop player the whole play field stays centred at full height and the
-  score, timer, combo, goal bar, missions and shields move into large, readable side panels (checked from 800x450 to
-  1920x1080). Phones in portrait keep the familiar thumb-friendly layout.
-- New art, music and sound effects. Authored, consistent neon look with a new logo, parallax backdrop and panel art;
-  four music loops and a full set of sound effects, levelled to a consistent volume. All assets are CC0 and recorded in a
-  license manifest.
+  run clock, goal bar, graze gauge, missions and shields move into large, readable side panels (checked from 800x450
+  to 1920x1080). Phones in portrait keep the familiar thumb-friendly layout.
+- New music and sound effects. Original synth-pop main loop, a faster loop for rushes and Overdrive, a chiptune for
+  Chomp, and a full set of sound effects, levelled to a consistent volume. A 3-2-1 countdown warns before every rush.
+  Licensed assets are CC0 and recorded in a license manifest.
 - First-run tutorial. A short on-screen demonstration (ghost finger on touch, arrow keys on desktop) shows how to move,
   then disappears on the first input and is never shown again once the controls have been used.
 - Next-medal goal bar. During every run a progress bar shows the next medal (Bronze, Silver, ...) and how close you are.
@@ -78,29 +81,48 @@ tweak, and rebuilt the parts a new player sees first:
 - Bigger touch targets. Buttons and menu rows meet a minimum tap size on phones.
 - Pause menu. A pause button next to the sound icon (or Esc / P) freezes the run; leaving the tab or app pauses it
   automatically. Resume continues, End run goes straight to the results and keeps the stars collected.
-- Time is the score. No abstract points: the big number is how long you survived, and grazing blocks charges a gauge
-  that earns extra shields, so taking risks pays off in play.
+- Time is the score. No abstract points or combo multiplier: the big number is how long you survived, and the goal bar
+  counts down the seconds to the next medal ("Neon in 60 s").
+- Risk pays off. Flying close past a cloud is a near miss; every 8 near misses fill the graze gauge and grant a shield
+  (a new "Graze Charger" upgrade lowers that to 7 / 6 / 5).
+- Fairer, tighter pacing. Late-game density is capped so the screen never floods, rushes ease in over 1 s, wider
+  clouds are thicker and their hit box matches the art, and standing still for 3 s drops one aimed cloud
+  (with a warning, and only when a way through remains), so hiding in a corner is no longer a strategy.
 - Undo for boosts. Tapping an equipped next-run boost again refunds it, so a mis-tap never costs stars.
-- Clearer Shop. Upgrade cards now show what the next level gives instead of "0 px" / "0%" on level 0.
+- Clearer Shop. Upgrade cards show what the next level gives.
 
-Gameplay rules, speeds and fairness are unchanged. The build is about 4.8 MB, loads to an interactive canvas in about
-2 s on simulated Fast 4G, and uses no external URLs and no custom fullscreen button.
+The build is about 4.8 MB (re-measure before submit), loads to an interactive canvas in about 2 s on simulated Fast 4G,
+and uses no external URLs and no custom fullscreen button.
 
 ## Status
 
-Task 4.1 verification passed (all suites green; independent haiku run, PROPERTY_SEEDS=300). Store videos re-recorded
-without the local-build fullscreen button; landscape field backdrop bug fixed (commit 190a78a). Nothing submitted.
+2026-11-28: v3.11.1 is live on the own site and the owner has played it. Nothing submitted.
+
+Not ready to submit yet:
+- The store covers and videos (`games/dodge-drop/store/*.png`, `dist/store/dodge-drop/*.mp4`, made 2026-11-25) still
+  show the pre-v3.10 neon blocks, not the plane and storm clouds. They must be redone.
+- Night-sky theme phase 2 is not done: the 8 skins are still geometric shapes (Lime, Orb, Triangle, Diamond, Hexagon,
+  Star, Prism, Cyan), so a non-default skin mixes the old style into the new theme. CrazyGames asks for one coherent
+  visual style. Phase 2 = one plane design per skin, a Chomp look that fits the sky theme, then the store media.
+- The last full verification (Task 4.1, PROPERTY_SEEDS=300) was for v3.0.0; v3.1-v3.11 changed gameplay, so it must
+  be re-run on the final build.
+- Session length: Basic Launch benchmarks a 10+ min average play time, and a run lasts about 30-120 s. Decide whether
+  a session-length feature (see the plan or STATUS) goes in before submitting.
 
 ## Resubmission checklist (the user does each step; Claude stops before Submit)
 
+- [x] Owner played v3.11.1 (2026-11-28).
+- [ ] Night-sky phase 2: a plane per skin, Chomp look; owner plays it again.
+- [ ] Re-make covers (`games/dodge-drop/store/src`) and videos (`npm run store-video -- dodge-drop`) from the final build.
+- [ ] Re-run full verification (all suites, PROPERTY_SEEDS=300) by an independent agent; re-measure build size.
+- [ ] Update "What changed since v2.8.4" above if phase 2 or new features land.
 - [ ] Listening check: `games/dodge-drop/assets/README.md` "Listening checklist (Task 3.9)" on
       https://kyoangel.github.io/game_kyo/dodge-drop/ (music seams, rush/overdrive switches, each SFX).
-- [ ] Look at the store media: `games/dodge-drop/store/*.png` and `dist/store/dodge-drop/*.mp4`
-      (re-create videos with `npm run store-video -- dodge-drop` if `dist/` was cleaned).
+- [ ] Look at the new store media: `games/dodge-drop/store/*.png` and `dist/store/dodge-drop/*.mp4`.
 - [ ] CrazyGames Preview tool (https://crazygames.com/preview): portrait and landscape, 800x450 and 1920x1080
       iframe sizes, ad blocker on, mobile via QR.
 - [ ] Progress Save option ticked ("Yes, using the Data Module"), orientation BOTH.
-- [ ] Upload `dist/portals/crazygames/dodge-drop/` (or `dist/release/dodge-drop-crazygames-v3.0.0.zip`), assets/ path preserved.
+- [ ] Upload `dist/portals/crazygames/dodge-drop/` (or the `dist/release/dodge-drop-crazygames-v<version>.zip` of the final build), assets/ path preserved.
 - [ ] Covers and videos attached; "What changed since v2.8.4" pasted into the submission notes.
 - [ ] Confirm whether the old listing/slug is reused and any cooldown (UNVERIFIED): developer portal or CrazyGames support.
 - [ ] Run `/publish-crazygames dodge-drop` (it fills the portal and stops before Submit); the USER clicks Submit.
