@@ -2,14 +2,14 @@
 
 > **For Agent:** Execute this plan task-by-task. Follow each step exactly, verify test results before proceeding, and commit after each task.
 > **TDD Rule:** No production code without a failing test first.
-> **Dispatch note (AGENTS.md):** Do not call Agent/Workflow/Task from inside an executing subagent. Verification of your own work (Phase D Task 17) is done by a fresh agent dispatched by the commander, never by the author.
+> **Dispatch note (AGENTS.md):** Do not call Agent/Workflow/Task from inside an executing subagent. Verification of your own work (Phase D Task 18) is done by a fresh agent dispatched by the commander, never by the author.
 > **Commit trailer:** every commit message ends with `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>` (harness attribution reminder).
 
 **Goal:** Make Neon Rush (`games/dodge-drop`, v3.11.1) visually coherent and cuter, and lengthen sessions (more runs per session, a reason to survive past 60 s and 120 s), then prepare the v3.12.0 CrazyGames resubmission package.
 **Architecture:** Pure, vitest-tested logic modules (`planeDesigns.ts`, `almostThere.ts`, `zones.ts`, `zoneCloud.ts`) feed thin Phaser rendering code (`skyArt.ts`, `playArt.ts`, `results.ts`, `PlayScene.ts`). Zone clouds are produced inside `SpawnScheduler.planOne` BEFORE the fairness prune, and `firstDeadEnd` is taught a conservative envelope for sideways drift, so the existing "a way through always remains" guarantee still holds. All randomness for zone behaviour comes from a pure hash of the spawn time, so seeded runs stay reproducible and the main RNG stream is untouched.
 **Tech Stack:** TypeScript, Phaser 3, vitest (colocated `*.test.ts`), Playwright smoke, npm workspaces.
 **Complexity Path:** `Simplified TDD path` (see Recommended Delivery Path below).
-**Status:** Draft
+**Status:** In progress (Batch 1 of Phase A done 2026-11-29: Tasks 1-3; see Progress log at the end)
 
 ---
 
@@ -1460,3 +1460,12 @@ The EXCEPTION tasks (4, 5, 8, 14 rendering; 15 configuration; 16, 17 generated) 
 - [ ] `npm run typecheck`, `npm run test:smoke`, `npm run test:rwd`, `npm run test:site`, `npm run test:portals` green, verified by an independent agent.
 - [ ] `game.json` is 3.12.0; resubmit notes changelog, "What changed since v2.8.4" and checklist updated; covers and videos re-made and reviewed by the owner.
 - [ ] Pushed, CI deploy green, live site confirmed at 3.12.0; owner has played it; Submit is clicked by the owner only.
+
+## Progress log
+
+### Batch 1 (Tasks 1-3) - done 2026-11-29
+- Task 1 `a633b1a`: new `games/dodge-drop/src/planeDesigns.ts`, `planeDesigns.test.ts` (as planned, verbatim).
+- Task 2 `4f83dc3`: `chompMouth` + `Mouth` appended to `planeDesigns.ts`; 3 tests; `MOUTH_OPEN_RY` / `MOUTH_SHUT_RY` constants.
+- Task 3 `58afac9`: `src/strings.ts` skin names retitled en + zh-TW (Classic/Sprout/Bubble/Paper Dart/Gem/Honeycomb/Starwing/Prism; 經典/嫩芽/泡泡/紙飛機/寶石/蜂巢/星翼/稜鏡); `strings.test.ts` unique-names block. Old-name grep: only hit left is `docs/specs/dodge-drop/v3-resubmit-notes.md:104` (historical todo) - handle in Task 15. `medal.diamond` / 鑽石杯 are medal names, unrelated.
+- Verification (commander re-run): `npm run typecheck` 0 errors; `npm test` 81 files / 681 tests passed (baseline 80 / 667). Inline review of diff: no issues.
+- Deviations: none. Plan typo fixed: dispatch note now points at Task 18 for independent verification.
