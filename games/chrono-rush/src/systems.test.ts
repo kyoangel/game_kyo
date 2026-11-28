@@ -28,10 +28,13 @@ import {
   computeScore,
   defaultMeta,
   isArmorUnlocked,
+  isBossRushUnlocked,
   isGoddessHeroUnlocked,
+  isPrinceHeroUnlocked,
   isShieldUnlocked,
   isWeaponUnlocked,
   markGoddessIntroSeen,
+  recordBossRushClear,
   recordStageClear,
   resolveHeroAppearance,
   sanitizeMeta,
@@ -48,15 +51,18 @@ import {
   type MetaSave,
 } from './meta.ts';
 import {
+  applyPrinceKillGrowth,
   bossBonusDamageMult,
   buyBattleElixir,
   buyInnHeal,
   canEasilyBeatBoss,
   createHeroStats,
   grantRewards,
+  makeBossRushEnemy,
   makeEnemy,
   polishArmor,
   polishWeapon,
+  prepareBossRushHero,
   resolveBossDashHit,
   resolveBumpClash,
   totalAtk,
@@ -259,10 +265,11 @@ describe('chrono-rush bump combat, blacksmith polish & paid inn heal', () => {
     expect(hit1.enemyDamageDealt).toBe(33);
     expect(hit1.remainingEnemyHp).toBe(35);
 
-    // Overworld Dash-Slash deals 1.5x damage (33 * 1.5 = 50)
+    // Overworld Dash-Slash deals 1.5x damage (33 * 1.5 = 50) and takes 0 contact counter-damage
     const dashHit = resolveBumpClash(hero, goblin.hp, goblin, () => 0.99, true);
     expect(dashHit.enemyDamageDealt).toBe(50);
     expect(dashHit.remainingEnemyHp).toBe(18);
+    expect(dashHit.heroDamageTaken).toBe(0);
   });
 
   it('ascends any owned gear to endgame stats only after all gear in that category is owned', () => {
@@ -329,26 +336,57 @@ describe('chrono-rush bump combat, blacksmith polish & paid inn heal', () => {
     expect(hero.hp).toBe(hero.maxHp);
     expect(hero.gold).toBeLessThan(beforeGold);
 
-    // Battle Elixir gold sink scales Boss DMG multiplier
-    hero.gold = 500;
+    // Battle Elixir gold sink scales Boss DMG multiplier and caps at 4 purchases per run
+    hero.gold = 9999;
     expect(buyBattleElixir(hero, 1)).toBe(true);
     expect(buyBattleElixir(hero, 1)).toBe(true);
     expect(bossBonusDamageMult(hero)).toBeCloseTo(1.3, 5);
+    expect(buyBattleElixir(hero, 1)).toBe(true);
+    expect(buyBattleElixir(hero, 1)).toBe(true);
+    expect(buyBattleElixir(hero, 1)).toBe(false);
+    expect(bossBonusDamageMult(hero)).toBeCloseTo(1.6, 5);
   });
 
-  it('deals 1.5x crit damage and reduced counter-damage when dash-slashing the boss', () => {
+  it('deals 1.5x crit damage with 0 contact damage when dash-slashing the boss', () => {
     const hero = createHeroStats({ ...defaultMeta(), ranks: { ...defaultMeta().ranks, atk: 6, def: 4 } });
     const boss = makeEnemy('demonLord', 1);
     const normal = resolveBossDashHit(hero, boss.hp, boss, false, 0, () => 0.99);
     const dash = resolveBossDashHit(hero, boss.hp, boss, true, 0, () => 0.99);
     expect(dash.dmgToBoss).toBeGreaterThan(normal.dmgToBoss);
-    expect(dash.dmgToHero).toBeLessThanOrEqual(normal.dmgToHero);
+    expect(dash.dmgToHero).toBe(0);
+    expect(normal.dmgToHero).toBeGreaterThan(0);
 
-    // Deterministic crit + evasion check
-    const lucky = resolveBossDashHit(hero, boss.hp, boss, true, 0, () => 0.0);
+    // Deterministic crit + evasion check on non-dash contact
+    const lucky = resolveBossDashHit(hero, boss.hp, boss, false, 0, () => 0.0);
     expect(lucky.critTriggered).toBe(true);
     expect(lucky.evaded).toBe(true);
     expect(lucky.dmgToHero).toBe(0);
+
+    // Void Scythe lifesteal is capped at 6% Max HP per boss hit (no immortal face-tanking)
+    const voidHero = createHeroStats({
+      ...defaultMeta(),
+      maxUnlockedLoop: 50,
+      ownedWeapons: ['wood', 'void'],
+      equippedWeapon: 'void',
+      ranks: { ...defaultMeta().ranks, atk: 10, def: 10 },
+    });
+    prepareBossRushHero(voidHero);
+    const bigBoss = makeBossRushEnemy(5);
+    const voidHit = resolveBossDashHit(voidHero, bigBoss.hp, bigBoss, true, 5, () => 0.0);
+    expect(voidHit.lifestealHealed).toBeGreaterThan(0);
+    expect(voidHit.lifestealHealed).toBeLessThanOrEqual(Math.round(voidHero.maxHp * 0.06));
+
+    // Thunder Axe triggers bonus lightning bolt damage on boss dash-slashes
+    const thunderHero = createHeroStats({
+      ...defaultMeta(),
+      maxUnlockedLoop: 50,
+      ownedWeapons: ['wood', 'thunder'],
+      equippedWeapon: 'thunder',
+      ranks: { ...defaultMeta().ranks, atk: 10 },
+    });
+    prepareBossRushHero(thunderHero);
+    const thunderHit = resolveBossDashHit(thunderHero, bigBoss.hp, bigBoss, true, 2, () => 0.99);
+    expect(thunderHit.lightningDmg).toBeGreaterThan(0);
   });
 
   it('flags canEasilyBeatBoss false at level 1 and true when well-geared', () => {
@@ -363,5 +401,64 @@ describe('chrono-rush bump combat, blacksmith polish & paid inn heal', () => {
       ranks: { ...defaultMeta().ranks, atk: 5, def: 5, startLv: 5 },
     });
     expect(canEasilyBeatBoss(geared, boss.hp, boss)).toBe(true);
+  });
+
+  it('unlocks Boss Rush after clearing Stage 50 without creating Stage 51, tracks best streak, and prepares LV25 MAX-polish hero', () => {
+    const locked = { ...defaultMeta(), loop: 50, maxUnlockedLoop: 50 };
+    expect(isBossRushUnlocked(locked)).toBe(false);
+
+    const unlocked = recordStageClear(locked, 50, 10);
+    expect(unlocked.maxUnlockedLoop).toBe(50);
+    expect(unlocked.loop).toBe(50);
+    expect(isBossRushUnlocked(unlocked)).toBe(true);
+
+    const first = recordBossRushClear(unlocked, 6);
+    expect(first.isNewBest).toBe(true);
+    expect(first.meta.bossRushBestSlain).toBe(6);
+
+    const lower = recordBossRushClear(first.meta, 4);
+    expect(lower.isNewBest).toBe(false);
+    expect(lower.meta.bossRushBestSlain).toBe(6);
+
+    const hero = createHeroStats({ ...unlocked, activeBoosts: ['chronoDust', 'slayerOil'] }, { ignoreBoosts: true });
+    expect(hero.shrineBossBonus).toBe(0);
+    expect(hero.runDurationSec).toBe(30);
+    prepareBossRushHero(hero);
+    expect(hero.level).toBe(25);
+    expect(hero.weaponPolishLv).toBe(MAX_POLISH_LV);
+    expect(hero.armorPolishLv).toBe(MAX_POLISH_LV);
+    expect(hero.hp).toBe(hero.maxHp);
+
+    const w1 = makeBossRushEnemy(1);
+    const w5 = makeBossRushEnemy(5);
+    expect(w5.hp).toBeGreaterThan(w1.hp);
+    expect(w5.atk).toBeGreaterThan(w1.atk);
+  });
+
+  it('unlocks Demon Prince (Alucard Jr.) after Stage 50 with glass-cannon stats, double jump, village block & kill-forging', () => {
+    const locked = { ...defaultMeta(), loop: 50, maxUnlockedLoop: 50 };
+    expect(isPrinceHeroUnlocked(locked)).toBe(false);
+    expect(selectHeroCharacter(locked, 'prince')).toBeNull();
+
+    const unlocked = recordStageClear(locked, 50, 12);
+    expect(isPrinceHeroUnlocked(unlocked)).toBe(true);
+    const asPrince = selectHeroCharacter(unlocked, 'prince')!;
+    expect(activeHeroCharacter(asPrince)).toBe('prince');
+
+    const baseHero = createHeroStats(unlocked);
+    const princeHero = createHeroStats(asPrince);
+    expect(totalAtk(princeHero)).toBeGreaterThan(totalAtk(baseHero));
+    expect(princeHero.dashCooldownMs).toBeLessThan(baseHero.dashCooldownMs);
+    expect(princeHero.maxHp).toBeLessThan(baseHero.maxHp);
+    expect(princeHero.maxArenaJumps).toBe(2);
+    expect(princeHero.canEnterVillage).toBe(false);
+
+    // Every 3 kills polishes weapon & armor (+1 up to LV 5 at 15 kills); every 5 kills grants +10% Boss DMG (up to +40% at 20 kills)
+    for (let k = 1; k <= 20; k++) {
+      applyPrinceKillGrowth(princeHero, k);
+    }
+    expect(princeHero.weaponPolishLv).toBe(MAX_POLISH_LV);
+    expect(princeHero.armorPolishLv).toBe(MAX_POLISH_LV);
+    expect(bossBonusDamageMult(princeHero)).toBeCloseTo(1.4, 5);
   });
 });

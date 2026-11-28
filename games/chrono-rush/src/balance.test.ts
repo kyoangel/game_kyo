@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { diagnoseDefeat } from './balance.ts';
-import { CHAPTERS, formatChapterTitle, getChapterForLoop, getCycleForLoop, getLoopForCycleCell, resolveObstacleCollision } from './chapters.ts';
+import { CHAPTERS, formatChapterTitle, getBossRushStage, getChapterForLoop, getCycleForLoop, getLoopForCycleCell, resolveObstacleCollision } from './chapters.ts';
 import { ARMOR_CATALOG, MAX_POLISH_LV, WEAPON_CATALOG } from './gear.ts';
 import { computeCrystalReward, defaultMeta, type MetaSave } from './meta.ts';
 import { bossFireballDamage, createHeroStats, grantRewards, makeEnemy, resolveBossDashHit, resolveBumpClash } from './systems.ts';
@@ -55,6 +55,11 @@ describe('chrono-rush 3 chapters (Loop 1..15) balance & structure', () => {
     const ch5 = CHAPTERS.find((c) => c.id === 'celestial-fall')!;
     const upperRiskMobs = ch5.enemySpawns.filter((s) => s.y < 260);
     expect(upperRiskMobs.length).toBeGreaterThanOrEqual(6);
+
+    // Boss Rush cycles through all 5 bosses and escalates Evo tier every 5 waves
+    expect(getBossRushStage(1)).toMatchObject({ chapter: { bossKind: 'demon' }, episodeIndex: 1, isFinale: false });
+    expect(getBossRushStage(5)).toMatchObject({ chapter: { bossKind: 'voidSeraph' }, episodeIndex: 1, isFinale: true });
+    expect(getBossRushStage(6)).toMatchObject({ chapter: { bossKind: 'demon' }, episodeIndex: 2, isTrueMode: true });
 
     // Camp cycle paging helpers map seamlessly between loop numbers and (cycle, chapterOffset, ep) cells
     expect(getCycleForLoop(1)).toBe(0);

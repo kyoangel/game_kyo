@@ -31,8 +31,27 @@ export const BALANCE = {
   baseRunSeconds: 30,
   reviveBonusSeconds: 10,
   goddessBonusSeconds: 10, // Fallen Goddess: +10s starting time, but village does not pause clock
+  princeAtkMult: 1.25, // Son of Demon Lord (Alucard Jr.): +25% ATK
+  princeDashCdMult: 0.75, // -25% Dash CD
+  princeMaxHpMult: 0.65, // -35% Max HP (Glass Cannon)
+  princeKillsPerPolish: 3, // Every 3 overworld kills -> +1 Weapon & Armor Polish (LV 5 MAX at 15 kills)
+  princeKillsPerBloodlust: 5, // Every 5 overworld kills -> +10% Boss DMG (max +40% at 20 kills)
+  princeBloodlustMaxStacks: 4,
   crystalReviveCost: 100,
   timeUpgradeSecPerRank: 3, // Chrono Hourglass: +3s per rank (max 5 -> 45s)
+
+  // Boss Rush Mode (unlocked after clearing Stage 50)
+  bossRushStartLevel: 25,
+  bossRushKillBonusSec: 8,
+  bossRushKillHealRatio: 0.35,
+  bossRushHp: (wave: number): number => {
+    const w = Math.max(1, Math.floor(wave));
+    return Math.round(12000 + (w - 1) * 2000 + Math.pow(w - 1, 1.25) * 280);
+  },
+  bossRushAtk: (wave: number): number => {
+    const w = Math.max(1, Math.floor(wave));
+    return Math.round(340 + (w - 1) * 24);
+  },
 
   // Skin Mastery bonus: rewards collecting LV 5 polished skins without breaking late-game math
   weaponSkinAtkPct: 0.04, // +4% ATK per unlocked weapon skin (max 7 -> +28%)

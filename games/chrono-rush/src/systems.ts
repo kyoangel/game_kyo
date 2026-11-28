@@ -10,6 +10,7 @@ import {
   getWeaponSpec,
   goldPriceScale,
   innHealCost,
+  MAX_ELIXIR_STACKS,
   MAX_POLISH_LV,
   weaponPolishCost,
   type ArmorId,
@@ -52,7 +53,10 @@ export interface HeroStats {
   critChance: number; // 0..0.85
   evaChance: number; // 0..0.65
   heroCharacter: HeroCharacter;
+  atkMult: number; // 1.25 for Demon Prince, 1 otherwise
   villagePausesClock: boolean;
+  canEnterVillage: boolean;
+  maxArenaJumps: number; // 2 for Demon Prince (double jump!), 1 otherwise
   runDurationSec: number;
   moveSpeed: number;
   dashCooldownMs: number;
@@ -75,9 +79,9 @@ export function xpNeededForLevel(level: number): number {
   return Math.round(12 + (level - 1) * 9 + Math.pow(level - 1, 1.35) * 3);
 }
 
-export function createHeroStats(meta: MetaSave): HeroStats {
+export function createHeroStats(meta: MetaSave, opts?: { ignoreBoosts?: boolean }): HeroStats {
   const { ranks, equippedWeapon, equippedArmor, unlockedWeaponSkins, unlockedArmorSkins } = meta;
-  const boosts = FEATURES.preRunBoosts && isBoostsUnlocked(meta) ? meta.activeBoosts : [];
+  const boosts = !opts?.ignoreBoosts && FEATURES.preRunBoosts && isBoostsUnlocked(meta) ? meta.activeBoosts : [];
   const hasSpeedPact = boosts.includes('speedPact');
   const hasChronoDust = boosts.includes('chronoDust');
   const hasSlayerOil = boosts.includes('slayerOil');
@@ -100,9 +104,14 @@ export function createHeroStats(meta: MetaSave): HeroStats {
   const armorSkinMult = 1 + unlockedArmorSkins.length * BALANCE.armorSkinDefHpPct;
   const startLv = 1 + ranks.startLv;
 
+  const heroCharacter = activeHeroCharacter(meta);
+  const isGoddess = heroCharacter === 'goddess';
+  const isPrince = heroCharacter === 'prince';
+
   const rawMaxHp = 55 + (startLv - 1) * 14 + ranks.def * 15 + aStats.baseHp + sStats.hpBonus;
   const guardianHpMult = shield?.passive === 'guardian' ? 1.15 : 1;
-  const maxHp = Math.round(rawMaxHp * armorSkinMult * guardianHpMult);
+  const princeHpMult = isPrince ? BALANCE.princeMaxHpMult : 1;
+  const maxHp = Math.max(25, Math.round(rawMaxHp * armorSkinMult * guardianHpMult * princeHpMult));
   const atk = 11 + (startLv - 1) * 4 + ranks.atk * 3 + wStats.baseAtk;
   const def = 3 + (startLv - 1) * 2 + ranks.def * 2 + aStats.baseDef + sStats.defBonus;
 
@@ -114,7 +123,7 @@ export function createHeroStats(meta: MetaSave): HeroStats {
     : 0;
 
   let speedMult = (1 + ranks.spd * 0.1) * (hasSpeedPact ? 1.2 : 1);
-  let dashCdMult = hasSpeedPact ? 0.75 : 1;
+  let dashCdMult = (hasSpeedPact ? 0.75 : 1) * (isPrince ? BALANCE.princeDashCdMult : 1);
   if (weapon.passive === 'swiftStride') {
     speedMult *= 1.15;
     dashCdMult *= 0.85;
@@ -134,8 +143,6 @@ export function createHeroStats(meta: MetaSave): HeroStats {
     (armor.passive === 'fortress' ? 0.18 : 0) + (shield?.passive === 'bulwark' ? 0.12 : 0),
   );
   const shrineBossBonus = (hasSlayerOil ? 0.35 : 0) + (armor.passive === 'berserk' ? 0.15 : 0);
-  const heroCharacter = activeHeroCharacter(meta);
-  const isGoddess = heroCharacter === 'goddess';
   const bonusTimeSec = (armor.passive === 'chrono' ? 5 : 0) + (isGoddess ? BALANCE.goddessBonusSeconds : 0);
   const xpMult = 1 + ranks.xp * 0.2 + (weapon.passive === 'bounty' ? 0.25 : 0);
   const goldMult = 1 + ranks.gold * BALANCE.greedBonusPerRank + (weapon.passive === 'bounty' ? 0.25 : 0) + (armor.passive === 'traveler' ? 0.15 : 0);
@@ -168,7 +175,10 @@ export function createHeroStats(meta: MetaSave): HeroStats {
     critChance,
     evaChance,
     heroCharacter,
+    atkMult: isPrince ? BALANCE.princeAtkMult : 1,
     villagePausesClock: !isGoddess,
+    canEnterVillage: !isPrince,
+    maxArenaJumps: isPrince ? 2 : 1,
     runDurationSec: BALANCE.baseRunSeconds + ranks.time * BALANCE.timeUpgradeSecPerRank + (hasChronoDust ? 8 : 0) + bonusTimeSec,
     moveSpeed: Math.round(baseSpeed),
     dashCooldownMs: Math.max(360, Math.round(baseDashCd)),
@@ -179,12 +189,67 @@ export function createHeroStats(meta: MetaSave): HeroStats {
 
 export function totalAtk(hero: HeroStats): number {
   const wStats = effectiveWeaponStats(hero.weaponId, hero.weaponAscended);
-  return Math.round((hero.atk + hero.weaponPolishLv * wStats.polishAtkPerLv) * hero.weaponSkinMult);
+  return Math.round((hero.atk + hero.weaponPolishLv * wStats.polishAtkPerLv) * hero.weaponSkinMult * hero.atkMult);
 }
 
 export function totalDef(hero: HeroStats): number {
   const aStats = effectiveArmorStats(hero.armorId, hero.armorAscended);
   return Math.round((hero.def + hero.armorPolishLv * aStats.polishDefPerLv) * hero.armorSkinMult);
+}
+
+/**
+ * Demon Prince (Alucard Jr.) cannot enter villages; instead, slaying overworld mobs forges his gear & fuels Bloodlust:
+ * - Every 3 kills: +1 Weapon & Armor Polish (LV 5 MAX at 15 kills!)
+ * - Every 5 kills: +10% Boss DMG (up to +40% at 20 kills!)
+ */
+export function applyPrinceKillGrowth(
+  hero: HeroStats,
+  totalKills: number,
+): { polishedWeapon: boolean; hitMaxWeapon: boolean; polishedArmor: boolean; hitMaxArmor: boolean; gainedBloodlust: boolean } {
+  const out = { polishedWeapon: false, hitMaxWeapon: false, polishedArmor: false, hitMaxArmor: false, gainedBloodlust: false };
+  if (hero.heroCharacter !== 'prince' || totalKills <= 0) return out;
+
+  if (totalKills % BALANCE.princeKillsPerPolish === 0) {
+    if (hero.weaponPolishLv < MAX_POLISH_LV) {
+      hero.weaponPolishLv += 1;
+      out.polishedWeapon = true;
+      out.hitMaxWeapon = hero.weaponPolishLv >= MAX_POLISH_LV;
+    }
+    if (hero.armorPolishLv < MAX_POLISH_LV) {
+      hero.armorPolishLv += 1;
+      out.polishedArmor = true;
+      out.hitMaxArmor = hero.armorPolishLv >= MAX_POLISH_LV;
+    }
+  }
+  if (totalKills % BALANCE.princeKillsPerBloodlust === 0 && hero.elixirStacks < BALANCE.princeBloodlustMaxStacks) {
+    hero.elixirStacks += 1;
+    out.gainedBloodlust = true;
+  }
+  return out;
+}
+
+/** Prepares a HeroStats snapshot for Boss Rush Mode: LV 25, MAX weapon & armor polish, full HP. */
+export function prepareBossRushHero(hero: HeroStats): void {
+  while (hero.level < BALANCE.bossRushStartLevel) {
+    grantRewards(hero, hero.xpToNext, 0);
+  }
+  hero.weaponPolishLv = MAX_POLISH_LV;
+  hero.armorPolishLv = MAX_POLISH_LV;
+  hero.hp = hero.maxHp;
+}
+
+/** Creates a Boss Rush wave enemy (cycles all 5 Bosses with escalating HP & ATK). */
+export function makeBossRushEnemy(wave: number): EnemySpec {
+  return {
+    id: 'demonLord',
+    zone: 4,
+    hp: BALANCE.bossRushHp(wave),
+    atk: BALANCE.bossRushAtk(wave),
+    def: 0,
+    xp: 0,
+    gold: 0,
+    isBoss: true,
+  };
 }
 
 export function makeEnemy(id: EnemySpec['id'], loop: number): EnemySpec {
@@ -290,7 +355,21 @@ export function resolveBumpClash(
     };
   }
 
-  // Surviving enemy counter-attacks once
+  // Surviving enemy counter-attacks only when hero walks into it without dashing (Dash-Slash avoids contact damage!)
+  if (isDashing) {
+    return {
+      heroSurvived: true,
+      enemyDefeated: remainingEnemyHp <= 0,
+      heroDamageTaken: 0,
+      enemyDamageDealt: dealt,
+      remainingEnemyHp,
+      oneShot: false,
+      critTriggered,
+      evaded: false,
+      lifestealHealed,
+    };
+  }
+
   const evaded = rng() < hero.evaChance;
   const minMobDmg = Math.max(1, Math.round(enemy.atk * BALANCE.mobMinAtkRatio));
   const rawCounter = Math.max(minMobDmg, enemy.atk - hDef);
@@ -348,6 +427,7 @@ export function polishArmor(hero: HeroStats, loop = 1): { ok: boolean; hitMax: b
 }
 
 export function buyBattleElixir(hero: HeroStats, loop = 1): boolean {
+  if (hero.elixirStacks >= MAX_ELIXIR_STACKS) return false;
   const cost = elixirCost(hero.elixirStacks, loop);
   if (hero.gold < cost) return false;
   hero.gold -= cost;
@@ -356,7 +436,8 @@ export function buyBattleElixir(hero: HeroStats, loop = 1): boolean {
 }
 
 export function bossBonusDamageMult(hero: HeroStats): number {
-  return 1 + hero.elixirStacks * 0.15 + hero.shrineBossBonus;
+  const perStack = hero.heroCharacter === 'prince' ? 0.1 : 0.15;
+  return 1 + hero.elixirStacks * perStack + hero.shrineBossBonus;
 }
 
 export function bossComboMultiplier(combo: number, heroic = false): number {
@@ -388,6 +469,7 @@ export function resolveBossDashHit(
   critTriggered: boolean;
   evaded: boolean;
   lifestealHealed: number;
+  lightningDmg: number;
 } {
   const lowHpBoost = hero.weaponPassive === 'lifesteal' && hero.hp <= hero.maxHp * 0.5 ? 1.25 : 1;
   const baseDmg = Math.max(2, Math.round((totalAtk(hero) - boss.def) * lowHpBoost));
@@ -395,19 +477,29 @@ export function resolveBossDashHit(
   const critMult = critTriggered ? (hero.weaponPassive === 'critBurst' ? 1.85 : 1.5) : 1;
   const comboMult = bossComboMultiplier(combo, hero.weaponPassive === 'heroic');
   const mult = (dashing ? 1.5 : 1) * comboMult * critMult * bossBonusDamageMult(hero);
-  const dmgToBoss = Math.min(bossHp, Math.round(baseDmg * mult));
+  const rawMain = Math.round(baseDmg * mult);
+  const lightningDmg =
+    hero.weaponPassive === 'chainLightning' && dashing
+      ? Math.max(4, Math.round(totalAtk(hero) * 0.25 * comboMult * bossBonusDamageMult(hero)))
+      : 0;
+  const dmgToBoss = Math.min(bossHp, rawMain + lightningDmg);
   const remainingBossHp = Math.max(0, bossHp - dmgToBoss);
-  const lifestealHealed = hero.weaponPassive === 'lifesteal' ? Math.max(3, Math.round(dmgToBoss * 0.1)) : 0;
+  const maxLifesteal = Math.max(4, Math.round(hero.maxHp * 0.06));
+  const lifestealHealed =
+    hero.weaponPassive === 'lifesteal' ? Math.min(maxLifesteal, Math.max(3, Math.round(dmgToBoss * 0.03))) : 0;
   if (remainingBossHp <= 0) {
-    return { dmgToBoss, dmgToHero: 0, remainingBossHp: 0, bossDefeated: true, heroSurvived: true, critTriggered, evaded: false, lifestealHealed };
+    return { dmgToBoss, dmgToHero: 0, remainingBossHp: 0, bossDefeated: true, heroSurvived: true, critTriggered, evaded: false, lifestealHealed, lightningDmg };
+  }
+  // Dash-Slash avoids Boss contact counter-damage; walking into the Boss without dashing still hurts!
+  if (dashing) {
+    return { dmgToBoss, dmgToHero: 0, remainingBossHp, bossDefeated: false, heroSurvived: true, critTriggered, evaded: false, lifestealHealed, lightningDmg };
   }
   const evaded = rng() < hero.evaChance;
   const minMelee = Math.max(1, Math.round(boss.atk * BALANCE.bossMeleeMinAtkRatio));
   const rawTaken = Math.max(minMelee, boss.atk - totalDef(hero));
-  const afterDash = dashing ? Math.max(1, Math.round(rawTaken * 0.6)) : rawTaken;
-  const dmgToHero = evaded ? 0 : Math.max(1, Math.round(afterDash * (1 - hero.damageReduction)));
+  const dmgToHero = evaded ? 0 : Math.max(1, Math.round(rawTaken * (1 - hero.damageReduction)));
   const heroSurvived = hero.hp - dmgToHero > 0;
-  return { dmgToBoss, dmgToHero, remainingBossHp, bossDefeated: false, heroSurvived, critTriggered, evaded, lifestealHealed };
+  return { dmgToBoss, dmgToHero, remainingBossHp, bossDefeated: false, heroSurvived, critTriggered, evaded, lifestealHealed, lightningDmg };
 }
 
 /** Returns true when hero's current ATK/DEF/HP can comfortably defeat the Demon Lord with dash-slashes. */

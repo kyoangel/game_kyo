@@ -8,7 +8,9 @@ import { ARMOR_CATALOG, WEAPON_CATALOG } from './gear.ts';
 import {
   defaultMeta,
   isBoostsUnlocked,
+  isBossRushUnlocked,
   markGoddessIntroSeen,
+  MAX_ADVENTURE_LOOP,
   resolveHeroAppearance,
   sanitizeMeta,
   selectHeroCharacter,
@@ -18,7 +20,7 @@ import {
   type MetaSave,
 } from './meta.ts';
 import { ensureHeroAppearance } from './pixelArt.ts';
-import { META_SAVE_KEY } from './PlayScene.ts';
+import { META_SAVE_KEY, RUN_MODE_KEY } from './PlayScene.ts';
 
 export const TITLE_META_EVENT = 'chrono:titleMetaChanged';
 
@@ -34,6 +36,7 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
   const { width, height } = ctx;
   const cx = width / 2;
   const font = kit.theme.font;
+  let selectedMode: 'normal' | 'bossRush' = scene.game.registry.get(RUN_MODE_KEY) === 'bossRush' ? 'bossRush' : 'normal';
 
   let meta: MetaSave = defaultMeta();
   let layer: Phaser.GameObjects.GameObject[] = [];
@@ -80,7 +83,7 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
     clearDropdown();
     dropdownOpen = true;
 
-    const totalStages = Math.max(CHAPTERS.length * EPISODES_PER_CHAPTER, meta.maxUnlockedLoop);
+    const totalStages = Math.min(MAX_ADVENTURE_LOOP, Math.max(CHAPTERS.length * EPISODES_PER_CHAPTER, meta.maxUnlockedLoop));
     const panelW = 460;
     const panelH = 340;
     const px = cx;
@@ -341,23 +344,67 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
         .setDepth(21),
     );
 
-    // Quick Stage Selector right below CAMP button (clickable pill opens scrollable dropdown!)
+    const bossRushOpen = isBossRushUnlocked(meta);
+    if (!bossRushOpen && selectedMode === 'bossRush') selectedMode = 'normal';
+    scene.game.registry.set(RUN_MODE_KEY, selectedMode);
+
+    // Central Mission / Mode Bar right below CAMP button (Adventure Stages <-> Boss Rush!)
     const stageY = ctx.menuBottom + 36;
-    if (FEATURES.chapterSelect) {
+    if (selectedMode === 'bossRush' && bossRushOpen) {
+      // Switch back to Adventure Stages
+      add(
+        addButton(scene, cx - 224, stageY, `⚔ ${kit.t('bossRush.adventureTab')}`, {
+          width: 142,
+          height: 46,
+          fill: 0x312e81,
+          textColor: 0xe2e8f0,
+          strokeThickness: 3,
+          fontSize: 15,
+          onClick: () => {
+            kit.audio.sfx('click');
+            selectedMode = 'normal';
+            scene.game.registry.set(RUN_MODE_KEY, 'normal');
+            render();
+          },
+        }).setDepth(22),
+      );
+      // Active Boss Rush mission banner (clicking it or clicking anywhere starts Boss Rush!)
+      const bestPart = meta.bossRushBestSlain > 0 ? `  •  ★ ${meta.bossRushBestSlain}` : '';
+      add(
+        addButton(scene, cx + 38, stageY, `🔥 ${kit.t('bossRush.btn')}${bestPart}`, {
+          width: 356,
+          height: 48,
+          fill: 0x991b1b,
+          textColor: 0xfef08a,
+          strokeThickness: 3,
+          fontSize: 18,
+          onClick: () => {
+            kit.audio.sfx('medal');
+            scene.game.registry.set(RUN_MODE_KEY, 'bossRush');
+            kit.start();
+          },
+        }).setDepth(22),
+      );
+    } else if (FEATURES.chapterSelect) {
       const info = getChapterForLoop(meta.loop);
       const rec = meta.stageRecords[String(meta.loop)];
       const medalPart = rec ? `  •  ★${rec.medal} ${rec.bestTimeLeft.toFixed(1)}s` : '';
       const stageTitle = formatChapterTitle(kit.t(`chapter.${info.chapter.id}`), info.isTrueMode, kit.t('chapter.truePrefix'));
       const stageLabel = `${stageTitle} ${info.roman}${medalPart}  ${dropdownOpen ? '▴' : '▾'}`;
 
+      const pillX = bossRushOpen ? cx - 64 : cx;
+      const pillW = bossRushOpen ? 318 : 376;
+      const arrowOffset = bossRushOpen ? 188 : 222;
+      const arrowW = bossRushOpen ? 44 : 52;
+
       add(
-        addButton(scene, cx, stageY, stageLabel, {
-          width: 376,
+        addButton(scene, pillX, stageY, stageLabel, {
+          width: pillW,
           height: 48,
           fill: 0x1e163b,
           textColor: 0xfef08a,
           strokeThickness: 3,
-          fontSize: 17,
+          fontSize: bossRushOpen ? 15 : 17,
           onClick: () => {
             kit.audio.sfx('click');
             if (dropdownOpen) {
@@ -374,11 +421,11 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
       const canPrev = meta.loop > 1;
       const canNext = meta.loop < meta.maxUnlockedLoop;
       add(
-        addButton(scene, cx - 222, stageY, '◀', {
-          width: 52,
+        addButton(scene, pillX - arrowOffset, stageY, '◀', {
+          width: arrowW,
           height: 46,
           fill: canPrev ? 0x312e81 : 0x1e293b,
-          fontSize: 22,
+          fontSize: 20,
           onClick: () => {
             clearDropdown();
             const next = selectStageLoop(meta, meta.loop - 1);
@@ -392,11 +439,11 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
         }).setDepth(22),
       );
       add(
-        addButton(scene, cx + 222, stageY, '▶', {
-          width: 52,
+        addButton(scene, pillX + arrowOffset, stageY, '▶', {
+          width: arrowW,
           height: 46,
           fill: canNext ? 0x312e81 : 0x1e293b,
-          fontSize: 22,
+          fontSize: 20,
           onClick: () => {
             clearDropdown();
             const next = selectStageLoop(meta, meta.loop + 1);
@@ -409,12 +456,50 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
           },
         }).setDepth(22),
       );
+
+      if (bossRushOpen) {
+        add(
+          addButton(scene, cx + 236, stageY, `🔥 ${kit.t('bossRush.btn')}`, {
+            width: 152,
+            height: 46,
+            fill: 0x7f1d1d,
+            textColor: 0xfef08a,
+            strokeThickness: 3,
+            fontSize: 15,
+            onClick: () => {
+              clearDropdown();
+              kit.audio.sfx('medal');
+              selectedMode = 'bossRush';
+              scene.game.registry.set(RUN_MODE_KEY, 'bossRush');
+              render();
+            },
+          }).setDepth(22),
+        );
+      }
     }
 
-    // 4 Quick Pre-Run Boost pills right below Stage Selector (unlocked at Hard Mode / Loop 26+)
+    // 4 Quick Pre-Run Boost cards right below Stage Selector (Adventure Hard Mode 26+; Pure Build banner in Boss Rush)
     if (FEATURES.preRunBoosts) {
       const boostY = stageY + 62;
-      if (!isBoostsUnlocked(meta)) {
+      if (selectedMode === 'bossRush' && bossRushOpen) {
+        add(
+          scene.add
+            .rectangle(cx, boostY, 540, 44, 0x13092b, 0.88)
+            .setStrokeStyle(2, 0xf43f5e)
+            .setDepth(21),
+        );
+        add(
+          scene.add
+            .text(cx, boostY, kit.t('bossRush.pureArenaBanner'), {
+              fontFamily: font,
+              fontSize: '14px',
+              fontStyle: 'bold',
+              color: '#fef08a',
+            })
+            .setOrigin(0.5)
+            .setDepth(22),
+        );
+      } else if (!isBoostsUnlocked(meta)) {
         add(
           scene.add
             .rectangle(cx, boostY, 540, 38, 0x13092b, 0.78)
@@ -722,7 +807,7 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
     };
 
     const jumpTo = (targetLoop: number): void => {
-      const clamped = Math.max(1, Math.floor(targetLoop));
+      const clamped = Math.max(1, Math.min(MAX_ADVENTURE_LOOP, Math.floor(targetLoop)));
       applyDev({
         ...meta,
         loop: clamped,
@@ -741,12 +826,12 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
       }).setDepth(57),
     );
     addV(
-      addButton(scene, cx - 68, py - 66, '🔓 1–50 關', {
+      addButton(scene, cx - 68, py - 66, '🔓 全關+連戰', {
         width: 128,
         height: 44,
         fill: 0x7c3aed,
         fontSize: 15,
-        onClick: () => applyDev({ ...meta, maxUnlockedLoop: Math.max(meta.maxUnlockedLoop, 50) }),
+        onClick: () => applyDev({ ...meta, maxUnlockedLoop: MAX_ADVENTURE_LOOP, bossRushUnlocked: true }),
       }).setDepth(57),
     );
     addV(
