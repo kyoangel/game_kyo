@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { SKINS } from './economy.ts';
 import { PLAYER_HITBOX_W } from './waves.ts';
 import {
-  CHEEK, PLANE_DESIGNS, PLANE_STROKE, PLANE_TEX, bounds, planeDesign, type Prim,
+  CHEEK, PLANE_DESIGNS, PLANE_STROKE, PLANE_TEX, bounds, chompMouth, planeDesign, type Prim,
 } from './planeDesigns.ts';
 
 const ART_BOX = 56; // today's plane art span; art may exceed the 44.8 px hit box, as today
@@ -75,5 +75,31 @@ describe('plane designs', () => {
   });
   it('an unknown saved skin id falls back to the cyan design', () => {
     expect(planeDesign('no-such-skin')).toBe(PLANE_DESIGNS.cyan);
+  });
+});
+
+describe('chomp plane mouth', () => {
+  it('opens wider than it closes and sits under the cockpit window', () => {
+    for (const s of SKINS) {
+      const d = PLANE_DESIGNS[s.id]!;
+      const open = chompMouth(d, true);
+      const shut = chompMouth(d, false);
+      expect(open.ry, s.id).toBeGreaterThan(shut.ry);
+      expect(open.cy - open.ry, s.id).toBeGreaterThanOrEqual(d.window.cy + d.window.r + 1);
+    }
+  });
+  it('stays inside the fuselage box and the hit box', () => {
+    for (const s of SKINS) {
+      const d = PLANE_DESIGNS[s.id]!;
+      const m = chompMouth(d, true);
+      const b = bounds(d.body);
+      expect(m.cx - m.rx).toBeGreaterThanOrEqual(b.x0);
+      expect(m.cx + m.rx).toBeLessThanOrEqual(b.x1);
+      expect(m.cy + m.ry).toBeLessThanOrEqual(b.y1);
+      expect(m.cy + m.ry + PLANE_STROKE / 2).toBeLessThanOrEqual(HI + 1e-9);
+    }
+  });
+  it('has crumbs-eating teeth count 4', () => {
+    expect(chompMouth(PLANE_DESIGNS.cyan!, true).teeth).toBe(4);
   });
 });
