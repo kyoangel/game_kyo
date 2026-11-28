@@ -117,3 +117,15 @@ export function bounds(prims: readonly Prim[]): { x0: number; y0: number; x1: nu
   }
   return { x0, y0, x1, y1 };
 }
+
+export interface Mouth { cx: number; cy: number; rx: number; ry: number; teeth: number }
+
+const MOUTH_OPEN_RY = 4.5;
+const MOUTH_SHUT_RY = 1.2;
+
+/** Chomp-mode mouth under the cockpit; `open` is the wide phase of the chew animation. */
+export function chompMouth(d: PlaneDesign, open: boolean): Mouth {
+  const ry = open ? MOUTH_OPEN_RY : MOUTH_SHUT_RY;
+  const top = d.window.cy + d.window.r + 2;
+  return { cx: PLANE_TEX / 2, cy: top + ry, rx: 6, ry, teeth: 4 };
+}
