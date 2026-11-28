@@ -4,6 +4,7 @@ import { MAX_LEVEL, UPGRADE_IDS } from './workshop.ts';
 import { upgradeDesc } from './upgradeDesc.ts';
 import { createI18n } from '../../../packages/game-kit/src/i18n.ts';
 import { MISSION_POOL } from './missions.ts';
+import { SKINS } from './economy.ts';
 
 describe('dodge-drop strings', () => {
   it('en and zh-TW define the same keys', () => {
@@ -38,5 +39,21 @@ describe('dodge-drop strings', () => {
     }
     const en = createI18n(strings, 'en');
     expect(upgradeDesc(en, 'magnet', 0)).toBe('Next: pulls stars & shields within 80\u00a0px');
+  });
+});
+
+describe('skin names match the plane designs', () => {
+  const EXPECT_EN: Record<string, string> = {
+    cyan: 'Classic', lime: 'Sprout', orb: 'Bubble', tri: 'Paper Dart', diamond: 'Gem', hex: 'Honeycomb', star: 'Starwing', prism: 'Prism',
+  };
+  it('every skin has a unique name in both languages', () => {
+    for (const loc of ['en', 'zh-TW'] as const) {
+      const names = SKINS.map((s) => strings[loc]![`skin.${s.id}`]);
+      for (const n of names) expect(n).toBeTruthy();
+      expect(new Set(names).size).toBe(SKINS.length);
+    }
+  });
+  it('uses the plane names in English', () => {
+    for (const s of SKINS) expect(strings.en![`skin.${s.id}`]).toBe(EXPECT_EN[s.id]);
   });
 });
