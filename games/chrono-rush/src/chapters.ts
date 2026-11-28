@@ -379,6 +379,23 @@ export function getChapterForLoop(loop: number): ChapterStageInfo {
   };
 }
 
+/** Resolves a Boss Rush wave (1, 2, 3...) into cycling through all 5 Chapter Bosses with escalating Evolution tiers. */
+export function getBossRushStage(wave: number): ChapterStageInfo {
+  const w = Math.max(1, Math.floor(wave));
+  const bossIdx = (w - 1) % CHAPTERS.length;
+  const cycleIndex = Math.floor((w - 1) / CHAPTERS.length);
+  const evoTier = Math.min(EPISODES_PER_CHAPTER, cycleIndex + 1);
+  return {
+    chapter: CHAPTERS[bossIdx],
+    chapterNumber: bossIdx + 1,
+    cycleIndex,
+    isTrueMode: cycleIndex >= 1,
+    episodeIndex: evoTier,
+    roman: toRoman(evoTier),
+    isFinale: w % CHAPTERS.length === 0,
+  };
+}
+
 /** Smooth circle-vs-circle push-out so solid trees/rocks block movement while letting the hero slide cleanly around corners. */
 export function resolveObstacleCollision(
   x: number,

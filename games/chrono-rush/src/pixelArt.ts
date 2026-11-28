@@ -546,6 +546,69 @@ function drawHeroBodyAndGear(
       px(7, 0 + bob, 'H');
       px(8, 0 + bob, 'Y');
     }
+  } else if (character === 'prince') {
+    // Son of the Demon Lord (Alucardo): signature gothic look (never overridden by armor!)
+    // 1. Wide dramatic high-collar vampire cape (crimson lining + dark obsidian outer edge — visible even with shield!)
+    // High pointed Dracula collar rising behind both sides of neck/head
+    px(2, 3 + bob, 'H');
+    px(3, 3 + bob, 'R');
+    px(11, 3 + bob, 'R');
+    px(12, 3 + bob, 'H');
+    px(2, 4 + bob, 'H');
+    rect(3, 4 + bob, 2, 2, 'R');
+    rect(10, 4 + bob, 2, 2, 'R');
+    px(12, 4 + bob, 'H');
+
+    // Sweeping billowing cape flaring left AND trailing right behind the coat
+    rect(0, 6 + bob, 1, 5, 'H');
+    rect(1, 5 + bob, 3, 7, 'R');
+    rect(1, 10 + bob, 4, 2, 'r');
+    px(0, 11 + bob, 'H');
+    rect(10, 6 + bob, 2, 5, 'r');
+    px(11, 10 + bob, 'H');
+    px(10, 11 + bob, 'r');
+
+    // 2. Sculpted silver-platinum hair (layered bangs & tapered side-locks with slate-silver shading — never a flat block!)
+    // Hair crown with dark-silver outline & center part
+    px(5, 0 + bob, 'f');
+    rect(6, 0 + bob, 3, 1, 'F');
+    px(9, 0 + bob, 'f');
+    px(4, 1 + bob, 'f');
+    rect(5, 1 + bob, 5, 1, 'F');
+    px(7, 1 + bob, 'f'); // sleek center part
+    px(10, 1 + bob, 'f');
+    // Tapered flowing locks framing both sides of face
+    px(4, 2 + bob, 'F');
+    px(10, 2 + bob, 'F');
+    px(4, 3 + bob, 'f');
+    px(10, 3 + bob, 'f');
+    px(4, 4 + bob, 'F');
+    px(10, 4 + bob, 'F');
+    px(4, 5 + bob, 'f');
+    px(10, 5 + bob, 'f');
+
+    // 3. Warm-pale aristocratic face with piercing crimson eyes & parted silver bangs
+    rect(5, 3 + bob, 5, 3, 'S');
+    rect(5, 2 + bob, 5, 1, 'F');
+    px(7, 2 + bob, 'S'); // parted bangs showing forehead
+    px(6, 4 + bob, 'E'); // crimson vampire eyes
+    px(8, 4 + bob, 'E');
+
+    // 4. Obsidian gothic coat with golden trim & crimson cravat + tall black boots
+    rect(5, 6 + bob, 5, 4, 'B');
+    rect(5, 9 + bob, 5, 1, 'b');
+    px(5, 6 + bob, 'P'); // golden shoulder lapels
+    px(9, 6 + bob, 'P');
+    px(7, 6 + bob, 'P'); // golden cravat brooch
+    px(7, 7 + bob, 'R'); // crimson cravat
+    px(7, 8 + bob, 'P'); // golden belt clasp
+    if (frame === 0) {
+      rect(5, 10, 2, 3, 'K');
+      rect(8, 10, 2, 3, 'K');
+    } else {
+      rect(4, 10, 2, 3, 'K');
+      rect(9, 10, 2, 3, 'K');
+    }
   } else {
     // 1. Cape (behind body)
     rect(2 - bob, 7 + bob, 2, 3, 'R');
@@ -696,26 +759,27 @@ export function ensureHeroAppearance(
   character: HeroCharacter = 'hero',
 ): [string, string] {
   const sTag = shieldId ?? 'none';
-  const cTag = character === 'goddess' ? 'goddess-' : '';
+  const cTag = character === 'goddess' ? 'goddess-' : character === 'prince' ? 'prince-' : '';
   const k0 = `px-hero-${cTag}${weaponId}-${armorId}-${sTag}-0`;
   const k1 = `px-hero-${cTag}${weaponId}-${armorId}-${sTag}-1`;
   const w = getWeaponSpec(weaponId);
   const a = getArmorSpec(armorId);
   const s = getShieldSpec(shieldId);
   const isStarterGoddessDress = character === 'goddess' && armorId === 'tunic';
+  const isPrince = character === 'prince';
   const pal: Palette = {
     ...HERO_PALETTE,
-    S: character === 'goddess' ? '#ffe4cc' : HERO_PALETTE.S,
-    F: '#facc15',
-    f: '#d97706',
-    E: '#1d4ed8',
-    P: '#fb7185',
-    H: a.helmColor,
+    S: isPrince ? '#f5dcc4' : character === 'goddess' ? '#ffe4cc' : HERO_PALETTE.S,
+    F: isPrince ? '#e2e8f0' : '#facc15',
+    f: isPrince ? '#64748b' : '#d97706',
+    E: isPrince ? '#ef4444' : '#1d4ed8',
+    P: isPrince ? '#facc15' : '#fb7185',
+    H: isPrince ? '#1e1b2e' : a.helmColor,
     h: a.helmShade,
-    B: isStarterGoddessDress ? '#e0f2fe' : a.tunicColor,
-    b: isStarterGoddessDress ? '#7dd3fc' : a.tunicDark,
-    R: a.capeColor,
-    r: a.capeDark,
+    B: isPrince ? '#181425' : isStarterGoddessDress ? '#e0f2fe' : a.tunicColor,
+    b: isPrince ? '#090710' : isStarterGoddessDress ? '#7dd3fc' : a.tunicDark,
+    R: isPrince ? '#dc2626' : a.capeColor,
+    r: isPrince ? '#7f1d1d' : a.capeDark,
     W: w.bladeColor,
     G: w.edgeColor,
     Y: w.hiltColor,

@@ -2,8 +2,8 @@ import Phaser from 'phaser';
 import { addButton, getKit, type ResultsContext } from '@gf/game-kit';
 import { formatChapterTitle, getChapterForLoop } from './chapters.ts';
 import { playDefeatJingle, playVictoryFanfare } from './fanfare.ts';
-import { HARD_MODE_LOOP, recordStageClear, sanitizeMeta, type RunSummary } from './meta.ts';
-import { LAST_RUN_KEY, META_SAVE_KEY } from './PlayScene.ts';
+import { BOSS_RUSH_UNLOCK_LOOP, HARD_MODE_LOOP, recordBossRushClear, recordStageClear, sanitizeMeta, type RunSummary } from './meta.ts';
+import { LAST_RUN_KEY, META_SAVE_KEY, RUN_MODE_KEY } from './PlayScene.ts';
 
 /** Custom RPG Results panel in GameOverScene's right column: commits Crystals & Loop, adds Camp + [R] Retry. */
 export function heroResults(scene: Phaser.Scene, ctx: ResultsContext): void {
@@ -14,10 +14,11 @@ export function heroResults(scene: Phaser.Scene, ctx: ResultsContext): void {
   const font = kit.theme.font;
 
   const summary = scene.game.registry.get(LAST_RUN_KEY) as RunSummary | undefined;
+  const isBossRush = summary?.runMode === 'bossRush';
 
   if (summary) {
     scene.game.registry.set(LAST_RUN_KEY, undefined);
-    if (summary.bossSlain) {
+    if (summary.bossSlain || (isBossRush && (summary.bossRushSlain ?? 0) > 0)) {
       if (!summary.fanfarePlayed) playVictoryFanfare(kit.audio.muted);
     } else {
       if (!summary.fanfarePlayed) playDefeatJingle(kit.audio.muted);
@@ -25,7 +26,9 @@ export function heroResults(scene: Phaser.Scene, ctx: ResultsContext): void {
     void kit.save.getJSON<unknown>(META_SAVE_KEY, null).then((raw) => {
       let meta = sanitizeMeta(raw);
       meta = { ...meta, crystals: meta.crystals + summary.crystalsEarned };
-      if (summary.bossSlain) {
+      if (isBossRush) {
+        meta = recordBossRushClear(meta, summary.bossRushSlain ?? 0).meta;
+      } else if (summary.bossSlain) {
         meta = recordStageClear(meta, summary.loop, summary.timeLeft);
       }
       return kit.save.setJSON(META_SAVE_KEY, meta);
@@ -34,22 +37,64 @@ export function heroResults(scene: Phaser.Scene, ctx: ResultsContext): void {
 
   const panelW = 580;
   const panelH = 490;
-  const accent = summary?.bossSlain ? 0xfacc15 : 0xf43f5e;
+  const accent = summary?.bossSlain || (isBossRush && (summary?.bossRushSlain ?? 0) > 0) ? 0xfacc15 : 0xf43f5e;
   scene.add.rectangle(cx, cy, panelW, panelH, 0x160d2e, 0.96).setStrokeStyle(4, accent);
 
-  const headingKey = summary?.reason === 'victory' ? 'victory' : summary?.reason === 'defeated' ? 'defeated' : 'timeUp';
+  const headingKey = isBossRush
+    ? 'bossRush.resultsTitle'
+    : summary?.reason === 'victory'
+      ? 'victory'
+      : summary?.reason === 'defeated'
+        ? 'defeated'
+        : 'timeUp';
   scene.add
     .text(cx, cy - 190, kit.t(headingKey), {
       fontFamily: font,
-      fontSize: '38px',
+      fontSize: '36px',
       fontStyle: 'bold',
-      color: summary?.bossSlain ? '#facc15' : '#fda4af',
+      color: summary?.bossSlain || isBossRush ? '#facc15' : '#fda4af',
       stroke: '#09050f',
       strokeThickness: 6,
     })
     .setOrigin(0.5);
 
-  if (summary) {
+  if (summary && isBossRush) {
+    const slain = summary.bossRushSlain ?? 0;
+    const best = summary.bossRushBestSlain ?? slain;
+    const loadoutStr =
+      summary.equippedWeapon && summary.equippedArmor
+        ? `${kit.t(`weapon.${summary.equippedWeapon}`)} / ${kit.t(`armor.${summary.equippedArmor}`)}`
+        : '-';
+    const rows: Array<[string, string]> = [
+      [kit.t('bossRush.statSlain'), `${slain}${summary.bossRushNewBest ? '  ★ NEW!' : ''}`],
+      [kit.t('bossRush.statBest'), `${best}`],
+      [kit.t('bossRush.statLoadout'), loadoutStr],
+    ];
+    rows.forEach(([k, v], i) => {
+      const ry = cy - 96 + i * 54;
+      scene.add.rectangle(cx, ry, 496, 42, 0x1e1b4b, 0.88);
+      scene.add.text(cx - 226, ry, k, { fontFamily: font, fontSize: '18px', color: '#cbd5e1' }).setOrigin(0, 0.5);
+      const valColor = i === 0 ? '#facc15' : '#ffffff';
+      scene.add
+        .text(cx + 226, ry, v, {
+          fontFamily: font,
+          fontSize: i === 2 ? '16px' : '22px',
+          fontStyle: 'bold',
+          color: valColor,
+        })
+        .setOrigin(1, 0.5);
+    });
+    scene.add
+      .text(cx, cy + 96, kit.t('bossRush.buildTip'), {
+        fontFamily: font,
+        fontSize: '16px',
+        fontStyle: 'bold',
+        color: '#7dd3fc',
+        align: 'center',
+        wordWrap: { width: 520 },
+      })
+      .setOrigin(0.5);
+  } else if (summary) {
     const curStage = getChapterForLoop(summary.loop);
     const nextStage = getChapterForLoop(summary.loop + 1);
     const truePrefix = kit.t('chapter.truePrefix');
@@ -85,7 +130,18 @@ export function heroResults(scene: Phaser.Scene, ctx: ResultsContext): void {
         .setOrigin(1, 0.5);
     });
 
-    if (summary.bossSlain && summary.loop === HARD_MODE_LOOP - 1) {
+    if (summary.bossSlain && summary.loop === BOSS_RUSH_UNLOCK_LOOP - 1) {
+      scene.add
+        .text(cx, cy + 98, kit.t('stages.bossRushUnlocked'), {
+          fontFamily: font,
+          fontSize: '18px',
+          fontStyle: 'bold',
+          color: '#facc15',
+          align: 'center',
+          wordWrap: { width: 520 },
+        })
+        .setOrigin(0.5);
+    } else if (summary.bossSlain && summary.loop === HARD_MODE_LOOP - 1) {
       scene.add
         .text(cx, cy + 98, kit.t('stages.hardModeUnlocked'), {
           fontFamily: font,
@@ -124,6 +180,7 @@ export function heroResults(scene: Phaser.Scene, ctx: ResultsContext): void {
     if (busy) return;
     busy = true;
     kit.audio.sfx('medal');
+    scene.game.registry.set(RUN_MODE_KEY, isBossRush ? 'bossRush' : 'normal');
     void kit.retry();
   };
 
@@ -141,7 +198,8 @@ export function heroResults(scene: Phaser.Scene, ctx: ResultsContext): void {
   });
 
   const isVictory = summary?.bossSlain === true;
-  const isStage25Clear = isVictory && summary?.loop === HARD_MODE_LOOP - 1;
+  const isStage25Clear = !isBossRush && isVictory && summary?.loop === HARD_MODE_LOOP - 1;
+  const isStage50Clear = !isBossRush && isVictory && summary?.loop === BOSS_RUSH_UNLOCK_LOOP - 1;
   if (isStage25Clear) {
     // Clearing Stage 25 requires returning to Title (or Camp) instead of jumping straight into Loop 26,
     // so the player receives the Fallen Goddess unlock celebration on the Title Screen!
@@ -157,12 +215,28 @@ export function heroResults(scene: Phaser.Scene, ctx: ResultsContext): void {
         kit.goTo('GKTitle');
       },
     });
-  } else {
-    addButton(scene, cx + 134, cy + 174, kit.t(isVictory ? 'nextLoop' : 'playAgain'), {
+  } else if (isStage50Clear) {
+    // Clearing Stage 50 unlocks Boss Rush Mode — invite the player straight into the gauntlet!
+    addButton(scene, cx + 134, cy + 174, `🔥 ${kit.t('bossRush.btn')}`, {
       width: 244,
       height: 62,
-      fill: isVictory ? 0xd97706 : 0x16a34a,
-      fontSize: 24,
+      fill: 0x991b1b,
+      textColor: 0xfef08a,
+      fontSize: 23,
+      onClick: () => {
+        if (busy) return;
+        busy = true;
+        kit.audio.sfx('medal');
+        scene.game.registry.set(RUN_MODE_KEY, 'bossRush');
+        void kit.retry();
+      },
+    });
+  } else {
+    addButton(scene, cx + 134, cy + 174, kit.t(isBossRush ? 'bossRush.again' : isVictory ? 'nextLoop' : 'playAgain'), {
+      width: 244,
+      height: 62,
+      fill: isBossRush ? 0x991b1b : isVictory ? 0xd97706 : 0x16a34a,
+      fontSize: 22,
       onClick: retryNow,
     });
 

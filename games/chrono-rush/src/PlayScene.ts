@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { addButton, ensureTextures, getKit, type Fx, type GameInput, type Kit } from '@gf/game-kit';
 import { BALANCE, diagnoseDefeat, FEATURES, medalForTimeLeft } from './balance.ts';
 import { createBossEvoRig, formatBossName, getBossEvo, type BossEvoRig, type BossEvoSpec } from './bossEvo.ts';
-import { formatChapterTitle, getChapterForLoop, resolveObstacleCollision, type ChapterStageInfo, type MapPoiDef, type VillagePlacement } from './chapters.ts';
+import { formatChapterTitle, getBossRushStage, getChapterForLoop, resolveObstacleCollision, type ChapterStageInfo, type MapPoiDef, type VillagePlacement } from './chapters.ts';
 import { playDefeatJingle, playGoddessReviveChime, playVictoryFanfare } from './fanfare.ts';
 import {
   armorPolishCost,
@@ -10,11 +10,13 @@ import {
   getArmorSpec,
   getWeaponSpec,
   innHealCost,
+  MAX_ELIXIR_STACKS,
   MAX_POLISH_LV,
   weaponPolishCost,
 } from './gear.ts';
 import {
   activeHeroCharacter,
+  BOSS_RUSH_UNLOCK_LOOP,
   computeCrystalReward,
   computeScore,
   defaultMeta,
@@ -29,6 +31,7 @@ import {
 import { ensureHeroAppearance, ensurePixelArt, mobTextureKey, type OverworldMobId } from './pixelArt.ts';
 import { isTouchMobileViewport } from './mobile.ts';
 import {
+  applyPrinceKillGrowth,
   bossBonusDamageMult,
   bossComboMultiplier,
   bossFireballDamage,
@@ -37,9 +40,11 @@ import {
   canEasilyBeatBoss,
   createHeroStats,
   grantRewards,
+  makeBossRushEnemy,
   makeEnemy,
   polishArmor,
   polishWeapon,
+  prepareBossRushHero,
   resolveBossDashHit,
   resolveBumpClash,
   REVIVE_BONUS_SEC,
@@ -92,6 +97,7 @@ interface PoiEntity {
 
 export const LAST_RUN_KEY = 'chronoRush:lastRun';
 export const META_SAVE_KEY = 'meta';
+export const RUN_MODE_KEY = 'chronoRush:runMode';
 
 export class PlayScene extends Phaser.Scene {
   private kit!: Kit;
@@ -123,6 +129,8 @@ export class PlayScene extends Phaser.Scene {
   private arenaHeroShadow!: Phaser.GameObjects.Ellipse;
   private arenaHeroVx = 0;
   private arenaHeroVy = 0;
+  private arenaJumpsUsed = 0;
+  private arenaTouchUpLatched = false;
   private arenaKnockbackTimer = 0;
   private arenaBoss!: Phaser.GameObjects.Image;
   private arenaBossEvo!: BossEvoSpec;
@@ -162,6 +170,10 @@ export class PlayScene extends Phaser.Scene {
   private skinsUnlockedThisRun: string[] = [];
   private crystalReviveUsed = false;
   private goddessRevivedThisRun = false;
+  private isBossRush = false;
+  private bossRushWave = 1;
+  private bossRushSlain = 0;
+  private bossRushTransitioning = false;
   private runEnded = false;
   private ready = false;
   private lastMusicState = '';
@@ -172,6 +184,7 @@ export class PlayScene extends Phaser.Scene {
   private lvText!: Phaser.GameObjects.Text;
   private statText!: Phaser.GameObjects.Text;
   private goldText!: Phaser.GameObjects.Text;
+  private stageHudText!: Phaser.GameObjects.Text;
   private hpBarFill!: Phaser.GameObjects.Rectangle;
   private hpBarText!: Phaser.GameObjects.Text;
   private xpBarFill!: Phaser.GameObjects.Rectangle;
@@ -208,6 +221,10 @@ export class PlayScene extends Phaser.Scene {
     this.skinsUnlockedThisRun = [];
     this.crystalReviveUsed = false;
     this.goddessRevivedThisRun = false;
+    this.isBossRush = this.game.registry.get(RUN_MODE_KEY) === 'bossRush';
+    this.bossRushWave = 1;
+    this.bossRushSlain = 0;
+    this.bossRushTransitioning = false;
     this.activeVillage = null;
     this.mode = 'overworld';
     this.castleReentryCooldown = 0;
@@ -290,35 +307,45 @@ export class PlayScene extends Phaser.Scene {
       this.meta = sanitizeMeta(raw);
       this.stage = getChapterForLoop(this.meta.loop);
       this.bossPatternFlip = false;
-      this.hero = createHeroStats(this.meta);
-      // Consume armed Pre-Run Boosts once applied to this run
-      if (FEATURES.preRunBoosts && this.meta.activeBoosts.length > 0) {
+      this.hero = createHeroStats(this.meta, { ignoreBoosts: this.isBossRush });
+      // Consume armed Pre-Run Boosts only in Adventure Mode (Boss Rush is a pure-build arena!)
+      if (!this.isBossRush && FEATURES.preRunBoosts && this.meta.activeBoosts.length > 0) {
         this.meta = { ...this.meta, activeBoosts: [] };
         void this.kit.save.setJSON(META_SAVE_KEY, this.meta);
       }
       this.timeLeft = this.hero.runDurationSec;
-      this.bossSpec = makeEnemy('demonLord', this.meta.loop);
+      if (this.isBossRush) {
+        prepareBossRushHero(this.hero);
+        this.stage = getBossRushStage(1);
+        this.bossSpec = makeBossRushEnemy(1);
+      } else {
+        this.bossSpec = makeEnemy('demonLord', this.meta.loop);
+      }
       this.bossHp = this.bossSpec.hp;
       this.bossMaxHp = this.bossSpec.hp;
       const { weaponLook, armorLook, shieldLook } = resolveHeroAppearance(this.meta);
       this.heroFrames = ensureHeroAppearance(this, weaponLook, armorLook, shieldLook, activeHeroCharacter(this.meta));
       this.buildWorld();
       this.spawnHero();
-      this.spawnEntities();
+      if (!this.isBossRush) this.spawnEntities();
       this.buildHud();
       this.setupCamera();
-      this.showEpisodeTitleCard();
       this.ready = true;
       this.kit.audio.music.start();
+      if (this.isBossRush) {
+        this.enterBossArena(false);
+      } else {
+        this.showEpisodeTitleCard();
+        if (this.meta.loop === 1) {
+          this.showOnboardingTip(this.kit.t('onboard.loop1'));
+        } else if (this.meta.loop === 2) {
+          this.showOnboardingTip(this.kit.t('onboard.loop2'));
+        } else if (this.meta.loop <= 5 && this.meta.equippedWeapon === 'wood') {
+          this.showOnboardingTip(this.kit.t('onboard.campGear'));
+        }
+      }
       this.syncMusicIntensity();
       this.updateHud();
-      if (this.meta.loop === 1) {
-        this.showOnboardingTip(this.kit.t('onboard.loop1'));
-      } else if (this.meta.loop === 2) {
-        this.showOnboardingTip(this.kit.t('onboard.loop2'));
-      } else if (this.meta.loop <= 5 && this.meta.equippedWeapon === 'wood') {
-        this.showOnboardingTip(this.kit.t('onboard.campGear'));
-      }
     };
 
     void this.kit.save
@@ -705,12 +732,15 @@ export class PlayScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(102);
 
-    this.add
-      .text(width - 24, m ? 30 : 28, `${formatChapterTitle(this.kit.t(`chapter.${this.stage.chapter.id}`), this.stage.isTrueMode, this.kit.t('chapter.truePrefix'))} ${this.stage.roman}`, {
+    const stageHudLabel = this.isBossRush
+      ? `🔥 ${this.kit.t('bossRush.wave')} ${this.bossRushWave}  •  ${this.kit.t('bossRush.slainShort')} ${this.bossRushSlain}`
+      : `${formatChapterTitle(this.kit.t(`chapter.${this.stage.chapter.id}`), this.stage.isTrueMode, this.kit.t('chapter.truePrefix'))} ${this.stage.roman}`;
+    this.stageHudText = this.add
+      .text(width - 24, m ? 30 : 28, stageHudLabel, {
         fontFamily: font,
         fontSize: m ? '21px' : '18px',
         fontStyle: 'bold',
-        color: '#c084fc',
+        color: this.isBossRush ? '#facc15' : '#c084fc',
       })
       .setOrigin(1, 0.5)
       .setScrollFactor(0)
@@ -858,6 +888,15 @@ export class PlayScene extends Phaser.Scene {
     if (this.villageReentryCooldown <= 0) {
       for (const v of this.stage.chapter.villages) {
         if (Phaser.Math.Distance.Between(this.heroSprite.x, this.heroSprite.y, v.x, v.y) < 56) {
+          if (!this.hero.canEnterVillage) {
+            this.villageReentryCooldown = 2.6;
+            this.kit.audio.sfx('click');
+            this.fx.popText(this.heroSprite.x, this.heroSprite.y - 46, this.kit.t('prince.villageBlocked'), {
+              color: 0xf43f5e,
+              size: 19,
+            });
+            break;
+          }
           this.openVillage(v);
           return;
         }
@@ -909,17 +948,19 @@ export class PlayScene extends Phaser.Scene {
     this.updateHud();
   }
 
-  private enterBossArena(): void {
+  private enterBossArena(preserveCombo = false): void {
     if (this.runEnded || this.mode === 'boss' || this.timeLeft <= 0) return;
     this.mode = 'boss';
     this.dashTimeLeft = 0;
     this.arenaHeroVx = 0;
     this.arenaHeroVy = 0;
+    this.arenaJumpsUsed = 0;
+    this.arenaTouchUpLatched = false;
     this.arenaKnockbackTimer = 0;
-    this.arenaBossAttackTimer = 1.5;
+    this.arenaBossAttackTimer = this.isBossRush ? 1.15 : 1.5;
     this.arenaBossCharging = 0;
     this.arenaBossHitCooldown = 0;
-    this.arenaCombo = 0;
+    if (!preserveCombo) this.arenaCombo = 0;
     this.fireballs = [];
 
     this.fx.flash(0xf43f5e, 240);
@@ -975,20 +1016,22 @@ export class PlayScene extends Phaser.Scene {
       this.tweens.add({ targets: flame, scale: 1.35, alpha: 0.65, duration: 220, yoyo: true, repeat: -1 });
     }
 
-    addA(this.add.rectangle(26, ARENA_GROUND_Y - 68, 48, 136, 0x09050f, 0.9).setStrokeStyle(3, 0x38bdf8), 43);
-    addA(
-      this.add
-        .text(28, ARENA_GROUND_Y - 150, this.kit.t('retreat'), {
-          fontFamily: font,
-          fontSize: '16px',
-          fontStyle: 'bold',
-          color: '#38bdf8',
-          stroke: '#09050f',
-          strokeThickness: 4,
-        })
-        .setOrigin(0, 0.5),
-      44,
-    );
+    if (!this.isBossRush) {
+      addA(this.add.rectangle(26, ARENA_GROUND_Y - 68, 48, 136, 0x09050f, 0.9).setStrokeStyle(3, 0x38bdf8), 43);
+      addA(
+        this.add
+          .text(28, ARENA_GROUND_Y - 150, this.kit.t('retreat'), {
+            fontFamily: font,
+            fontSize: '16px',
+            fontStyle: 'bold',
+            color: '#38bdf8',
+            stroke: '#09050f',
+            strokeThickness: 4,
+          })
+          .setOrigin(0, 0.5),
+        44,
+      );
+    }
 
     const barW = 540;
     addA(this.add.rectangle(width / 2, 118, barW + 8, 28, 0x09050f, 0.92).setStrokeStyle(3, ch.arenaAccent), 60);
@@ -1058,12 +1101,15 @@ export class PlayScene extends Phaser.Scene {
     });
     this.arenaBossEvoRig.syncPosition(this.arenaBoss.x, this.arenaBoss.y);
 
-    // Dramatic entrance banner (+ Finale tag on Episode V!)
+    // Dramatic entrance banner (+ Finale tag on Episode V, or Wave Banner in Boss Rush!)
+    const bannerLabel = this.isBossRush
+      ? `🔥 ${this.kit.t('bossRush.wave')} ${this.bossRushWave}  —  ${bossName}`
+      : this.kit.t('bossEnter');
     const banner = addA(
       this.add
-        .text(width / 2, height / 2 - 60, this.kit.t('bossEnter'), {
+        .text(width / 2, height / 2 - 60, bannerLabel, {
           fontFamily: font,
-          fontSize: '46px',
+          fontSize: this.isBossRush ? '36px' : '46px',
           fontStyle: 'bold',
           color: '#facc15',
           stroke: '#09050f',
@@ -1073,7 +1119,7 @@ export class PlayScene extends Phaser.Scene {
       80,
     );
     this.tweens.add({ targets: banner, y: banner.y - 30, alpha: 0, duration: 950, ease: 'Cubic.easeOut', onComplete: () => banner.destroy() });
-    if (this.stage.isFinale) {
+    if (this.stage.isFinale && !this.isBossRush) {
       const finBanner = addA(
         this.add
           .text(width / 2, height / 2 - 12, this.kit.t('finaleTag'), {
@@ -1089,9 +1135,14 @@ export class PlayScene extends Phaser.Scene {
       );
       this.tweens.add({ targets: finBanner, y: finBanner.y - 24, alpha: 0, duration: 1100, ease: 'Cubic.easeOut', onComplete: () => finBanner.destroy() });
     }
+    if (preserveCombo && this.arenaCombo > 0) {
+      const heroic = this.hero.weaponPassive === 'heroic';
+      const nextMult = bossComboMultiplier(this.arenaCombo, heroic);
+      this.arenaComboText.setText(`🔥 ${this.arenaCombo} COMBO  •  NEXT ${nextMult.toFixed(1)}x DMG`);
+    }
 
     this.controlsHintText.setText(this.kit.t(this.isMobile ? 'touchControlsHint' : 'bossControls'));
-    if (this.meta.loop <= 2) {
+    if (!this.isBossRush && this.meta.loop <= 2) {
       this.showOnboardingTip(this.kit.t('onboard.boss'));
     }
     this.syncMusicIntensity();
@@ -1125,11 +1176,24 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private tryArenaJump(): void {
-    if (this.mode !== 'boss' || !this.arenaHero) return;
+    if (this.mode !== 'boss' || !this.arenaHero || this.arenaKnockbackTimer > 0) return;
     const grounded = this.arenaHero.y >= ARENA_GROUND_Y - 36;
-    if (grounded && this.arenaKnockbackTimer <= 0) {
-      this.arenaHeroVy = -570;
-      this.kit.audio.sfx('click');
+    if (grounded) this.arenaJumpsUsed = 0;
+    if (this.arenaJumpsUsed >= this.hero.maxArenaJumps) return;
+
+    const isMidairJump = this.arenaJumpsUsed > 0;
+    this.arenaJumpsUsed += 1;
+    this.arenaHeroVy = isMidairJump ? -540 : -570;
+    this.kit.audio.sfx(isMidairJump ? 'rush' : 'click');
+
+    if (isMidairJump) {
+      // Gothic crimson-violet shadow ring for Demon Prince's double jump!
+      const ring = this.add
+        .ellipse(this.arenaHero.x, this.arenaHero.y + 24, 54, 16, 0xf43f5e, 0.45)
+        .setStrokeStyle(2, 0xe2e8f0, 0.85)
+        .setScrollFactor(0)
+        .setDepth(54);
+      this.tweens.add({ targets: ring, scaleX: 1.5, scaleY: 1.4, alpha: 0, duration: 240, onComplete: () => ring.destroy() });
     }
   }
 
@@ -1138,8 +1202,15 @@ export class PlayScene extends Phaser.Scene {
     this.arenaKnockbackTimer = Math.max(0, this.arenaKnockbackTimer - dt);
     this.arenaBossHitCooldown = Math.max(0, this.arenaBossHitCooldown - dt);
 
-    // Touch/joystick upward jump support
-    if (vec.y < -0.65) this.tryArenaJump();
+    // Touch/joystick upward jump support (latched so holding Up doesn't burn double-jump immediately)
+    if (vec.y < -0.65) {
+      if (!this.arenaTouchUpLatched) {
+        this.arenaTouchUpLatched = true;
+        this.tryArenaJump();
+      }
+    } else if (vec.y > -0.35) {
+      this.arenaTouchUpLatched = false;
+    }
 
     // Horizontal movement or Dash-Slash!
     if (this.arenaKnockbackTimer > 0) {
@@ -1162,6 +1233,7 @@ export class PlayScene extends Phaser.Scene {
     if (this.arenaHero.y >= ARENA_GROUND_Y - 34) {
       this.arenaHero.y = ARENA_GROUND_Y - 34;
       this.arenaHeroVy = 0;
+      this.arenaJumpsUsed = 0;
     }
 
     this.arenaHero.x = Phaser.Math.Clamp(this.arenaHero.x, 42, ARENA_BOSS_X - 30);
@@ -1176,11 +1248,13 @@ export class PlayScene extends Phaser.Scene {
     }
     this.arenaHero.setAlpha(this.invulnLeft > 0 ? (Math.floor(this.time.now / 60) % 2 === 0 ? 0.5 : 1) : 1);
 
-    // Retreat check on far-left door
-    if (this.arenaHero.x <= 56 && vec.x < -0.2) {
+    // Retreat check on far-left door (disabled in Boss Rush since there is no overworld)
+    if (!this.isBossRush && this.arenaHero.x <= 56 && vec.x < -0.2) {
       this.exitBossArena();
       return;
     }
+
+    if (this.bossRushTransitioning) return;
 
     // Boss hovering animation & fireball telegraph/launch
     const bKind = this.stage.chapter.bossKind;
@@ -1275,7 +1349,11 @@ export class PlayScene extends Phaser.Scene {
               fb.glow.destroy();
               this.fireballs.splice(i, 1);
               this.kills += 1;
-              this.playBossVictoryCelebration();
+              if (this.isBossRush) {
+                this.handleBossRushWaveClear();
+              } else {
+                this.playBossVictoryCelebration();
+              }
               return;
             }
           }
@@ -1437,6 +1515,9 @@ export class PlayScene extends Phaser.Scene {
       isDashing ? '#facc15' : '#fef08a',
       isDashing ? 34 : 26,
     );
+    if (res.lightningDmg > 0) {
+      this.popArenaText(ARENA_BOSS_X + 18, ARENA_BOSS_Y - 92, `⚡ -${res.lightningDmg}`, '#38bdf8', 24);
+    }
     if (res.dmgToHero > 0 && this.invulnLeft <= 0) {
       this.popArenaText(this.arenaHero.x, this.arenaHero.y - 46, `-${res.dmgToHero}`, '#f43f5e', 24);
     }
@@ -1447,7 +1528,11 @@ export class PlayScene extends Phaser.Scene {
 
     if (res.bossDefeated) {
       this.kills += 1;
-      this.playBossVictoryCelebration();
+      if (this.isBossRush) {
+        this.handleBossRushWaveClear();
+      } else {
+        this.playBossVictoryCelebration();
+      }
       return;
     }
 
@@ -1458,6 +1543,65 @@ export class PlayScene extends Phaser.Scene {
     }
 
     this.kit.audio.sfx(isDashing ? 'medal' : 'shieldBreak');
+  }
+
+  private handleBossRushWaveClear(): void {
+    this.bossRushSlain += 1;
+    this.bossRushTransitioning = true;
+    this.arenaBossCharging = 0;
+    this.arenaTelegraphLine?.setVisible(false);
+    this.arenaTelegraphWarn?.setVisible(false);
+    for (const fb of this.fireballs) {
+      fb.obj.destroy();
+      fb.glow.destroy();
+    }
+    this.fireballs = [];
+
+    // Reward: +8s bonus time, +35% Max HP heal, refresh Aegis barrier!
+    this.timeLeft += BALANCE.bossRushKillBonusSec;
+    const healAmt = Math.round(this.hero.maxHp * BALANCE.bossRushKillHealRatio);
+    this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + healAmt);
+    if (this.hero.armorPassive === 'barrier') this.hero.bossBarrierHits = 1;
+
+    this.kit.audio.sfx('medal');
+    this.fx.flash(0xfacc15, 220);
+    this.fx.shake(0.5);
+    if (this.arenaBoss?.active) {
+      this.arenaBoss.setVisible(false);
+      this.arenaBossEvoRig?.setVisible(false);
+    }
+    this.popArenaText(
+      this.scale.width / 2,
+      this.scale.height / 2 - 48,
+      `🔥 #${this.bossRushSlain} ${this.kit.t('bossRush.waveClear')}  +${BALANCE.bossRushKillBonusSec}s  +${healAmt} HP`,
+      '#facc15',
+      30,
+    );
+    this.updateHud();
+
+    this.time.delayedCall(720, () => {
+      if (this.runEnded || !this.scene.isActive()) return;
+      this.arenaBossEvoRig?.destroy();
+      this.arenaBossEvoRig = null;
+      for (const o of this.bossArenaObjects) {
+        if (o && o.active) o.destroy();
+      }
+      this.bossArenaObjects = [];
+      this.bossRushWave += 1;
+      this.stage = getBossRushStage(this.bossRushWave);
+      this.bossSpec = makeBossRushEnemy(this.bossRushWave);
+      this.bossHp = this.bossSpec.hp;
+      this.bossMaxHp = this.bossSpec.hp;
+      if (this.stageHudText?.active) {
+        this.stageHudText.setText(
+          `🔥 ${this.kit.t('bossRush.wave')} ${this.bossRushWave}  •  ${this.kit.t('bossRush.slainShort')} ${this.bossRushSlain}`,
+        );
+      }
+      this.mode = 'overworld';
+      this.bossRushTransitioning = false;
+      this.enterBossArena(true);
+      this.updateHud();
+    });
   }
 
   private popArenaText(x: number, y: number, text: string, color: string, size: number): void {
@@ -1616,6 +1760,7 @@ export class PlayScene extends Phaser.Scene {
             other.label.setVisible(false);
             this.kills += 1;
             grantRewards(this.hero, other.spec.xp, other.spec.gold);
+            this.triggerPrinceKillGrowth();
           } else {
             this.syncEnemyVisuals(other);
           }
@@ -1668,6 +1813,7 @@ export class PlayScene extends Phaser.Scene {
       this.kit.audio.sfx('pickup');
       const { levelsGained, xpGained, goldGained } = grantRewards(this.hero, e.spec.xp, e.spec.gold);
       this.fx.popText(e.sprite.x, e.sprite.y + 8, `+${xpGained}XP +${goldGained}G`, { color: 0x86efac, size: 18 });
+      this.triggerPrinceKillGrowth();
       if (this.meta.loop <= 2 && !this.onboardVillageTipShown && this.hero.weaponPolishLv === 0 && this.hero.gold >= 24) {
         this.onboardVillageTipShown = true;
         this.showOnboardingTip(this.kit.t('onboard.village'));
@@ -1685,6 +1831,41 @@ export class PlayScene extends Phaser.Scene {
     } else {
       this.kit.audio.sfx('shieldBreak');
       this.syncEnemyVisuals(e);
+    }
+  }
+
+  private triggerPrinceKillGrowth(): void {
+    const g = applyPrinceKillGrowth(this.hero, this.kills);
+    if (g.polishedWeapon || g.polishedArmor) {
+      this.kit.audio.sfx('medal');
+      this.fx.popText(
+        this.heroSprite.x,
+        this.heroSprite.y - 68,
+        `${this.kit.t('prince.killPolish')} LV ${this.hero.weaponPolishLv}`,
+        { color: 0xf43f5e, size: 22 },
+      );
+      if (g.hitMaxWeapon) {
+        const res = unlockWeaponSkin(this.meta, this.hero.weaponId);
+        if (res.newlyUnlocked) {
+          this.meta = res.meta;
+          this.skinsUnlockedThisRun.push(this.kit.t(`weapon.${this.hero.weaponId}`));
+          void this.kit.save.setJSON(META_SAVE_KEY, this.meta);
+        }
+      }
+      if (g.hitMaxArmor) {
+        const res = unlockArmorSkin(this.meta, this.hero.armorId);
+        if (res.newlyUnlocked) {
+          this.meta = res.meta;
+          this.skinsUnlockedThisRun.push(this.kit.t(`armor.${this.hero.armorId}`));
+          void this.kit.save.setJSON(META_SAVE_KEY, this.meta);
+        }
+      }
+    }
+    if (g.gainedBloodlust) {
+      this.fx.popText(this.heroSprite.x, this.heroSprite.y - 94, this.kit.t('prince.bloodlust'), {
+        color: 0xfacc15,
+        size: 21,
+      });
     }
   }
 
@@ -1801,14 +1982,17 @@ export class PlayScene extends Phaser.Scene {
     hBtn.setScrollFactor(0).setDepth(205);
     this.villageOverlay.push(hBtn);
 
+    const eMaxed = this.hero.elixirStacks >= MAX_ELIXIR_STACKS;
     const eCost = elixirCost(this.hero.elixirStacks, this.meta.loop);
     const bonusPct = Math.round((bossBonusDamageMult(this.hero) - 1) * 100);
-    const eLabel = `[4] ${this.kit.t('buyElixir')} (x${this.hero.elixirStacks}${bonusPct > 0 ? ` • +${bonusPct}%` : ''}) • ${eCost}G`;
+    const eLabel = eMaxed
+      ? `[4] ${this.kit.t('buyElixir')} (${this.hero.elixirStacks}/${MAX_ELIXIR_STACKS} • +${bonusPct}%) — ${this.kit.t('maxed')}`
+      : `[4] ${this.kit.t('buyElixir')} (${this.hero.elixirStacks}/${MAX_ELIXIR_STACKS}${bonusPct > 0 ? ` • +${bonusPct}%` : ''}) • ${eCost}G`;
     const eBtn = addButton(this, cx, cy + 72, eLabel, {
       width: 580,
       height: 52,
-      fill: this.hero.gold >= eCost ? 0x9333ea : 0x334155,
-      fontSize: 19,
+      fill: !eMaxed && this.hero.gold >= eCost ? 0x9333ea : 0x334155,
+      fontSize: 18,
       onClick: () => this.handleBuyElixir(),
     });
     eBtn.setScrollFactor(0).setDepth(205);
@@ -2057,6 +2241,10 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private playBossVictoryCelebration(): void {
+    if (this.isBossRush) {
+      this.handleBossRushWaveClear();
+      return;
+    }
     if (this.runEnded) return;
     this.runEnded = true;
     this.fx.clearPops();
@@ -2270,10 +2458,12 @@ export class PlayScene extends Phaser.Scene {
     const nextTitle = `${formatChapterTitle(this.kit.t(`chapter.${nextStage.chapter.id}`), nextStage.isTrueMode, this.kit.t('chapter.truePrefix'))} ${nextStage.roman}`;
     const sameChapter = nextStage.chapter.id === this.stage.chapter.id && nextStage.isTrueMode === this.stage.isTrueMode;
     const isStage25Clear = this.meta.loop === HARD_MODE_LOOP - 1;
+    const isStage50Clear = this.meta.loop === BOSS_RUSH_UNLOCK_LOOP - 1;
 
     // Only show the personal kyoangel Time Goddess pun on our own site / local dev (clean generic credit on portals)
     const isOwnSite = this.kit.platform.features.externalLinks;
     const goddessCredit = this.kit.t(isOwnSite ? 'credits.goddessSite' : 'credits.goddessPortal');
+    const creatorCredit = this.kit.t(isOwnSite ? 'credits.creatorSite' : 'credits.creatorPortal');
 
     // Retro dark cosmic credits box
     const panel = this.add
@@ -2284,9 +2474,9 @@ export class PlayScene extends Phaser.Scene {
       .setAlpha(0);
     this.tweens.add({ targets: panel, alpha: 0.94, duration: 280 });
 
-    // Top "CHAPTER I — THE END" header
+    // Top "CHAPTER I — THE END" (or "TRUE ENDING" on Stage 50!) header
     const header = this.add
-      .text(cx, cy - panelH / 2 + 28, `${curTitle}  —  ${this.kit.t('credits.theEnd')}`, {
+      .text(cx, cy - panelH / 2 + 28, `${curTitle}  —  ${this.kit.t(isStage50Clear ? 'credits.trueEnd' : 'credits.theEnd')}`, {
         fontFamily: font,
         fontSize: '22px',
         fontStyle: 'bold',
@@ -2316,26 +2506,48 @@ export class PlayScene extends Phaser.Scene {
     const roll = this.add.container(cx, startRollY).setScrollFactor(0).setDepth(116);
     roll.setMask(maskGfx.createGeometryMask());
 
-    const lines: Array<{ text: string; color: string; size: number; gap: number }> = [
-      { text: this.kit.t('credits.cast'), color: '#7dd3fc', size: 19, gap: 38 },
-      { text: `${this.kit.t('credits.hero')}  ·  LV ${this.hero.level}`, color: '#ffffff', size: 20, gap: 36 },
-      ...(this.goddessRevivedThisRun
-        ? [{ text: `${this.kit.t('credits.goddess')}  ·  ${goddessCredit}`, color: '#fef08a', size: 20, gap: 38 }]
-        : []),
-      { text: `${this.kit.t('credits.smith')}  ·  ${this.kit.t('credits.smithVal')}`, color: '#cbd5e1', size: 18, gap: 36 },
-      { text: `${this.kit.t('credits.mobs')}  ·  ${this.kills}`, color: '#cbd5e1', size: 18, gap: 36 },
-      { text: `${this.kit.t('credits.boss')}  ·  ${this.currentBossDisplayName()} ✓`, color: '#fda4af', size: 19, gap: 46 },
-      { text: this.kit.t('credits.thanks'), color: '#7dd3fc', size: 19, gap: 36 },
-      { text: this.kit.t('credits.spacebar'), color: '#e2e8f0', size: 19, gap: 52 },
-      ...(isStage25Clear
-        ? [
-            { text: this.kit.t('credits.goddessEpilogueTitle'), color: '#facc15', size: 22, gap: 36 },
-            { text: this.kit.t('credits.goddessEpilogueLine1'), color: '#fef08a', size: 17, gap: 30 },
-            { text: this.kit.t('credits.goddessEpilogueLine2'), color: '#7dd3fc', size: 17, gap: 46 },
-          ]
-        : []),
-      { text: this.kit.t('credits.thanksPlay'), color: '#facc15', size: 28, gap: 40 },
-    ];
+    const lines: Array<{ text: string; color: string; size: number; gap: number }> = isStage50Clear
+      ? [
+          { text: this.kit.t('credits.trueHeading'), color: '#facc15', size: 22, gap: 40 },
+          { text: this.kit.t('credits.cast'), color: '#7dd3fc', size: 19, gap: 36 },
+          {
+            text: `${this.kit.t(this.hero.heroCharacter === 'prince' ? 'char.prince' : this.hero.heroCharacter === 'goddess' ? 'char.goddess' : 'credits.hero')}  ·  LV ${this.hero.level}`,
+            color: '#ffffff',
+            size: 20,
+            gap: 34,
+          },
+          { text: `${this.kit.t('credits.goddess')}  ·  ${goddessCredit}`, color: '#fef08a', size: 19, gap: 34 },
+          { text: `${this.kit.t('credits.smith')}  ·  ${this.kit.t('credits.smithVal')}`, color: '#cbd5e1', size: 18, gap: 34 },
+          { text: this.kit.t('credits.allBosses'), color: '#fda4af', size: 17, gap: 44 },
+          { text: this.kit.t('credits.trueThanks'), color: '#7dd3fc', size: 19, gap: 36 },
+          { text: `${this.kit.t('credits.creator')}  ·  ${creatorCredit}`, color: '#fef08a', size: 19, gap: 34 },
+          { text: this.kit.t('credits.spacebar'), color: '#e2e8f0', size: 18, gap: 34 },
+          { text: this.kit.t('credits.legendPlayer'), color: '#ffffff', size: 19, gap: 48 },
+          { text: this.kit.t('credits.bossRushTitle'), color: '#fb923c', size: 22, gap: 36 },
+          { text: this.kit.t('credits.bossRushLine1'), color: '#fef08a', size: 17, gap: 30 },
+          { text: this.kit.t('credits.bossRushLine2'), color: '#7dd3fc', size: 17, gap: 48 },
+          { text: this.kit.t('credits.trueThanksPlay'), color: '#facc15', size: 26, gap: 40 },
+        ]
+      : [
+          { text: this.kit.t('credits.cast'), color: '#7dd3fc', size: 19, gap: 38 },
+          { text: `${this.kit.t('credits.hero')}  ·  LV ${this.hero.level}`, color: '#ffffff', size: 20, gap: 36 },
+          ...(this.goddessRevivedThisRun
+            ? [{ text: `${this.kit.t('credits.goddess')}  ·  ${goddessCredit}`, color: '#fef08a', size: 20, gap: 38 }]
+            : []),
+          { text: `${this.kit.t('credits.smith')}  ·  ${this.kit.t('credits.smithVal')}`, color: '#cbd5e1', size: 18, gap: 36 },
+          { text: `${this.kit.t('credits.mobs')}  ·  ${this.kills}`, color: '#cbd5e1', size: 18, gap: 36 },
+          { text: `${this.kit.t('credits.boss')}  ·  ${this.currentBossDisplayName()} ✓`, color: '#fda4af', size: 19, gap: 46 },
+          { text: this.kit.t('credits.thanks'), color: '#7dd3fc', size: 19, gap: 36 },
+          { text: this.kit.t('credits.spacebar'), color: '#e2e8f0', size: 19, gap: 52 },
+          ...(isStage25Clear
+            ? [
+                { text: this.kit.t('credits.goddessEpilogueTitle'), color: '#facc15', size: 22, gap: 36 },
+                { text: this.kit.t('credits.goddessEpilogueLine1'), color: '#fef08a', size: 17, gap: 30 },
+                { text: this.kit.t('credits.goddessEpilogueLine2'), color: '#7dd3fc', size: 17, gap: 46 },
+              ]
+            : []),
+          { text: this.kit.t('credits.thanksPlay'), color: '#facc15', size: 28, gap: 40 },
+        ];
 
     let yCursor = 0;
     for (const ln of lines) {
@@ -2358,7 +2570,7 @@ export class PlayScene extends Phaser.Scene {
     // Target Y so "★ THANKS FOR PLAYING! ★" settles cleanly right in the center of the viewport
     const targetRollY = viewTop + viewH / 2 - (yCursor - 54);
     const totalScrollDist = Math.max(1, startRollY - targetRollY);
-    const baseScrollPxPerSec = totalScrollDist / (isStage25Clear ? 13.0 : 9.2); // Comfortable readable roll!
+    const baseScrollPxPerSec = totalScrollDist / (isStage50Clear ? 15.0 : isStage25Clear ? 13.0 : 9.2); // Comfortable readable roll!
 
     let done = false;
     let fastForward = false;
@@ -2420,11 +2632,13 @@ export class PlayScene extends Phaser.Scene {
         } else if (!teaserShown) {
           teaserShown = true;
           this.kit.audio.sfx('rush');
-          const teaserMsg = isStage25Clear
-            ? this.kit.t('credits.stage25Teaser')
-            : sameChapter
-              ? `${this.kit.t('credits.nextSame')}   ▶ ${nextTitle}`
-              : `${this.kit.t('credits.nextChapter')}   ▶ ${nextTitle}`;
+          const teaserMsg = isStage50Clear
+            ? this.kit.t('credits.stage50Teaser')
+            : isStage25Clear
+              ? this.kit.t('credits.stage25Teaser')
+              : sameChapter
+                ? `${this.kit.t('credits.nextSame')}   ▶ ${nextTitle}`
+                : `${this.kit.t('credits.nextChapter')}   ▶ ${nextTitle}`;
           const teaser = this.add
             .text(cx, cy + panelH / 2 - 28, teaserMsg, {
               fontFamily: font,
@@ -2913,32 +3127,38 @@ export class PlayScene extends Phaser.Scene {
       this.kit.audio.sfx('death');
     }
     const bossHpRatio = this.bossMaxHp > 0 ? this.bossHp / this.bossMaxHp : 1;
-    const crystalsEarned = computeCrystalReward(
-      { level: this.hero.level, kills: this.kills, bossHpRatio, bossSlain, loop: this.meta.loop },
-      this.meta.ranks,
-    );
-    const score = computeScore({
-      level: this.hero.level,
-      kills: this.kills,
-      bossHpRatio,
-      bossSlain,
-      loop: this.meta.loop,
-      timeLeft: this.timeLeft,
-    });
+    const crystalsEarned = this.isBossRush
+      ? 0
+      : computeCrystalReward(
+          { level: this.hero.level, kills: this.kills, bossHpRatio, bossSlain, loop: this.meta.loop },
+          this.meta.ranks,
+        );
+    const score = this.isBossRush
+      ? this.bossRushSlain * 3500 + Math.round(Math.max(0, 1 - bossHpRatio) * 1500)
+      : computeScore({
+          level: this.hero.level,
+          kills: this.kills,
+          bossHpRatio,
+          bossSlain,
+          loop: this.meta.loop,
+          timeLeft: this.timeLeft,
+        });
 
-    const defeatTip = diagnoseDefeat({
-      reason,
-      bossHpRatio,
-      weaponPolishLv: this.hero.weaponPolishLv,
-      armorPolishLv: this.hero.armorPolishLv,
-      ownedWeaponsCount: this.meta.ownedWeapons.length,
-      ownedArmorsCount: this.meta.ownedArmors.length,
-      unlockedSkinsCount: this.meta.unlockedWeaponSkins.length + this.meta.unlockedArmorSkins.length,
-      atkRank: this.meta.ranks.atk,
-      defRank: this.meta.ranks.def,
-      spdRank: this.meta.ranks.spd,
-      timeRank: this.meta.ranks.time,
-    });
+    const defeatTip = this.isBossRush
+      ? null
+      : diagnoseDefeat({
+          reason,
+          bossHpRatio,
+          weaponPolishLv: this.hero.weaponPolishLv,
+          armorPolishLv: this.hero.armorPolishLv,
+          ownedWeaponsCount: this.meta.ownedWeapons.length,
+          ownedArmorsCount: this.meta.ownedArmors.length,
+          unlockedSkinsCount: this.meta.unlockedWeaponSkins.length + this.meta.unlockedArmorSkins.length,
+          atkRank: this.meta.ranks.atk,
+          defRank: this.meta.ranks.def,
+          spdRank: this.meta.ranks.spd,
+          timeRank: this.meta.ranks.time,
+        });
 
     const summary: RunSummary = {
       level: this.hero.level,
@@ -2947,12 +3167,18 @@ export class PlayScene extends Phaser.Scene {
       bossSlain,
       loop: this.meta.loop,
       timeLeft: Math.round(Math.max(0, this.timeLeft) * 10) / 10,
-      medal: bossSlain ? medalForTimeLeft(this.timeLeft) : null,
+      medal: !this.isBossRush && bossSlain ? medalForTimeLeft(this.timeLeft) : null,
       crystalsEarned,
       skinsUnlocked: [...this.skinsUnlockedThisRun],
       defeatTip,
       reason,
       fanfarePlayed,
+      runMode: this.isBossRush ? 'bossRush' : 'normal',
+      bossRushSlain: this.isBossRush ? this.bossRushSlain : undefined,
+      bossRushBestSlain: this.isBossRush ? Math.max(this.meta.bossRushBestSlain, this.bossRushSlain) : undefined,
+      bossRushNewBest: this.isBossRush ? this.bossRushSlain > this.meta.bossRushBestSlain : undefined,
+      equippedWeapon: this.meta.equippedWeapon,
+      equippedArmor: this.meta.equippedArmor,
     };
     this.game.registry.set(LAST_RUN_KEY, summary);
 

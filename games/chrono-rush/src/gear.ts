@@ -9,6 +9,7 @@ export type ArmorPassive = 'traveler' | 'swift' | 'fortress' | 'berserk' | 'chro
 export type ShieldPassive = 'lightweight' | 'bulwark' | 'reflect' | 'guardian';
 
 export const MAX_POLISH_LV = 5;
+export const MAX_ELIXIR_STACKS = 4;
 
 export const WEAPON_POLISH_COSTS = [18, 38, 66, 104, 152] as const;
 export const ARMOR_POLISH_COSTS = [15, 34, 58, 92, 136] as const;

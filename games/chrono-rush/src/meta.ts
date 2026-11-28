@@ -19,8 +19,11 @@ import {
 } from './gear.ts';
 
 export const HARD_MODE_LOOP = 26;
+export const MAX_ADVENTURE_LOOP = 50;
+export const BOSS_RUSH_UNLOCK_LOOP = MAX_ADVENTURE_LOOP + 1;
 
-export type HeroCharacter = 'hero' | 'goddess';
+export type HeroCharacter = 'hero' | 'goddess' | 'prince';
+export type RunMode = 'normal' | 'bossRush';
 
 export type UpgradeId = 'atk' | 'def' | 'spd' | 'xp' | 'gold' | 'startLv' | 'time' | 'crit' | 'eva';
 
@@ -72,6 +75,8 @@ export interface MetaSave {
   equippedArmorSkin: ArmorId | null;
   heroCharacter: HeroCharacter;
   goddessIntroSeen: boolean;
+  bossRushUnlocked: boolean;
+  bossRushBestSlain: number;
   activeBoosts: BoostId[];
   stageRecords: Record<string, StageRecord>;
 }
@@ -102,6 +107,8 @@ export function defaultMeta(): MetaSave {
     equippedArmorSkin: null,
     heroCharacter: 'hero',
     goddessIntroSeen: false,
+    bossRushUnlocked: false,
+    bossRushBestSlain: 0,
     activeBoosts: [],
     stageRecords: {},
   };
@@ -158,8 +165,11 @@ export function sanitizeMeta(raw: unknown): MetaSave {
     typeof obj.maxUnlockedLoop === 'number' && Number.isFinite(obj.maxUnlockedLoop)
       ? Math.max(rawLoop, Math.floor(obj.maxUnlockedLoop))
       : rawLoop;
-  const loop = Math.min(rawLoop, rawMax);
-  const maxUnlockedLoop = rawMax;
+  const stageRecords = sanitizeRecords(obj.stageRecords);
+  const bossRushUnlocked =
+    Boolean(obj.bossRushUnlocked) || rawMax > MAX_ADVENTURE_LOOP || Boolean(stageRecords[String(MAX_ADVENTURE_LOOP)]);
+  const maxUnlockedLoop = Math.min(MAX_ADVENTURE_LOOP, rawMax);
+  const loop = Math.min(rawLoop, maxUnlockedLoop);
   const totalClears = typeof obj.totalClears === 'number' && Number.isFinite(obj.totalClears) ? Math.max(0, Math.floor(obj.totalClears)) : 0;
   const rawRanks = obj.ranks && typeof obj.ranks === 'object' ? (obj.ranks as Record<string, unknown>) : {};
   const ranks = defaultRanks();
@@ -188,8 +198,16 @@ export function sanitizeMeta(raw: unknown): MetaSave {
     isArmorId(obj.equippedArmorSkin) && unlockedArmorSkins.includes(obj.equippedArmorSkin) ? obj.equippedArmorSkin : null;
 
   const heroCharacter: HeroCharacter =
-    obj.heroCharacter === 'goddess' && maxUnlockedLoop >= HARD_MODE_LOOP ? 'goddess' : 'hero';
+    obj.heroCharacter === 'prince' && bossRushUnlocked
+      ? 'prince'
+      : obj.heroCharacter === 'goddess' && maxUnlockedLoop >= HARD_MODE_LOOP
+        ? 'goddess'
+        : 'hero';
   const goddessIntroSeen = Boolean(obj.goddessIntroSeen);
+  const bossRushBestSlain =
+    typeof obj.bossRushBestSlain === 'number' && Number.isFinite(obj.bossRushBestSlain)
+      ? Math.max(0, Math.floor(obj.bossRushBestSlain))
+      : 0;
 
   return {
     crystals,
@@ -212,8 +230,10 @@ export function sanitizeMeta(raw: unknown): MetaSave {
     equippedArmorSkin,
     heroCharacter,
     goddessIntroSeen,
+    bossRushUnlocked,
+    bossRushBestSlain,
     activeBoosts: uniqueBoosts(obj.activeBoosts),
-    stageRecords: sanitizeRecords(obj.stageRecords),
+    stageRecords,
   };
 }
 
@@ -426,12 +446,14 @@ export function recordStageClear(meta: MetaSave, clearedLoop: number, timeLeft: 
   const bestTimeLeft = !prev || roundedTime > prev.bestTimeLeft ? roundedTime : prev.bestTimeLeft;
 
   const isFrontier = clearedLoop >= meta.maxUnlockedLoop;
-  const nextMax = isFrontier ? clearedLoop + 1 : meta.maxUnlockedLoop;
-  const nextLoop = isFrontier ? clearedLoop + 1 : meta.loop;
+  const nextMax = isFrontier ? Math.min(MAX_ADVENTURE_LOOP, clearedLoop + 1) : meta.maxUnlockedLoop;
+  const nextLoop = isFrontier ? Math.min(MAX_ADVENTURE_LOOP, clearedLoop + 1) : meta.loop;
+  const bossRushUnlocked = meta.bossRushUnlocked || clearedLoop >= MAX_ADVENTURE_LOOP;
   return {
     ...meta,
     loop: nextLoop,
     maxUnlockedLoop: nextMax,
+    bossRushUnlocked,
     totalClears: meta.totalClears + 1,
     stageRecords: {
       ...meta.stageRecords,
@@ -444,6 +466,21 @@ export function isGoddessHeroUnlocked(meta: MetaSave): boolean {
   return meta.maxUnlockedLoop >= HARD_MODE_LOOP;
 }
 
+export function isBossRushUnlocked(meta: MetaSave): boolean {
+  return meta.bossRushUnlocked || Boolean(meta.stageRecords[String(MAX_ADVENTURE_LOOP)]);
+}
+
+export function isPrinceHeroUnlocked(meta: MetaSave): boolean {
+  return isBossRushUnlocked(meta);
+}
+
+export function recordBossRushClear(meta: MetaSave, slain: number): { meta: MetaSave; isNewBest: boolean } {
+  const safeSlain = Math.max(0, Math.floor(slain));
+  const isNewBest = safeSlain > meta.bossRushBestSlain;
+  if (!isNewBest) return { meta, isNewBest: false };
+  return { meta: { ...meta, bossRushBestSlain: safeSlain }, isNewBest: true };
+}
+
 export function shouldShowGoddessUnlockPopup(meta: MetaSave): boolean {
   return isGoddessHeroUnlocked(meta) && !meta.goddessIntroSeen;
 }
@@ -453,11 +490,14 @@ export function markGoddessIntroSeen(meta: MetaSave): MetaSave {
 }
 
 export function activeHeroCharacter(meta: MetaSave): HeroCharacter {
-  return meta.heroCharacter === 'goddess' && isGoddessHeroUnlocked(meta) ? 'goddess' : 'hero';
+  if (meta.heroCharacter === 'prince' && isPrinceHeroUnlocked(meta)) return 'prince';
+  if (meta.heroCharacter === 'goddess' && isGoddessHeroUnlocked(meta)) return 'goddess';
+  return 'hero';
 }
 
 export function selectHeroCharacter(meta: MetaSave, character: HeroCharacter): MetaSave | null {
   if (character === 'goddess' && !isGoddessHeroUnlocked(meta)) return null;
+  if (character === 'prince' && !isPrinceHeroUnlocked(meta)) return null;
   if (meta.heroCharacter === character) return null;
   return { ...meta, heroCharacter: character };
 }
@@ -487,6 +527,12 @@ export interface RunSummary {
   defeatTip: DefeatTipKey | null;
   reason: 'victory' | 'timeUp' | 'defeated';
   fanfarePlayed?: boolean;
+  runMode?: RunMode;
+  bossRushSlain?: number;
+  bossRushBestSlain?: number;
+  bossRushNewBest?: boolean;
+  equippedWeapon?: WeaponId;
+  equippedArmor?: ArmorId;
 }
 
 export function computeCrystalReward(

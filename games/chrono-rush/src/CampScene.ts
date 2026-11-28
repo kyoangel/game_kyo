@@ -35,6 +35,7 @@ import {
   isArmorUnlocked,
   isBoostsUnlocked,
   isGoddessHeroUnlocked,
+  isPrinceHeroUnlocked,
   isShieldUnlocked,
   isWeaponUnlocked,
   resolveHeroAppearance,
@@ -51,7 +52,7 @@ import {
 } from './meta.ts';
 import { ensureHeroAppearance, ensurePixelArt } from './pixelArt.ts';
 import { isTouchMobileViewport } from './mobile.ts';
-import { META_SAVE_KEY } from './PlayScene.ts';
+import { META_SAVE_KEY, RUN_MODE_KEY } from './PlayScene.ts';
 import { createHeroStats } from './systems.ts';
 
 type CampTab = 'upgrades' | 'armory' | 'skins' | 'stages';
@@ -111,6 +112,7 @@ export class CampScene extends Phaser.Scene {
       fontSize: 22,
       onClick: () => {
         this.kit.audio.sfx('medal');
+        this.game.registry.set(RUN_MODE_KEY, 'normal');
         this.kit.start();
       },
     });
@@ -122,6 +124,7 @@ export class CampScene extends Phaser.Scene {
         e.preventDefault();
         window.removeEventListener('keydown', onKey, true);
         this.kit.audio.sfx('medal');
+        this.game.registry.set(RUN_MODE_KEY, 'normal');
         this.kit.start();
       }
     };
@@ -240,6 +243,7 @@ export class CampScene extends Phaser.Scene {
     const { weaponLook, armorLook, shieldLook } = resolveHeroAppearance(this.meta);
     const activeChar = activeHeroCharacter(this.meta);
     const goddessUnlocked = isGoddessHeroUnlocked(this.meta);
+    const princeUnlocked = isPrinceHeroUnlocked(this.meta);
     const [k0] = ensureHeroAppearance(this, weaponLook, armorLook, shieldLook, activeChar);
     this.addObj(this.add.ellipse(cx, cy - 36, 96, 26, 0x000000, 0.45));
     const sprite = this.addObj(this.add.image(cx, cy - 86, k0).setScale(2.5));
@@ -253,25 +257,29 @@ export class CampScene extends Phaser.Scene {
       `🛡 ${this.kit.t(`armor.${this.meta.equippedArmor}`)}`,
       activeShield ? `🔰 ${this.kit.t(`shield.${activeShield}`)}` : wHands === 2 ? `🔒 ${this.kit.t('armory.locked2H')}` : `🔰 ${this.kit.t('shield.none')}`,
       `CRIT ${Math.round(previewStats.critChance * 100)}% • EVA ${Math.round(previewStats.evaChance * 100)}% • ⏱ ${previewStats.runDurationSec}s`,
-      ...(activeChar === 'goddess' ? [this.kit.t('char.goddessTraitShort')] : []),
+      ...(activeChar === 'goddess'
+        ? [this.kit.t('char.goddessTraitShort')]
+        : activeChar === 'prince'
+          ? [this.kit.t('char.princeTraitShort')]
+          : []),
     ];
     this.addObj(
       this.add
-        .text(cx, cy + 56, lines.join('\n'), {
+        .text(cx, cy + 52, lines.join('\n'), {
           fontFamily: font,
-          fontSize: '13px',
+          fontSize: '12px',
           color: '#e2e8f0',
           align: 'center',
-          lineSpacing: 5,
+          lineSpacing: 4,
         })
         .setOrigin(0.5),
     );
 
-    // Character Switcher: Hero vs Fallen Goddess (unlocked after clearing Stage 25!)
+    // Character Switcher: Hero (1) -> Fallen Goddess (25) -> Alucard Jr. / Demon Prince (50)!
     this.addObj(
-      addButton(this, cx, cy + 128, `⚔ ${this.kit.t('char.hero')}`, {
+      addButton(this, cx, cy + 126, `⚔ ${this.kit.t('char.hero')}`, {
         width: 172,
-        height: 32,
+        height: 30,
         fill: activeChar === 'hero' ? BTN_EQUIPPED : BTN_EQUIP,
         fontSize: 13,
         onClick: () => {
@@ -286,9 +294,9 @@ export class CampScene extends Phaser.Scene {
       }),
     );
     this.addObj(
-      addButton(this, cx, cy + 168, goddessUnlocked ? `✨ ${this.kit.t('char.goddess')}` : this.kit.t('char.locked26'), {
+      addButton(this, cx, cy + 162, goddessUnlocked ? `✨ ${this.kit.t('char.goddess')}` : this.kit.t('char.locked26'), {
         width: 172,
-        height: 32,
+        height: 30,
         fill: activeChar === 'goddess' ? BTN_EQUIPPED : goddessUnlocked ? BTN_EQUIP : BTN_LOCKED,
         fontSize: 13,
         onClick: () => {
@@ -302,13 +310,30 @@ export class CampScene extends Phaser.Scene {
         },
       }),
     );
+    this.addObj(
+      addButton(this, cx, cy + 198, princeUnlocked ? `🦇 ${this.kit.t('char.prince')}` : this.kit.t('char.locked50'), {
+        width: 172,
+        height: 30,
+        fill: activeChar === 'prince' ? BTN_EQUIPPED : princeUnlocked ? 0x991b1b : BTN_LOCKED,
+        fontSize: 13,
+        onClick: () => {
+          const next = selectHeroCharacter(this.meta, 'prince');
+          if (!next) {
+            this.kit.audio.sfx('click');
+            return;
+          }
+          this.kit.audio.sfx('medal');
+          this.persistMeta(next);
+        },
+      }),
+    );
 
     this.addObj(
-      addButton(this, cx, cy + 226, this.kit.t(this.resetConfirm ? 'camp.resetConfirm' : 'camp.resetSave'), {
+      addButton(this, cx, cy + 236, this.kit.t(this.resetConfirm ? 'camp.resetConfirm' : 'camp.resetSave'), {
         width: 172,
-        height: 32,
+        height: 26,
         fill: this.resetConfirm ? 0xdc2626 : 0x334155,
-        fontSize: 13,
+        fontSize: 12,
         onClick: () => {
           if (!this.resetConfirm) {
             this.resetConfirm = true;
