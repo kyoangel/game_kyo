@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { getKit } from '@gf/game-kit';
 import { createBossEvoRig, getBossEvo, type BossEvoRig } from './bossEvo.ts';
 import { getChapterForLoop } from './chapters.ts';
-import { activeHeroCharacter, defaultMeta, resolveHeroAppearance, sanitizeMeta, type MetaSave } from './meta.ts';
+import { activeHeroCharacter, activeMasterSkin, defaultMeta, resolveHeroAppearance, sanitizeMeta, type MetaSave } from './meta.ts';
 import { ensureHeroAppearance, ensurePixelArt } from './pixelArt.ts';
 import { META_SAVE_KEY } from './PlayScene.ts';
 import { TITLE_META_EVENT } from './titleExtras.ts';
@@ -82,7 +82,7 @@ export function heroTitleBackdrop(scene: Phaser.Scene): void {
   const applyMetaVisuals = (meta: MetaSave): void => {
     if (!alive || !hero.active || !boss.active) return;
     const { weaponLook, armorLook, shieldLook } = resolveHeroAppearance(meta);
-    const [h0] = ensureHeroAppearance(scene, weaponLook, armorLook, shieldLook, activeHeroCharacter(meta));
+    const [h0] = ensureHeroAppearance(scene, weaponLook, armorLook, shieldLook, activeHeroCharacter(meta), activeMasterSkin(meta));
     hero.setTexture(h0);
 
     const stage = getChapterForLoop(meta.loop);

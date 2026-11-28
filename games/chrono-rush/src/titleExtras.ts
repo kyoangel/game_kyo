@@ -4,7 +4,7 @@ import manifest from '../game.json';
 import { FEATURES } from './balance.ts';
 import { BOOST_CATALOG, type BoostId } from './boosts.ts';
 import { CHAPTERS, EPISODES_PER_CHAPTER, formatChapterTitle, getChapterForLoop } from './chapters.ts';
-import { ARMOR_CATALOG, WEAPON_CATALOG } from './gear.ts';
+import { ARMOR_CATALOG, SHIELD_CATALOG, WEAPON_CATALOG } from './gear.ts';
 import {
   defaultMeta,
   isBoostsUnlocked,
@@ -835,7 +835,7 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
       }).setDepth(57),
     );
     addV(
-      addButton(scene, cx + 68, py - 66, '★ Skin 全開', {
+      addButton(scene, cx + 68, py - 66, '★ 全裝+Skin', {
         width: 128,
         height: 44,
         fill: 0x059669,
@@ -843,6 +843,9 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
         onClick: () =>
           applyDev({
             ...meta,
+            ownedWeapons: WEAPON_CATALOG.map((w) => w.id),
+            ownedArmors: ARMOR_CATALOG.map((a) => a.id),
+            ownedShields: SHIELD_CATALOG.map((s) => s.id),
             unlockedWeaponSkins: WEAPON_CATALOG.map((w) => w.id),
             unlockedArmorSkins: ARMOR_CATALOG.map((a) => a.id),
           }),

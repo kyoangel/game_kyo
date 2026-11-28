@@ -20,6 +20,7 @@ import {
 } from './gear.ts';
 import {
   activeHeroCharacter,
+  activeMasterSkin,
   activeShieldFor,
   ascendArmor,
   ascendShield,
@@ -35,6 +36,7 @@ import {
   isArmorUnlocked,
   isBoostsUnlocked,
   isGoddessHeroUnlocked,
+  isMasterSkinUnlocked,
   isPrinceHeroUnlocked,
   isShieldUnlocked,
   isWeaponUnlocked,
@@ -44,6 +46,7 @@ import {
   selectHeroCharacter,
   selectStageLoop,
   selectWeaponSkin,
+  toggleMasterSkin,
   togglePreRunBoost,
   UPGRADES,
   upgradeCost,
@@ -244,7 +247,7 @@ export class CampScene extends Phaser.Scene {
     const activeChar = activeHeroCharacter(this.meta);
     const goddessUnlocked = isGoddessHeroUnlocked(this.meta);
     const princeUnlocked = isPrinceHeroUnlocked(this.meta);
-    const [k0] = ensureHeroAppearance(this, weaponLook, armorLook, shieldLook, activeChar);
+    const [k0] = ensureHeroAppearance(this, weaponLook, armorLook, shieldLook, activeChar, activeMasterSkin(this.meta));
     this.addObj(this.add.ellipse(cx, cy - 36, 96, 26, 0x000000, 0.45));
     const sprite = this.addObj(this.add.image(cx, cy - 86, k0).setScale(2.5));
     this.tweens.add({ targets: sprite, y: sprite.y - 8, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
@@ -897,11 +900,37 @@ export class CampScene extends Phaser.Scene {
       );
     });
 
-    // Armor Skins Row (Match Gear + 7 Armor Skins)
+    // Armor Skins Row (Match Gear + 7 Armor Skins) + Master Form Toggle!
     this.addObj(
       this.add
         .text(255, 396, this.kit.t('skins.armors'), { fontFamily: font, fontSize: '20px', fontStyle: 'bold', color: '#7dd3fc' })
         .setOrigin(0, 0.5),
+    );
+
+    const masterUnlocked = isMasterSkinUnlocked(this.meta);
+    const masterOn = activeMasterSkin(this.meta);
+    const masterLabel = !masterUnlocked
+      ? this.kit.t('skins.masterLocked')
+      : masterOn
+        ? this.kit.t('skins.masterOn')
+        : this.kit.t('skins.masterOff');
+    this.addObj(
+      addButton(this, 1086, 396, masterLabel, {
+        width: 332,
+        height: 36,
+        fill: !masterUnlocked ? BTN_LOCKED : masterOn ? BTN_EQUIPPED : 0x9333ea,
+        textColor: masterUnlocked ? 0xfef08a : 0x94a3b8,
+        fontSize: 13,
+        onClick: () => {
+          const next = toggleMasterSkin(this.meta);
+          if (!next) {
+            this.kit.audio.sfx('click');
+            return;
+          }
+          this.kit.audio.sfx('medal');
+          this.persistMeta(next);
+        },
+      }),
     );
 
     const armorOptions: Array<ArmorId | null> = [null, ...ARMOR_CATALOG.map((a) => a.id)];
