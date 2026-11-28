@@ -31,6 +31,7 @@ import {
   isGoddessHeroUnlocked,
   isShieldUnlocked,
   isWeaponUnlocked,
+  markGoddessIntroSeen,
   recordStageClear,
   resolveHeroAppearance,
   sanitizeMeta,
@@ -38,6 +39,7 @@ import {
   selectHeroCharacter,
   selectStageLoop,
   selectWeaponSkin,
+  shouldShowGoddessUnlockPopup,
   togglePreRunBoost,
   unlockArmorSkin,
   unlockWeaponSkin,
@@ -172,12 +174,19 @@ describe('chrono-rush meta progression, gear & skins', () => {
     // Unlocked at Loop 26 (Hard Mode + Fallen Goddess playable heroine!)
     meta = { ...meta, maxUnlockedLoop: 26, loop: 26 };
     expect(isGoddessHeroUnlocked(meta)).toBe(true);
+    expect(shouldShowGoddessUnlockPopup(meta)).toBe(true);
+    expect(shouldShowGoddessUnlockPopup(markGoddessIntroSeen(meta))).toBe(false);
     const asGoddess = selectHeroCharacter(meta, 'goddess')!;
     expect(activeHeroCharacter(asGoddess)).toBe('goddess');
+    const goddessStats = createHeroStats(asGoddess);
+    const heroStats = createHeroStats(meta);
+    expect(goddessStats.runDurationSec).toBe(heroStats.runDurationSec + 10);
+    expect(goddessStats.villagePausesClock).toBe(false);
+    expect(heroStats.villagePausesClock).toBe(true);
     expect(activeHeroCharacter(selectHeroCharacter(asGoddess, 'hero')!)).toBe('hero');
     meta = togglePreRunBoost(meta, 'chronoDust')!;
-    expect(meta.crystals).toBe(140);
-    // Toggle OFF refunds full 60 crystals!
+    expect(meta.crystals).toBe(150);
+    // Toggle OFF refunds full 50 crystals!
     meta = togglePreRunBoost(meta, 'chronoDust')!;
     expect(meta.crystals).toBe(200);
     expect(meta.activeBoosts).toEqual([]);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { diagnoseDefeat } from './balance.ts';
-import { getChapterForLoop, getCycleForLoop, getLoopForCycleCell, resolveObstacleCollision } from './chapters.ts';
+import { CHAPTERS, formatChapterTitle, getChapterForLoop, getCycleForLoop, getLoopForCycleCell, resolveObstacleCollision } from './chapters.ts';
 import { ARMOR_CATALOG, MAX_POLISH_LV, WEAPON_CATALOG } from './gear.ts';
 import { computeCrystalReward, defaultMeta, type MetaSave } from './meta.ts';
 import { bossFireballDamage, createHeroStats, grantRewards, makeEnemy, resolveBossDashHit, resolveBumpClash } from './systems.ts';
@@ -35,19 +35,26 @@ describe('chrono-rush 3 chapters (Loop 1..15) balance & structure', () => {
   const weapons = WEAPON_CATALOG.map((w) => w.id);
   const armors = ARMOR_CATALOG.map((a) => a.id);
 
-  it('maps loops 1..25 into 5 distinct chapters and continues Roman numerals (VI..X) on cycle 2', () => {
-    expect(getChapterForLoop(1)).toMatchObject({ chapter: { id: 'chrono-quest' }, roman: 'I', isFinale: false });
-    expect(getChapterForLoop(5)).toMatchObject({ chapter: { id: 'chrono-quest' }, roman: 'V', isFinale: true });
-    expect(getChapterForLoop(6)).toMatchObject({ chapter: { id: 'frost-chronicle' }, roman: 'I', isFinale: false });
-    expect(getChapterForLoop(11)).toMatchObject({ chapter: { id: 'inferno-saga' }, roman: 'I', isFinale: false });
-    expect(getChapterForLoop(16)).toMatchObject({ chapter: { id: 'cyber-neon' }, roman: 'I', isFinale: false });
-    expect(getChapterForLoop(21)).toMatchObject({ chapter: { id: 'celestial-fall' }, roman: 'I', isFinale: false });
-    expect(getChapterForLoop(25)).toMatchObject({ chapter: { id: 'celestial-fall' }, roman: 'V', isFinale: true });
-    // Cycle 2 continues Roman numerals VI..X instead of repeating I..V!
-    expect(getChapterForLoop(26)).toMatchObject({ chapter: { id: 'chrono-quest' }, chapterNumber: 6, roman: 'VI', isFinale: false });
-    expect(getChapterForLoop(30)).toMatchObject({ chapter: { id: 'chrono-quest' }, chapterNumber: 6, roman: 'X', isFinale: true });
-    expect(getChapterForLoop(50)).toMatchObject({ chapter: { id: 'celestial-fall' }, chapterNumber: 10, roman: 'X', isFinale: true });
-    expect(getChapterForLoop(51)).toMatchObject({ chapter: { id: 'chrono-quest' }, chapterNumber: 11, roman: 'XI', isFinale: false });
+  it('maps loops 1..25 into 5 distinct chapters and uses True Mode prefix with I..V numerals on cycle 2+', () => {
+    expect(getChapterForLoop(1)).toMatchObject({ chapter: { id: 'chrono-quest' }, roman: 'I', isTrueMode: false, isFinale: false });
+    expect(getChapterForLoop(5)).toMatchObject({ chapter: { id: 'chrono-quest' }, roman: 'V', isTrueMode: false, isFinale: true });
+    expect(getChapterForLoop(6)).toMatchObject({ chapter: { id: 'frost-chronicle' }, roman: 'I', isTrueMode: false, isFinale: false });
+    expect(getChapterForLoop(11)).toMatchObject({ chapter: { id: 'inferno-saga' }, roman: 'I', isTrueMode: false, isFinale: false });
+    expect(getChapterForLoop(16)).toMatchObject({ chapter: { id: 'cyber-neon' }, roman: 'I', isTrueMode: false, isFinale: false });
+    expect(getChapterForLoop(21)).toMatchObject({ chapter: { id: 'celestial-fall' }, roman: 'I', isTrueMode: false, isFinale: false });
+    expect(getChapterForLoop(25)).toMatchObject({ chapter: { id: 'celestial-fall' }, roman: 'V', isTrueMode: false, isFinale: true });
+    // Cycle 2+ (Hard / True Mode) prefixes chapter with "真・" / "TRUE " and resets Roman numerals to I..V!
+    expect(getChapterForLoop(26)).toMatchObject({ chapter: { id: 'chrono-quest' }, chapterNumber: 6, roman: 'I', isTrueMode: true, isFinale: false });
+    expect(getChapterForLoop(30)).toMatchObject({ chapter: { id: 'chrono-quest' }, chapterNumber: 6, roman: 'V', isTrueMode: true, isFinale: true });
+    expect(getChapterForLoop(50)).toMatchObject({ chapter: { id: 'celestial-fall' }, chapterNumber: 10, roman: 'V', isTrueMode: true, isFinale: true });
+    expect(getChapterForLoop(51)).toMatchObject({ chapter: { id: 'chrono-quest' }, chapterNumber: 11, roman: 'I', isTrueMode: true, isFinale: false });
+    expect(formatChapterTitle('時光勇者傳', false, '真・')).toBe('時光勇者傳');
+    expect(formatChapterTitle('時光勇者傳', true, '真・')).toBe('真・時光勇者傳');
+
+    // CH.5 (Celestial Fall) upper risk path is genuinely packed with high-XP mobs
+    const ch5 = CHAPTERS.find((c) => c.id === 'celestial-fall')!;
+    const upperRiskMobs = ch5.enemySpawns.filter((s) => s.y < 260);
+    expect(upperRiskMobs.length).toBeGreaterThanOrEqual(6);
 
     // Camp cycle paging helpers map seamlessly between loop numbers and (cycle, chapterOffset, ep) cells
     expect(getCycleForLoop(1)).toBe(0);
@@ -186,10 +193,11 @@ describe('chrono-rush 3 chapters (Loop 1..15) balance & structure', () => {
     expect(z3.xp).toBeGreaterThan(z2.xp * 2);
   });
 
-  it('keeps Loop 25 and Loop 50 genuinely dangerous even for a maxed-out endgame tank', () => {
+  it('keeps Loop 25 and Loop 50 genuinely dangerous yet fairly beatable for a maxed-out endgame hero', () => {
     const maxedMeta: MetaSave = {
       ...defaultMeta(),
-      loop: 25,
+      loop: 50,
+      maxUnlockedLoop: 50,
       equippedWeapon: 'excalibur',
       equippedArmor: 'aegis',
       equippedShield: 'aegisShield',
@@ -198,6 +206,7 @@ describe('chrono-rush 3 chapters (Loop 1..15) balance & structure', () => {
       ownedShields: ['buckler', 'kite', 'mirror', 'aegisShield'],
       unlockedWeaponSkins: weapons,
       unlockedArmorSkins: armors,
+      activeBoosts: ['slayerOil'],
       ranks: { atk: 10, def: 10, spd: 8, xp: 8, gold: 8, startLv: 5, time: 5, crit: 8, eva: 8 },
     };
     const hero25 = createHeroStats(maxedMeta);
@@ -211,11 +220,14 @@ describe('chrono-rush 3 chapters (Loop 1..15) balance & structure', () => {
     const boss6 = makeEnemy('demonLord', 6);
     expect(boss6.atk).toBeGreaterThan(boss5.atk);
     expect(boss6.atk).toBeLessThan(boss5.atk * 1.35);
-    // Boss fireballs still deal meaningful piercing damage at Loop 25 and scale hard by Loop 50!
+    // Boss fireballs still deal meaningful piercing damage at Loop 25 and Loop 50!
     expect(bossFireballDamage(hero25, boss25)).toBeGreaterThanOrEqual(65);
-    expect(bossFireballDamage(hero25, boss50)).toBeGreaterThanOrEqual(300);
-    // Loop 50 Boss HP is substantial enough to require combos/buffs/dodging
-    expect(boss50.hp).toBeGreaterThanOrEqual(35000);
+    expect(bossFireballDamage(hero25, boss50)).toBeGreaterThanOrEqual(95);
+    // Loop 50 Boss HP is substantial yet genuinely beatable by a maxed hero!
+    expect(boss50.hp).toBeGreaterThanOrEqual(18000);
+    const loop50Res = simulateBossFight(maxedMeta, 50, 24, MAX_POLISH_LV);
+    expect(loop50Res.defeated, 'Maxed hero with Slayer Oil should be able to beat Loop 50').toBe(true);
+    expect(loop50Res.survived, 'Maxed hero should survive Loop 50 boss counter-hits').toBe(true);
   });
 
   it('keeps crystal income paced with sqrt curve even at Loop 15 with maxed Greed Charm', () => {

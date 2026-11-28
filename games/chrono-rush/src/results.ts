@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { addButton, getKit, type ResultsContext } from '@gf/game-kit';
-import { getChapterForLoop } from './chapters.ts';
+import { formatChapterTitle, getChapterForLoop } from './chapters.ts';
 import { playDefeatJingle, playVictoryFanfare } from './fanfare.ts';
 import { HARD_MODE_LOOP, recordStageClear, sanitizeMeta, type RunSummary } from './meta.ts';
 import { LAST_RUN_KEY, META_SAVE_KEY } from './PlayScene.ts';
@@ -52,11 +52,13 @@ export function heroResults(scene: Phaser.Scene, ctx: ResultsContext): void {
   if (summary) {
     const curStage = getChapterForLoop(summary.loop);
     const nextStage = getChapterForLoop(summary.loop + 1);
-    const curTitle = kit.t(`chapter.${curStage.chapter.id}`);
-    const nextTitle = kit.t(`chapter.${nextStage.chapter.id}`);
+    const truePrefix = kit.t('chapter.truePrefix');
+    const curTitle = formatChapterTitle(kit.t(`chapter.${curStage.chapter.id}`), curStage.isTrueMode, truePrefix);
+    const nextTitle = formatChapterTitle(kit.t(`chapter.${nextStage.chapter.id}`), nextStage.isTrueMode, truePrefix);
+    const sameChapter = curStage.chapter.id === nextStage.chapter.id && curStage.isTrueMode === nextStage.isTrueMode;
     const stageDisplay = !summary.bossSlain
       ? `${curTitle} ${curStage.roman}`
-      : curStage.chapter.id === nextStage.chapter.id
+      : sameChapter
         ? `${curTitle} ${curStage.roman} → ${nextStage.roman}`
         : `→ ${nextTitle} ${nextStage.roman} ★`;
     const medalStr = summary.medal ? `★ ${summary.medal}  (${summary.timeLeft.toFixed(1)}s)` : null;
@@ -139,22 +141,40 @@ export function heroResults(scene: Phaser.Scene, ctx: ResultsContext): void {
   });
 
   const isVictory = summary?.bossSlain === true;
-  addButton(scene, cx + 134, cy + 174, kit.t(isVictory ? 'nextLoop' : 'playAgain'), {
-    width: 244,
-    height: 62,
-    fill: isVictory ? 0xd97706 : 0x16a34a,
-    fontSize: 24,
-    onClick: retryNow,
-  });
+  const isStage25Clear = isVictory && summary?.loop === HARD_MODE_LOOP - 1;
+  if (isStage25Clear) {
+    // Clearing Stage 25 requires returning to Title (or Camp) instead of jumping straight into Loop 26,
+    // so the player receives the Fallen Goddess unlock celebration on the Title Screen!
+    addButton(scene, cx + 134, cy + 174, kit.t('homeBtn'), {
+      width: 244,
+      height: 62,
+      fill: 0xd97706,
+      fontSize: 24,
+      onClick: () => {
+        if (busy) return;
+        busy = true;
+        kit.audio.sfx('medal');
+        kit.goTo('GKTitle');
+      },
+    });
+  } else {
+    addButton(scene, cx + 134, cy + 174, kit.t(isVictory ? 'nextLoop' : 'playAgain'), {
+      width: 244,
+      height: 62,
+      fill: isVictory ? 0xd97706 : 0x16a34a,
+      fontSize: 24,
+      onClick: retryNow,
+    });
 
-  // Hotkey [R] for instant retry on Results screen (supports Zhuyin IME too)
-  const onKey = (e: KeyboardEvent): void => {
-    if (e.code === 'KeyR' || e.key === 'r' || e.key === 'R' || e.key === 'ㄐ') {
-      e.preventDefault();
-      window.removeEventListener('keydown', onKey, true);
-      retryNow();
-    }
-  };
-  window.addEventListener('keydown', onKey, true);
-  scene.events.once('shutdown', () => window.removeEventListener('keydown', onKey, true));
+    // Hotkey [R] for instant retry on Results screen (supports Zhuyin IME too)
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.code === 'KeyR' || e.key === 'r' || e.key === 'R' || e.key === 'ㄐ') {
+        e.preventDefault();
+        window.removeEventListener('keydown', onKey, true);
+        retryNow();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    scene.events.once('shutdown', () => window.removeEventListener('keydown', onKey, true));
+  }
 }

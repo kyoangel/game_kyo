@@ -30,6 +30,7 @@ export function medalRank(m: SpeedrunMedal | undefined): number {
 export const BALANCE = {
   baseRunSeconds: 30,
   reviveBonusSeconds: 10,
+  goddessBonusSeconds: 10, // Fallen Goddess: +10s starting time, but village does not pause clock
   crystalReviveCost: 100,
   timeUpgradeSecPerRank: 3, // Chrono Hourglass: +3s per rank (max 5 -> 45s)
 
@@ -48,14 +49,20 @@ export const BALANCE = {
 
   // Progressive Loop 1..50+ Boss curve:
   // - Loops 1..5: friendly onboarding arc (Loop 1 beatable fresh w/o polish; Loop 2 beatable <LV10 w/ LV3 polish; Loops 3-5 smooth with camp gear)
-  // - Loops 6..50+: full mid/endgame ramp keeping Loop 25 & Loop 50 genuinely thrilling
+  // - Loops 6..25: smooth mid/late-game ramp across Chapters 2..5
+  // - Loops 26..50+: Hard Mode (True) ramp tuned so Loop 50 is genuinely thrilling yet fairly beatable when maxed out!
   bossHp: (loop: number): number => {
     const l = Math.max(1, Math.floor(loop));
     if (l <= 5) {
       const onboardingHp = [190, 340, 540, 780, 1060];
       return onboardingHp[l - 1];
     }
-    return Math.round(360 + (l - 1) * 260 + Math.pow(l - 1, 1.65) * 42);
+    if (l <= 25) {
+      return Math.round(360 + (l - 1) * 260 + Math.pow(l - 1, 1.65) * 42);
+    }
+    // Hard Mode (Loops 26..50+): scales from Loop 25 baseline (14,558) to ~19,544 at Loop 50
+    const extra = l - 25;
+    return Math.round(14558 + extra * 180 + Math.pow(extra, 1.15) * 12);
   },
   bossAtk: (loop: number): number => {
     const l = Math.max(1, Math.floor(loop));
@@ -64,17 +71,18 @@ export const BALANCE = {
       // Loop 1: 12, Loop 5: 52, Loop 6: 63, Loop 10: 111, Loop 15: 175, Loop 20: 244, Loop 25: 317
       return Math.round(12 + (l - 1) * 7.5 + Math.pow(l - 1, 1.4) * 1.45);
     }
-    // Hard Mode (Loops 26..50+) accelerates smoothly from the Loop 25 baseline (~1590 at Loop 50)
+    // Hard Mode (Loops 26..50+): scales smoothly from 317 at Loop 25 to ~452 at Loop 50 (dangerous yet survivable!)
     const extra = l - 25;
-    return Math.round(317 + extra * 36 + Math.pow(extra, 1.38) * 4.4);
+    return Math.round(317 + extra * 5.0 + Math.pow(extra, 1.15) * 0.25);
   },
   bossDef: (_loop: number): number => 0,
 
-  // Overworld mob scaling (gentle in Loops 1..5 onboarding, accelerating smoothly in Loop 6+)
+  // Overworld mob scaling (gentle in Loops 1..5 onboarding, accelerating smoothly in Loop 6..25, controlled in Hard Mode 26..50)
   mobStatScale: (loop: number): number => {
     const l = Math.max(1, Math.floor(loop));
     if (l <= 5) return 1 + (l - 1) * 0.22;
-    return 1 + (l - 1) * 0.25 + Math.pow(l - 1, 1.55) * 0.032;
+    if (l <= 25) return 1 + (l - 1) * 0.25 + Math.pow(l - 1, 1.55) * 0.032;
+    return 11.41 + (l - 25) * 0.28;
   },
   mobRewardScale: (loop: number): number => 1 + (loop - 1) * 0.28,
 

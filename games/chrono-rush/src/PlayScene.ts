@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { addButton, ensureTextures, getKit, type Fx, type GameInput, type Kit } from '@gf/game-kit';
 import { BALANCE, diagnoseDefeat, FEATURES, medalForTimeLeft } from './balance.ts';
 import { createBossEvoRig, formatBossName, getBossEvo, type BossEvoRig, type BossEvoSpec } from './bossEvo.ts';
-import { getChapterForLoop, resolveObstacleCollision, type ChapterStageInfo, type MapPoiDef, type VillagePlacement } from './chapters.ts';
+import { formatChapterTitle, getChapterForLoop, resolveObstacleCollision, type ChapterStageInfo, type MapPoiDef, type VillagePlacement } from './chapters.ts';
 import { playDefeatJingle, playGoddessReviveChime, playVictoryFanfare } from './fanfare.ts';
 import {
   armorPolishCost,
@@ -161,6 +161,7 @@ export class PlayScene extends Phaser.Scene {
   private defeatCutsceneObjects: Phaser.GameObjects.GameObject[] = [];
   private skinsUnlockedThisRun: string[] = [];
   private crystalReviveUsed = false;
+  private goddessRevivedThisRun = false;
   private runEnded = false;
   private ready = false;
   private lastMusicState = '';
@@ -206,6 +207,7 @@ export class PlayScene extends Phaser.Scene {
     this.fireballs = [];
     this.skinsUnlockedThisRun = [];
     this.crystalReviveUsed = false;
+    this.goddessRevivedThisRun = false;
     this.activeVillage = null;
     this.mode = 'overworld';
     this.castleReentryCooldown = 0;
@@ -328,7 +330,7 @@ export class PlayScene extends Phaser.Scene {
   private showEpisodeTitleCard(): void {
     const { width, height } = this.scale;
     const font = this.kit.theme.font;
-    const title = `${this.kit.t(`chapter.${this.stage.chapter.id}`)} ${this.stage.roman}`;
+    const title = `${formatChapterTitle(this.kit.t(`chapter.${this.stage.chapter.id}`), this.stage.isTrueMode, this.kit.t('chapter.truePrefix'))} ${this.stage.roman}`;
     const sub = this.stage.isFinale ? this.kit.t('finaleTag') : `${this.kit.t('loopLabel')} ${this.meta.loop}`;
     const bg = this.add.rectangle(width / 2, height / 2 - 40, 620, 126, 0x09050f, 0.85).setStrokeStyle(4, this.stage.chapter.arenaAccent).setScrollFactor(0).setDepth(180);
     const t1 = this.add
@@ -704,7 +706,7 @@ export class PlayScene extends Phaser.Scene {
       .setDepth(102);
 
     this.add
-      .text(width - 24, m ? 30 : 28, `${this.kit.t(`chapter.${this.stage.chapter.id}`)} ${this.stage.roman}`, {
+      .text(width - 24, m ? 30 : 28, `${formatChapterTitle(this.kit.t(`chapter.${this.stage.chapter.id}`), this.stage.isTrueMode, this.kit.t('chapter.truePrefix'))} ${this.stage.roman}`, {
         fontFamily: font,
         fontSize: m ? '21px' : '18px',
         fontStyle: 'bold',
@@ -775,8 +777,22 @@ export class PlayScene extends Phaser.Scene {
 
   update(_time: number, delta: number): void {
     if (!this.ready || this.runEnded || this.fx.frozen) return;
-    if (this.activeVillage || this.pausedByUser) return;
+    if (this.pausedByUser) return;
     const dt = Math.min(delta, 50) / 1000;
+
+    if (this.activeVillage) {
+      // Fallen Goddess trait: clock keeps counting down inside villages!
+      if (!this.hero.villagePausesClock) {
+        this.timeLeft = Math.max(0, this.timeLeft - dt);
+        this.syncMusicIntensity();
+        this.updateHud();
+        if (this.timeLeft <= 0) {
+          this.closeVillage();
+          this.endRun('timeUp');
+        }
+      }
+      return;
+    }
 
     this.timeLeft = Math.max(0, this.timeLeft - dt);
     if (this.timeLeft <= 0) {
@@ -2249,10 +2265,11 @@ export class PlayScene extends Phaser.Scene {
     const panelH = 320;
     const font = this.kit.theme.font;
 
-    const curTitle = `${this.kit.t(`chapter.${this.stage.chapter.id}`)} ${this.stage.roman}`;
+    const curTitle = `${formatChapterTitle(this.kit.t(`chapter.${this.stage.chapter.id}`), this.stage.isTrueMode, this.kit.t('chapter.truePrefix'))} ${this.stage.roman}`;
     const nextStage = getChapterForLoop(this.meta.loop + 1);
-    const nextTitle = `${this.kit.t(`chapter.${nextStage.chapter.id}`)} ${nextStage.roman}`;
-    const sameChapter = nextStage.chapter.id === this.stage.chapter.id;
+    const nextTitle = `${formatChapterTitle(this.kit.t(`chapter.${nextStage.chapter.id}`), nextStage.isTrueMode, this.kit.t('chapter.truePrefix'))} ${nextStage.roman}`;
+    const sameChapter = nextStage.chapter.id === this.stage.chapter.id && nextStage.isTrueMode === this.stage.isTrueMode;
+    const isStage25Clear = this.meta.loop === HARD_MODE_LOOP - 1;
 
     // Only show the personal kyoangel Time Goddess pun on our own site / local dev (clean generic credit on portals)
     const isOwnSite = this.kit.platform.features.externalLinks;
@@ -2302,12 +2319,21 @@ export class PlayScene extends Phaser.Scene {
     const lines: Array<{ text: string; color: string; size: number; gap: number }> = [
       { text: this.kit.t('credits.cast'), color: '#7dd3fc', size: 19, gap: 38 },
       { text: `${this.kit.t('credits.hero')}  ·  LV ${this.hero.level}`, color: '#ffffff', size: 20, gap: 36 },
-      { text: `${this.kit.t('credits.goddess')}  ·  ${goddessCredit}`, color: '#fef08a', size: 20, gap: 38 },
+      ...(this.goddessRevivedThisRun
+        ? [{ text: `${this.kit.t('credits.goddess')}  ·  ${goddessCredit}`, color: '#fef08a', size: 20, gap: 38 }]
+        : []),
       { text: `${this.kit.t('credits.smith')}  ·  ${this.kit.t('credits.smithVal')}`, color: '#cbd5e1', size: 18, gap: 36 },
       { text: `${this.kit.t('credits.mobs')}  ·  ${this.kills}`, color: '#cbd5e1', size: 18, gap: 36 },
       { text: `${this.kit.t('credits.boss')}  ·  ${this.currentBossDisplayName()} ✓`, color: '#fda4af', size: 19, gap: 46 },
       { text: this.kit.t('credits.thanks'), color: '#7dd3fc', size: 19, gap: 36 },
       { text: this.kit.t('credits.spacebar'), color: '#e2e8f0', size: 19, gap: 52 },
+      ...(isStage25Clear
+        ? [
+            { text: this.kit.t('credits.goddessEpilogueTitle'), color: '#facc15', size: 22, gap: 36 },
+            { text: this.kit.t('credits.goddessEpilogueLine1'), color: '#fef08a', size: 17, gap: 30 },
+            { text: this.kit.t('credits.goddessEpilogueLine2'), color: '#7dd3fc', size: 17, gap: 46 },
+          ]
+        : []),
       { text: this.kit.t('credits.thanksPlay'), color: '#facc15', size: 28, gap: 40 },
     ];
 
@@ -2321,16 +2347,18 @@ export class PlayScene extends Phaser.Scene {
           color: ln.color,
           stroke: '#09050f',
           strokeThickness: 4,
+          align: 'center',
+          wordWrap: { width: panelW - 72 },
         })
         .setOrigin(0.5, 0);
       roll.add(t);
-      yCursor += ln.gap;
+      yCursor += Math.max(ln.gap, t.height + 14);
     }
 
     // Target Y so "★ THANKS FOR PLAYING! ★" settles cleanly right in the center of the viewport
     const targetRollY = viewTop + viewH / 2 - (yCursor - 54);
     const totalScrollDist = Math.max(1, startRollY - targetRollY);
-    const baseScrollPxPerSec = totalScrollDist / 9.2; // Comfortable ~9.2s readable roll!
+    const baseScrollPxPerSec = totalScrollDist / (isStage25Clear ? 13.0 : 9.2); // Comfortable readable roll!
 
     let done = false;
     let fastForward = false;
@@ -2392,9 +2420,11 @@ export class PlayScene extends Phaser.Scene {
         } else if (!teaserShown) {
           teaserShown = true;
           this.kit.audio.sfx('rush');
-          const teaserMsg = sameChapter
-            ? `${this.kit.t('credits.nextSame')}   ▶ ${nextTitle}`
-            : `${this.kit.t('credits.nextChapter')}   ▶ ${nextTitle}`;
+          const teaserMsg = isStage25Clear
+            ? this.kit.t('credits.stage25Teaser')
+            : sameChapter
+              ? `${this.kit.t('credits.nextSame')}   ▶ ${nextTitle}`
+              : `${this.kit.t('credits.nextChapter')}   ▶ ${nextTitle}`;
           const teaser = this.add
             .text(cx, cy + panelH / 2 - 28, teaserMsg, {
               fontFamily: font,
@@ -2937,6 +2967,7 @@ export class PlayScene extends Phaser.Scene {
 
   private playGoddessReviveCutscene(): void {
     // Keep runEnded = true during the cutscene so timer & enemies stay frozen while Goddess casts her spell
+    this.goddessRevivedThisRun = true;
     this.runEnded = true;
     this.time.paused = false;
     this.tweens.resumeAll();
@@ -3304,8 +3335,12 @@ export class PlayScene extends Phaser.Scene {
     const urgent = this.timeLeft <= 8;
     this.timerText.setText(this.timeLeft.toFixed(1));
     this.timerText.setColor(urgent ? '#f43f5e' : '#facc15');
-    this.timerBadge.setStrokeStyle(4, urgent ? 0xf43f5e : this.activeVillage ? 0x38bdf8 : 0xfacc15);
-    this.pausedBanner.setText(this.activeVillage ? '⏸ TIME PAUSED' : '');
+    const villageClockRunning = Boolean(this.activeVillage) && !this.hero.villagePausesClock;
+    this.timerBadge.setStrokeStyle(4, urgent ? 0xf43f5e : villageClockRunning ? 0xc084fc : this.activeVillage ? 0x38bdf8 : 0xfacc15);
+    this.pausedBanner.setColor(villageClockRunning ? '#f0abfc' : '#38bdf8');
+    this.pausedBanner.setText(
+      !this.activeVillage ? '' : villageClockRunning ? this.kit.t('goddessVillageClock') : '⏸ TIME PAUSED',
+    );
 
     const readyForBoss = canEasilyBeatBoss(this.hero, this.bossHp, this.bossSpec);
     if (readyForBoss && !this.bossReadyAlerted && this.mode === 'overworld') {

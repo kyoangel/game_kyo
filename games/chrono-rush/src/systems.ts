@@ -19,7 +19,7 @@ import {
   type WeaponId,
   type WeaponPassive,
 } from './gear.ts';
-import { activeShieldFor, isBoostsUnlocked, type MetaSave } from './meta.ts';
+import { activeHeroCharacter, activeShieldFor, isBoostsUnlocked, type HeroCharacter, type MetaSave } from './meta.ts';
 
 export const RUN_DURATION_SEC = BALANCE.baseRunSeconds;
 export const REVIVE_BONUS_SEC = BALANCE.reviveBonusSeconds;
@@ -51,6 +51,8 @@ export interface HeroStats {
   armorSkinMult: number;
   critChance: number; // 0..0.85
   evaChance: number; // 0..0.65
+  heroCharacter: HeroCharacter;
+  villagePausesClock: boolean;
   runDurationSec: number;
   moveSpeed: number;
   dashCooldownMs: number;
@@ -132,7 +134,9 @@ export function createHeroStats(meta: MetaSave): HeroStats {
     (armor.passive === 'fortress' ? 0.18 : 0) + (shield?.passive === 'bulwark' ? 0.12 : 0),
   );
   const shrineBossBonus = (hasSlayerOil ? 0.35 : 0) + (armor.passive === 'berserk' ? 0.15 : 0);
-  const bonusTimeSec = armor.passive === 'chrono' ? 5 : 0;
+  const heroCharacter = activeHeroCharacter(meta);
+  const isGoddess = heroCharacter === 'goddess';
+  const bonusTimeSec = (armor.passive === 'chrono' ? 5 : 0) + (isGoddess ? BALANCE.goddessBonusSeconds : 0);
   const xpMult = 1 + ranks.xp * 0.2 + (weapon.passive === 'bounty' ? 0.25 : 0);
   const goldMult = 1 + ranks.gold * BALANCE.greedBonusPerRank + (weapon.passive === 'bounty' ? 0.25 : 0) + (armor.passive === 'traveler' ? 0.15 : 0);
 
@@ -163,6 +167,8 @@ export function createHeroStats(meta: MetaSave): HeroStats {
     armorSkinMult,
     critChance,
     evaChance,
+    heroCharacter,
+    villagePausesClock: !isGoddess,
     runDurationSec: BALANCE.baseRunSeconds + ranks.time * BALANCE.timeUpgradeSecPerRank + (hasChronoDust ? 8 : 0) + bonusTimeSec,
     moveSpeed: Math.round(baseSpeed),
     dashCooldownMs: Math.max(360, Math.round(baseDashCd)),
