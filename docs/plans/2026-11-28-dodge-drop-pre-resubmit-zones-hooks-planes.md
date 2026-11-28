@@ -24,10 +24,10 @@
 - As the owner, I want to play the final build before any submission and click Submit myself.
 
 ### Acceptance Criteria
-- Given any of the 8 skins, when its plane is drawn, then every pixel including the 3 px outline lies inside the existing player hit box (44.8 x 44.8 centred in the 64 x 64 texture, i.e. x and y in [9.6, 54.4]); the hit box size and gameplay are unchanged.
+- Given any of the 8 skins, when its plane is drawn, then it is about as big on screen as today's plane: every pixel including the 3 px outline lies inside the current art box (56 x 56 centred in the 64 x 64 texture, i.e. x and y in [4, 60]) and the plane is at least as wide as the hit box (44.8 px). The hit box size and gameplay are unchanged (owner decision 2026-11-29: art may be a little larger than the hit box, as today, for a forgiving feel and a cute, readable plane).
 - Given any skin, when its fuselage is measured, then height / width is at most 1.3 (chubby; the old plane was 3.0), each wing is at most 14 px wide (stubby), and the cockpit window radius is at least 7 px (big round "eye").
 - Given the 8 skin ids, when designs are compared, then all 8 designs are pairwise different and an unknown saved skin id falls back to the cyan design without throwing (save data stays compatible).
-- Given Chomp mode, when the plane is drawn, then it is the player's own skin plane with a mouth that opens and closes below the cockpit, still inside the hit box, with the exhaust flame hidden and the clouds turning fluffy and edible as today.
+- Given Chomp mode, when the plane is drawn, then it is the player's own skin plane with a mouth that opens and closes below the cockpit, still inside the 56 px art box, with the exhaust flame hidden and the clouds turning fluffy and edible as today.
 - Given a finished run, when results render, then at most 3 hook lines show, ranked by closeness (smallest remaining fraction first), only for goals within half of their gap, and a Play again button (at least 88 logical px tall in portrait, 72 in landscape) is visible and Space / Enter / tap-anywhere still retry.
 - Given landscape or portrait, when results render, then no hook line, the Play again button, the boost bar or the Home button overlap (checked by screenshot in both layouts).
 - Given a run clock of 59.9 s then 60.0 s, when zones are evaluated, then the zone changes 1 to 2 at 60 s and 2 to 3 at 120 s, and these starts equal the Gold medal and `OVERDRIVE_T`.
@@ -40,7 +40,7 @@
 ### Assumptions, Constraints, and Scope Boundaries
 - In scope order: Phase A (planes + Chomp look), Phase B (results hooks), Phase C (3 zones), Phase D (release prep). Not in scope: in-run 3-pick perks, daily challenge, ads, leaderboards, new audio assets, any database. No database change anywhere in this plan.
 - Art is code-drawn (Phaser Graphics to `generateTexture`) in `src/skyArt.ts` / `src/skinArt.ts` / `src/playArt.ts`; shipped PNGs in `public/assets/art/` are only backdrops, ring, logo. This plan stays procedural and original (no third-party art).
-- "Inside the hit box" is enforced strictly and is stricter than today: the current plane art spans about 56 px (wings x 4..60) while `PLAYER_HITBOX_W` is 44.8 (`src/waves.ts:12`). The new art, outline included, is at most 44.8 px in both axes. `PlayScene` still scales the sprite by `cfg.playerScale` and by 1.15 in Chomp (`src/PlayScene.ts:792-793`); no collision code changes.
+- Plane art size stays as today (owner decision 2026-11-29): the current plane art spans about 56 px (wings x 4..60) while `PLAYER_HITBOX_W` is 44.8 (`src/waves.ts:12`); art a little larger than the hit box gives a forgiving feel. The designs below are authored in a 44.8 px design box and scaled by `PLANE_ART_SCALE = 1.2` about the texture centre, so the art (outline included) stays inside [4, 60] and is at least 44.8 px wide. `PlayScene` still scales the sprite by `cfg.playerScale` and by 1.15 in Chomp (`src/PlayScene.ts:792-793`); no collision code changes.
 - Skins stay cosmetic. `SKINS` ids, costs, colours, trails and the `skins` / `skin` save keys are not changed (`src/economy.ts:10-19`). Only display names are retitled (en + zh-TW).
 - Zone starts are 0 / 60 / 120 s. The existing run clock is `this.t` (PlayScene) and spawn time `at`; start tiers (Silver at 30 s, Gold at 60 s) begin the clock inside a zone, which `zoneAt` handles.
 - Version bump is done once, in Phase D (3.12.0), because pushes are batched (memory: accumulate small changes, push as one batch). Phase A to C commits do not touch `game.json`.
@@ -94,7 +94,7 @@ Test command conventions (repo root `/Users/kyolai/Projects/Personal/game-factor
 ### Phase A: Night-sky theme phase 2 (chubby planes, one design per skin, Chomp look)
 
 #### Task 1: Pure chubby plane designs for all 8 skins
-**Goal:** Prove each skin has a distinct, chubby, stubby-winged, big-eyed plane whose outline stays inside the 44.8 px hit box.
+**Goal:** Prove each skin has a distinct, chubby, stubby-winged, big-eyed plane whose outline stays inside today's 56 px art box and that is at least as wide as the 44.8 px hit box.
 
 **Files:**
 - Create: `games/dodge-drop/src/planeDesigns.ts` (NEW file)
@@ -110,8 +110,9 @@ import {
   CHEEK, PLANE_DESIGNS, PLANE_STROKE, PLANE_TEX, bounds, planeDesign, type Prim,
 } from './planeDesigns.ts';
 
-const LO = (PLANE_TEX - PLAYER_HITBOX_W) / 2; // 9.6
-const HI = PLANE_TEX - LO; // 54.4
+const ART_BOX = 56; // today's plane art span; art may exceed the 44.8 px hit box, as today
+const LO = (PLANE_TEX - ART_BOX) / 2; // 4
+const HI = PLANE_TEX - LO; // 60
 const all = (d: ReturnType<typeof planeDesign>): Prim[] => [...d.body, ...d.wings, ...d.tail, ...d.extras];
 
 describe('plane designs', () => {
@@ -122,7 +123,13 @@ describe('plane designs', () => {
     const sig = SKINS.map((s) => JSON.stringify(PLANE_DESIGNS[s.id]!.body.concat(PLANE_DESIGNS[s.id]!.wings, PLANE_DESIGNS[s.id]!.extras)));
     expect(new Set(sig).size).toBe(SKINS.length);
   });
-  it('every pixel including the outline is inside the player hit box', () => {
+  it('is not shrunk: every plane is at least as wide as the hit box', () => {
+    for (const s of SKINS) {
+      const b = bounds(all(PLANE_DESIGNS[s.id]!));
+      expect(b.x1 - b.x0 + PLANE_STROKE, s.id).toBeGreaterThanOrEqual(PLAYER_HITBOX_W);
+    }
+  });
+  it('every pixel including the outline is inside today\'s art box', () => {
     for (const s of SKINS) {
       const b = bounds(all(PLANE_DESIGNS[s.id]!));
       const h = PLANE_STROKE / 2;
@@ -138,14 +145,14 @@ describe('plane designs', () => {
       expect((b.x0 + b.x1) / 2, s.id).toBeCloseTo(PLANE_TEX / 2, 2);
     }
   });
-  it('is chubby: fuselage height / width <= 1.3, stubby wings <= 14 px each', () => {
+  it('is chubby: fuselage height / width <= 1.3, stubby wings <= 17 px each (14 px design x 1.2)', () => {
     for (const s of SKINS) {
       const d = PLANE_DESIGNS[s.id]!;
       const b = bounds(d.body);
       expect((b.y1 - b.y0) / (b.x1 - b.x0), `${s.id} ratio`).toBeLessThanOrEqual(1.3);
       for (const w of d.wings) {
         const wb = bounds([w]);
-        expect(wb.x1 - wb.x0, `${s.id} wing`).toBeLessThanOrEqual(14.01);
+        expect(wb.x1 - wb.x0, `${s.id} wing`).toBeLessThanOrEqual(16.81);
       }
     }
   });
@@ -247,7 +254,7 @@ function hexPts(cx: number, cy: number, r: number): Prim {
 
 const tail = (): Prim[] => [E(C, 50, 6, 2.8)];
 
-export const PLANE_DESIGNS: Record<string, PlaneDesign> = {
+const RAW_DESIGNS: Record<string, PlaneDesign> = {
   // Classic chubby jet: egg body, oval nubs, dome cockpit.
   cyan: { id: 'cyan', body: [E(C, 33, 14, 17)], wings: sym(E(18, 37, 6, 4.5)), tail: tail(), extras: [], window: { cx: C, cy: 27, r: 8 } },
   // Sprout: leaf wings and two seedling leaves on the nose.
@@ -280,6 +287,22 @@ export const PLANE_DESIGNS: Record<string, PlaneDesign> = {
   },
 };
 
+/** Designs are authored in a 44.8 px box; scale about the texture centre so on-screen size matches today's ~56 px plane. */
+export const PLANE_ART_SCALE = 1.2;
+const sc = (v: number): number => PLANE_TEX / 2 + (v - PLANE_TEX / 2) * PLANE_ART_SCALE;
+const scalePrim = (p: Prim): Prim =>
+  p.k === 'ellipse'
+    ? { ...p, cx: sc(p.cx), cy: sc(p.cy), rx: p.rx * PLANE_ART_SCALE, ry: p.ry * PLANE_ART_SCALE }
+    : { ...p, pts: p.pts.map((q) => ({ x: sc(q.x), y: sc(q.y) })) };
+const scaleDesign = (d: PlaneDesign): PlaneDesign => ({
+  ...d,
+  body: d.body.map(scalePrim), wings: d.wings.map(scalePrim), tail: d.tail.map(scalePrim), extras: d.extras.map(scalePrim),
+  window: { cx: sc(d.window.cx), cy: sc(d.window.cy), r: d.window.r * PLANE_ART_SCALE },
+});
+export const PLANE_DESIGNS: Record<string, PlaneDesign> = Object.fromEntries(
+  Object.entries(RAW_DESIGNS).map(([k, d]) => [k, scaleDesign(d)]),
+);
+
 export const PLANE_HITBOX = PLAYER_HITBOX_W;
 
 /** Unknown / future skin ids fall back to the default plane so save data never breaks. */
@@ -297,7 +320,7 @@ export function bounds(prims: readonly Prim[]): { x0: number; y0: number; x1: nu
   return { x0, y0, x1, y1 };
 }
 ```
-Note: numbers were checked by hand against the [9.6, 54.4] limit including the 1.5 px half-stroke; if the test reports a violation, shrink that prim rather than relaxing the test.
+Note: raw numbers were checked by hand against [9.6, 54.4] including the 1.5 px half-stroke; after the 1.2 scale they land inside [4, 60]. If a test reports a violation, adjust that prim rather than relaxing the test. If `PlaneDesign` declares fields beyond body/wings/tail/extras/window, scale any coordinate fields the same way.
 
 **Verify GREEN - Watch It Pass**
 Run: `npx vitest run games/dodge-drop/src/planeDesigns.test.ts && npm run typecheck`
@@ -320,10 +343,10 @@ Confirm:
 
 **COMMIT**
 Run:
-`git add games/dodge-drop/src/planeDesigns.ts games/dodge-drop/src/planeDesigns.test.ts && git commit -m "feat(dodge-drop): ✨ chubby plane designs, one per skin, kept inside the hit box"` (append the trailer).
+`git add games/dodge-drop/src/planeDesigns.ts games/dodge-drop/src/planeDesigns.test.ts && git commit -m "feat(dodge-drop): ✨ chubby plane designs, one per skin, kept to today's plane size"` (append the trailer).
 
 #### Task 2: Pure Chomp-plane mouth spec
-**Goal:** Prove Chomp mode draws the skin's own plane with a mouth that fits the hit box, sits under the cockpit and opens wider than it closes.
+**Goal:** Prove Chomp mode draws the skin's own plane with a mouth that fits the art box, sits under the cockpit and opens wider than it closes.
 
 **Files:**
 - Modify: `games/dodge-drop/src/planeDesigns.ts`
@@ -397,7 +420,7 @@ Confirm: green, pristine.
 
 **COMMIT**
 Run:
-`git add games/dodge-drop/src/planeDesigns.ts games/dodge-drop/src/planeDesigns.test.ts && git commit -m "feat(dodge-drop): ✨ chomp plane mouth spec that fits the hit box"` (append the trailer).
+`git add games/dodge-drop/src/planeDesigns.ts games/dodge-drop/src/planeDesigns.test.ts && git commit -m "feat(dodge-drop): ✨ chomp plane mouth spec that fits the art box"` (append the trailer).
 
 #### Task 3: Retitle skin names to match the new planes (en + zh-TW)
 **Goal:** Prove every skin still has a name in both languages and that names are unique now that skins are planes rather than shapes.
@@ -1410,7 +1433,7 @@ No tracked files change if `dist/` is ignored; skip the commit and say so in the
 
 ## Risks & Mitigations
 - **Risk**: Chubby art looks cute in data but muddy at 64 px or at Shop card size. -> Mitigation: Task 4 screenshot review of all 8 planes at card, title and in-run sizes; geometry constants are easy to tune because the tests only enforce the box and ratios.
-- **Risk**: Art stricter than today (44.8 vs 56 px) makes the plane look smaller and the player thinks hits feel unfair or "clean". -> Mitigation: the hit box is unchanged, the plane now matches it exactly; owner confirms feel in Task 19.
+- **Risk**: The chubbier plane fills more of its 56 px box than the old thin plane, so it looks bigger than the hit box and near misses may feel like hits. -> Mitigation: hit box unchanged; the graze window is measured from the hit box; owner confirms feel in Task 19 and `PLANE_ART_SCALE` can drop to 1.1.
 - **Risk**: Drifting clouds make a seeded field unsurvivable. -> Mitigation: validator envelope widens by the full amplitude (conservative), the transform runs before prune, 300-seed property tests at default and Gold start, shares are tunable constants.
 - **Risk**: Zone-3 banner collides with the Overdrive countdown and banner at 117-123 s. -> Mitigation: `zoneBannerWindow` waits for the currently showing banner; verified by screenshot at 120 s.
 - **Risk**: Kit change (`resultsOwnsRetryHint`) affects other games. -> Mitigation: opt-in flag, default off; smoke suite covers other games; commit touches only that branch of `GameOverScene`.
@@ -1419,7 +1442,9 @@ No tracked files change if `dist/` is ignored; skip the commit and say so in the
 - **Risk**: Music "change" in zone 2 is subtle (tempo plus full layers, no new loop). -> Mitigation: it is a deliberate no-new-audio choice (open question 2); the banner and tint carry the zone change visually.
 - **Risk**: Batch is large for one release. -> Mitigation: each task commits independently and each phase leaves the game playable; nothing is pushed until Task 19.
 
-## Open questions (owner decisions, with recommended defaults)
+## Owner decisions (2026-11-29: all recommended defaults accepted; plane art keeps today's size)
+The EXCEPTION tasks (4, 5, 8, 14 rendering; 15 configuration; 16, 17 generated) are approved by the owner to use the exception contract.
+
 1. **Zone 3 and Overdrive both start at 120 s with the Neon medal.** Stack them (banner waits until OVERDRIVE ends) or move zone 3 to about 125 s? Recommended default: stack, banner queued after OVERDRIVE (current plan).
 2. **Zone-2 music change without new audio.** Tempo +0.02 and full 4 layers (current plan), or switch to the rush/Overdrive loop for the whole zone? Recommended default: tempo +0.02 and full layers.
 3. **Skin names.** Rename to Classic / Sprout / Bubble / Paper Dart / Gem / Honeycomb / Starwing / Prism (current plan) or keep the old shape names? Recommended default: rename.
@@ -1427,7 +1452,7 @@ No tracked files change if `dist/` is ignored; skip the commit and say so in the
 5. **Do zone 2 drifting clouds continue in zone 3 alongside thunder columns?** Recommended default: yes, behaviours accumulate (shares 25% drift, 12% columns, converted not added, so density is unchanged).
 
 ## Success Criteria
-- [ ] All 8 skins have distinct chubby planes; art including outline is inside 44.8 x 44.8; hit box and gameplay unchanged (planeDesigns tests green).
+- [ ] All 8 skins have distinct chubby planes; art including outline is inside today's 56 x 56 art box and at least 44.8 px wide; hit box and gameplay unchanged (planeDesigns tests green).
 - [ ] Chomp is the skin's plane with a chewing mouth under the cockpit, flame hidden, clouds edible.
 - [ ] Results show at most 3 closeness-ranked hook lines and a Play again button meeting the touch minimum in portrait and landscape; Space / Enter / tap-anywhere still retry; en and zh-TW strings complete.
 - [ ] Zones switch at 60 s and 120 s with tint, banner (no overlap), music lift, drifting clouds (zone 2+) and thunder columns (zone 3); deterministic per seed.
