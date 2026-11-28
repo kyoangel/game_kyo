@@ -1,0 +1,79 @@
+// games/dodge-drop/src/planeDesigns.test.ts
+import { describe, expect, it } from 'vitest';
+import { SKINS } from './economy.ts';
+import { PLAYER_HITBOX_W } from './waves.ts';
+import {
+  CHEEK, PLANE_DESIGNS, PLANE_STROKE, PLANE_TEX, bounds, planeDesign, type Prim,
+} from './planeDesigns.ts';
+
+const ART_BOX = 56; // today's plane art span; art may exceed the 44.8 px hit box, as today
+const LO = (PLANE_TEX - ART_BOX) / 2; // 4
+const HI = PLANE_TEX - LO; // 60
+const all = (d: ReturnType<typeof planeDesign>): Prim[] => [...d.body, ...d.wings, ...d.tail, ...d.extras];
+
+describe('plane designs', () => {
+  it('has one design per skin id', () => {
+    for (const s of SKINS) expect(PLANE_DESIGNS[s.id], s.id).toBeDefined();
+  });
+  it('all 8 designs are pairwise different', () => {
+    const sig = SKINS.map((s) => JSON.stringify(PLANE_DESIGNS[s.id]!.body.concat(PLANE_DESIGNS[s.id]!.wings, PLANE_DESIGNS[s.id]!.extras)));
+    expect(new Set(sig).size).toBe(SKINS.length);
+  });
+  it('is not shrunk: every plane is at least as wide as the hit box', () => {
+    for (const s of SKINS) {
+      const b = bounds(all(PLANE_DESIGNS[s.id]!));
+      expect(b.x1 - b.x0 + PLANE_STROKE, s.id).toBeGreaterThanOrEqual(PLAYER_HITBOX_W);
+    }
+  });
+  it('every pixel including the outline is inside today\'s art box', () => {
+    for (const s of SKINS) {
+      const b = bounds(all(PLANE_DESIGNS[s.id]!));
+      const h = PLANE_STROKE / 2;
+      expect(b.x0 - h, `${s.id} x0`).toBeGreaterThanOrEqual(LO - 1e-9);
+      expect(b.x1 + h, `${s.id} x1`).toBeLessThanOrEqual(HI + 1e-9);
+      expect(b.y0 - h, `${s.id} y0`).toBeGreaterThanOrEqual(LO - 1e-9);
+      expect(b.y1 + h, `${s.id} y1`).toBeLessThanOrEqual(HI + 1e-9);
+    }
+  });
+  it('is centred horizontally (left/right symmetric)', () => {
+    for (const s of SKINS) {
+      const b = bounds(all(PLANE_DESIGNS[s.id]!));
+      expect((b.x0 + b.x1) / 2, s.id).toBeCloseTo(PLANE_TEX / 2, 2);
+    }
+  });
+  it('is chubby: fuselage height / width <= 1.3, stubby wings <= 17 px each (14 px design x 1.2)', () => {
+    for (const s of SKINS) {
+      const d = PLANE_DESIGNS[s.id]!;
+      const b = bounds(d.body);
+      expect((b.y1 - b.y0) / (b.x1 - b.x0), `${s.id} ratio`).toBeLessThanOrEqual(1.3);
+      for (const w of d.wings) {
+        const wb = bounds([w]);
+        expect(wb.x1 - wb.x0, `${s.id} wing`).toBeLessThanOrEqual(16.81);
+      }
+    }
+  });
+  it('has a big round cockpit window inside the fuselage', () => {
+    for (const s of SKINS) {
+      const d = PLANE_DESIGNS[s.id]!;
+      const b = bounds(d.body);
+      expect(d.window.r, s.id).toBeGreaterThanOrEqual(7);
+      expect(d.window.cx - d.window.r).toBeGreaterThanOrEqual(b.x0);
+      expect(d.window.cx + d.window.r).toBeLessThanOrEqual(b.x1);
+      expect(d.window.cy - d.window.r).toBeGreaterThanOrEqual(b.y0);
+      expect(d.window.cy + d.window.r).toBeLessThanOrEqual(b.y1);
+    }
+  });
+  it('blush cheeks sit inside the fuselage', () => {
+    for (const s of SKINS) {
+      const d = PLANE_DESIGNS[s.id]!;
+      const b = bounds(d.body);
+      const cy = d.window.cy + CHEEK.dy;
+      expect(PLANE_TEX / 2 - CHEEK.dx - CHEEK.rx).toBeGreaterThanOrEqual(b.x0);
+      expect(PLANE_TEX / 2 + CHEEK.dx + CHEEK.rx).toBeLessThanOrEqual(b.x1);
+      expect(cy + CHEEK.ry).toBeLessThanOrEqual(b.y1);
+    }
+  });
+  it('an unknown saved skin id falls back to the cyan design', () => {
+    expect(planeDesign('no-such-skin')).toBe(PLANE_DESIGNS.cyan);
+  });
+});
