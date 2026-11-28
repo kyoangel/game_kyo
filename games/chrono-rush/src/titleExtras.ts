@@ -3,11 +3,30 @@ import { addButton, getKit, markButtonTap, type TitleExtrasContext } from '@gf/g
 import manifest from '../game.json';
 import { FEATURES } from './balance.ts';
 import { BOOST_CATALOG, type BoostId } from './boosts.ts';
-import { CHAPTERS, EPISODES_PER_CHAPTER, getChapterForLoop } from './chapters.ts';
-import { defaultMeta, isBoostsUnlocked, sanitizeMeta, selectStageLoop, togglePreRunBoost, type MetaSave } from './meta.ts';
+import { CHAPTERS, EPISODES_PER_CHAPTER, formatChapterTitle, getChapterForLoop } from './chapters.ts';
+import { ARMOR_CATALOG, WEAPON_CATALOG } from './gear.ts';
+import {
+  defaultMeta,
+  isBoostsUnlocked,
+  markGoddessIntroSeen,
+  resolveHeroAppearance,
+  sanitizeMeta,
+  selectHeroCharacter,
+  selectStageLoop,
+  shouldShowGoddessUnlockPopup,
+  togglePreRunBoost,
+  type MetaSave,
+} from './meta.ts';
+import { ensureHeroAppearance } from './pixelArt.ts';
 import { META_SAVE_KEY } from './PlayScene.ts';
 
 export const TITLE_META_EVENT = 'chrono:titleMetaChanged';
+
+function isLocalDebugEnv(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname;
+  return import.meta.env.DEV || host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+}
 
 /** Title-screen Quick Stage Selector (with scrollable Dropdown + live Boss/biome preview) and Pre-Run Boost pills. */
 export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): void {
@@ -19,6 +38,8 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
   let meta: MetaSave = defaultMeta();
   let layer: Phaser.GameObjects.GameObject[] = [];
   let dropdownLayer: Phaser.GameObjects.GameObject[] = [];
+  let goddessModalLayer: Phaser.GameObjects.GameObject[] = [];
+  let devModalLayer: Phaser.GameObjects.GameObject[] = [];
   let dropdownOpen = false;
   let scrollY = 0;
   let saving: Promise<void> = Promise.resolve();
@@ -32,10 +53,20 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
     dropdownLayer = [];
     dropdownOpen = false;
   };
+  const clearGoddessModal = (): void => {
+    for (const o of goddessModalLayer) o.destroy();
+    goddessModalLayer = [];
+  };
+  const clearDevModal = (): void => {
+    for (const o of devModalLayer) o.destroy();
+    devModalLayer = [];
+  };
 
   scene.events.once('shutdown', () => {
     alive = false;
     clearDropdown();
+    clearGoddessModal();
+    clearDevModal();
   });
 
   const persist = (next: MetaSave): void => {
@@ -162,12 +193,17 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
         .setStrokeStyle(selected || isS ? 2 : 1, strokeColor);
 
       const titleTxt = scene.add
-        .text(-panelW / 2 + 30, y, `${kit.t(`chapter.${info.chapter.id}`)} ${info.roman}`, {
-          fontFamily: font,
-          fontSize: '16px',
-          fontStyle: 'bold',
-          color: unlocked ? (isS ? '#fef08a' : '#ffffff') : '#64748b',
-        })
+        .text(
+          -panelW / 2 + 30,
+          y,
+          `${formatChapterTitle(kit.t(`chapter.${info.chapter.id}`), info.isTrueMode, kit.t('chapter.truePrefix'))} ${info.roman}`,
+          {
+            fontFamily: font,
+            fontSize: '16px',
+            fontStyle: 'bold',
+            color: unlocked ? (isS ? '#fef08a' : '#ffffff') : '#64748b',
+          },
+        )
         .setOrigin(0, 0.5);
 
       const rightLabel = !unlocked
@@ -270,6 +306,24 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
         .setAlpha(0.85),
     );
 
+    // Local-only DEV test helper button (never shown on production hosts)
+    if (isLocalDebugEnv()) {
+      add(
+        addButton(scene, width - 64, height - 28, '🛠 DEV', {
+          width: 96,
+          height: 34,
+          fill: 0x334155,
+          textColor: 0xfef08a,
+          fontSize: 14,
+          onClick: () => {
+            kit.audio.sfx('click');
+            clearDropdown();
+            openDevModal();
+          },
+        }).setDepth(22),
+      );
+    }
+
     // Top-left Crystal balance badge
     add(scene.add.rectangle(108, 44, 152, 46, 0x13092b, 0.85).setStrokeStyle(2, 0x38bdf8).setDepth(20));
     add(scene.add.image(56, 44, 'px-crystal').setScale(0.75).setDepth(21));
@@ -293,7 +347,8 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
       const info = getChapterForLoop(meta.loop);
       const rec = meta.stageRecords[String(meta.loop)];
       const medalPart = rec ? `  •  ★${rec.medal} ${rec.bestTimeLeft.toFixed(1)}s` : '';
-      const stageLabel = `${kit.t(`chapter.${info.chapter.id}`)} ${info.roman}${medalPart}  ${dropdownOpen ? '▴' : '▾'}`;
+      const stageTitle = formatChapterTitle(kit.t(`chapter.${info.chapter.id}`), info.isTrueMode, kit.t('chapter.truePrefix'));
+      const stageLabel = `${stageTitle} ${info.roman}${medalPart}  ${dropdownOpen ? '▴' : '▾'}`;
 
       add(
         addButton(scene, cx, stageY, stageLabel, {
@@ -378,39 +433,407 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
             .setDepth(22),
         );
       } else {
-        const pillW = 166;
-        const gap = 10;
-        const totalW = BOOST_CATALOG.length * pillW + (BOOST_CATALOG.length - 1) * gap;
-        const startX = cx - totalW / 2 + pillW / 2;
+        const cardW = 148;
+        const cardH = 56;
+        const gap = 12;
+        const totalW = BOOST_CATALOG.length * cardW + (BOOST_CATALOG.length - 1) * gap;
+        const startX = cx - totalW / 2 + cardW / 2;
 
         BOOST_CATALOG.forEach((b, i) => {
-          const bx = startX + i * (pillW + gap);
+          const bx = startX + i * (cardW + gap);
           const armed = meta.activeBoosts.includes(b.id);
           const affordable = !armed && meta.crystals >= b.cost;
           const shortEff = kit.t(`boost.${b.id}.short`);
-          const label = armed ? `✓ ${b.icon} ${shortEff}\nON` : `${b.icon} ${shortEff}\n${b.cost} 💎`;
-          add(
-            addButton(scene, bx, boostY, label, {
-              width: pillW,
-              height: 52,
-              fill: armed ? 0x16a34a : affordable ? b.color : 0x1e293b,
-              textColor: 0xffffff,
-              strokeThickness: 3,
-              fontSize: 14,
-              onClick: () => {
-                const next = togglePreRunBoost(meta, b.id as BoostId);
-                if (!next) {
-                  kit.audio.sfx('click');
-                  return;
-                }
-                kit.audio.sfx(armed ? 'click' : 'medal');
-                persist(next);
-              },
-            }).setDepth(22),
+
+          // Sleek dark-cosmic RPG blessing card matching the top-left Crystal badge & Stage Selector
+          const fillHex = armed ? 0x0f2e22 : 0x13092b;
+          const borderHex = armed ? 0x22c55e : affordable ? b.color : 0x334155;
+          const cardBg = add(
+            scene.add
+              .rectangle(bx, boostY, cardW, cardH, fillHex, armed ? 0.96 : 0.9)
+              .setStrokeStyle(armed ? 2.5 : 2, borderHex)
+              .setDepth(22)
+              .setInteractive({ useHandCursor: armed || affordable }),
           );
+          // Colored top accent bar
+          add(
+            scene.add
+              .rectangle(bx, boostY - cardH / 2 + 3, cardW - 6, 4, armed ? 0x22c55e : b.color, armed || affordable ? 0.95 : 0.35)
+              .setDepth(23),
+          );
+          // Top line: icon + short effect
+          add(
+            scene.add
+              .text(bx, boostY - 8, `${b.icon} ${shortEff}`, {
+                fontFamily: font,
+                fontSize: '14px',
+                fontStyle: 'bold',
+                color: armed ? '#bbf7d0' : affordable ? '#ffffff' : '#64748b',
+                stroke: '#09050f',
+                strokeThickness: 3,
+              })
+              .setOrigin(0.5)
+              .setDepth(23),
+          );
+
+          // Bottom line: armed status OR pixel crystal sprite (matching top-left badge!) + cost
+          if (armed) {
+            add(
+              scene.add
+                .text(bx, boostY + 13, `✓ ${kit.t('stages.armed')}`, {
+                  fontFamily: font,
+                  fontSize: '12px',
+                  fontStyle: 'bold',
+                  color: '#4ade80',
+                })
+                .setOrigin(0.5)
+                .setDepth(23),
+            );
+          } else {
+            add(
+              scene.add
+                .image(bx - 16, boostY + 13, 'px-crystal')
+                .setScale(0.45)
+                .setAlpha(affordable ? 1 : 0.4)
+                .setDepth(23),
+            );
+            add(
+              scene.add
+                .text(bx - 4, boostY + 13, `${b.cost}`, {
+                  fontFamily: font,
+                  fontSize: '14px',
+                  fontStyle: 'bold',
+                  color: affordable ? '#38bdf8' : '#64748b',
+                  stroke: '#09050f',
+                  strokeThickness: 3,
+                })
+                .setOrigin(0, 0.5)
+                .setDepth(23),
+            );
+          }
+
+          cardBg.on('pointerover', () => {
+            if (armed || affordable) cardBg.setFillStyle(armed ? 0x14532d : 0x1e163b, 0.98);
+          });
+          cardBg.on('pointerout', () => {
+            cardBg.setFillStyle(fillHex, armed ? 0.96 : 0.9);
+          });
+          cardBg.on('pointerdown', () => markButtonTap(scene));
+          cardBg.on('pointerup', () => {
+            markButtonTap(scene);
+            const next = togglePreRunBoost(meta, b.id as BoostId);
+            if (!next) {
+              kit.audio.sfx('click');
+              return;
+            }
+            kit.audio.sfx(armed ? 'click' : 'medal');
+            persist(next);
+          });
         });
       }
     }
+  };
+
+  const openGoddessUnlockModal = (): void => {
+    clearGoddessModal();
+    if (!alive) return;
+    const addM = <T extends Phaser.GameObjects.GameObject>(o: T): T => {
+      goddessModalLayer.push(o);
+      return o;
+    };
+
+    const backdrop = addM(
+      scene.add
+        .rectangle(cx, height / 2, width, height, 0x09050f, 0.78)
+        .setDepth(50)
+        .setInteractive(),
+    );
+    backdrop.on('pointerdown', () => markButtonTap(scene));
+
+    const panelW = 580;
+    const panelH = 380;
+    const py = height / 2;
+    const panel = addM(
+      scene.add
+        .rectangle(cx, py, panelW, panelH, 0x160d2e, 0.98)
+        .setStrokeStyle(4, 0xfacc15)
+        .setDepth(51)
+        .setInteractive(),
+    );
+    panel.on('pointerdown', () => markButtonTap(scene));
+
+    addM(
+      scene.add
+        .text(cx, py - 144, kit.t('goddessPopup.title'), {
+          fontFamily: font,
+          fontSize: '28px',
+          fontStyle: 'bold',
+          color: '#facc15',
+          stroke: '#09050f',
+          strokeThickness: 5,
+        })
+        .setOrigin(0.5)
+        .setDepth(52),
+    );
+
+    const { weaponLook, armorLook, shieldLook } = resolveHeroAppearance(meta);
+    const [g0] = ensureHeroAppearance(scene, weaponLook, armorLook, shieldLook, 'goddess');
+    addM(scene.add.circle(cx, py - 62, 54, 0xc084fc, 0.22).setDepth(51));
+    const gSprite = addM(scene.add.image(cx, py - 68, g0).setScale(2.1).setDepth(52));
+    scene.tweens.add({ targets: gSprite, y: gSprite.y - 8, duration: 480, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+
+    addM(
+      scene.add
+        .text(cx, py + 24, kit.t('goddessPopup.body'), {
+          fontFamily: font,
+          fontSize: '17px',
+          fontStyle: 'bold',
+          color: '#fef08a',
+          align: 'center',
+          wordWrap: { width: panelW - 56 },
+          lineSpacing: 6,
+        })
+        .setOrigin(0.5)
+        .setDepth(52),
+    );
+
+    addM(
+      scene.add
+        .text(cx, py + 76, kit.t('goddessPopup.trait'), {
+          fontFamily: font,
+          fontSize: '15px',
+          fontStyle: 'bold',
+          color: '#7dd3fc',
+          align: 'center',
+          wordWrap: { width: panelW - 56 },
+        })
+        .setOrigin(0.5)
+        .setDepth(52),
+    );
+
+    addM(
+      addButton(scene, cx - 126, py + 136, kit.t('goddessPopup.useNow'), {
+        width: 228,
+        height: 50,
+        fill: 0x9333ea,
+        fontSize: 18,
+        onClick: () => {
+          kit.audio.sfx('medal');
+          const seen = markGoddessIntroSeen(meta);
+          const switched = selectHeroCharacter(seen, 'goddess') ?? seen;
+          clearGoddessModal();
+          persist(switched);
+        },
+      }).setDepth(53),
+    );
+
+    addM(
+      addButton(scene, cx + 126, py + 136, kit.t('goddessPopup.later'), {
+        width: 228,
+        height: 50,
+        fill: 0x334155,
+        fontSize: 18,
+        onClick: () => {
+          kit.audio.sfx('click');
+          clearGoddessModal();
+          persist(markGoddessIntroSeen(meta));
+        },
+      }).setDepth(53),
+    );
+  };
+
+  const openDevModal = (): void => {
+    clearDevModal();
+    if (!alive) return;
+    const addV = <T extends Phaser.GameObjects.GameObject>(o: T): T => {
+      devModalLayer.push(o);
+      return o;
+    };
+
+    const backdrop = addV(
+      scene.add
+        .rectangle(cx, height / 2, width, height, 0x09050f, 0.72)
+        .setDepth(55)
+        .setInteractive(),
+    );
+    backdrop.on('pointerdown', () => {
+      markButtonTap(scene);
+      kit.audio.sfx('click');
+      clearDevModal();
+    });
+
+    const panelW = 580;
+    const panelH = 380;
+    const py = height / 2;
+    const panel = addV(
+      scene.add
+        .rectangle(cx, py, panelW, panelH, 0x13092b, 0.98)
+        .setStrokeStyle(3, 0x38bdf8)
+        .setDepth(56)
+        .setInteractive(),
+    );
+    panel.on('pointerdown', () => markButtonTap(scene));
+
+    addV(
+      scene.add
+        .text(cx - panelW / 2 + 22, py - panelH / 2 + 28, '🛠 LOCAL DEV TOOLS (localhost only)', {
+          fontFamily: font,
+          fontSize: '18px',
+          fontStyle: 'bold',
+          color: '#38bdf8',
+        })
+        .setOrigin(0, 0.5)
+        .setDepth(57),
+    );
+
+    addV(
+      addButton(scene, cx + panelW / 2 - 28, py - panelH / 2 + 28, '✕', {
+        width: 34,
+        height: 30,
+        fill: 0x475569,
+        fontSize: 16,
+        onClick: () => {
+          kit.audio.sfx('click');
+          clearDevModal();
+        },
+      }).setDepth(58),
+    );
+
+    const statusTxt = addV(
+      scene.add
+        .text(cx, py - 118, `Stage ${meta.loop} (Max ${meta.maxUnlockedLoop})  •  💎 ${meta.crystals}`, {
+          fontFamily: font,
+          fontSize: '16px',
+          fontStyle: 'bold',
+          color: '#fef08a',
+        })
+        .setOrigin(0.5)
+        .setDepth(57),
+    );
+
+    const applyDev = (next: MetaSave, closeAfter = false): void => {
+      kit.audio.sfx('medal');
+      persist(next);
+      if (closeAfter) {
+        clearDevModal();
+      } else if (statusTxt.active) {
+        statusTxt.setText(`Stage ${next.loop} (Max ${next.maxUnlockedLoop})  •  💎 ${next.crystals}`);
+      }
+    };
+
+    const jumpTo = (targetLoop: number): void => {
+      const clamped = Math.max(1, Math.floor(targetLoop));
+      applyDev({
+        ...meta,
+        loop: clamped,
+        maxUnlockedLoop: Math.max(meta.maxUnlockedLoop, clamped),
+      });
+    };
+
+    // Row 1: Crystals, Unlock All, Unlock All Skins & Goddess Popup
+    addV(
+      addButton(scene, cx - 204, py - 66, '+9999 💎', {
+        width: 126,
+        height: 44,
+        fill: 0x0284c7,
+        fontSize: 15,
+        onClick: () => applyDev({ ...meta, crystals: meta.crystals + 9999 }),
+      }).setDepth(57),
+    );
+    addV(
+      addButton(scene, cx - 68, py - 66, '🔓 1–50 關', {
+        width: 128,
+        height: 44,
+        fill: 0x7c3aed,
+        fontSize: 15,
+        onClick: () => applyDev({ ...meta, maxUnlockedLoop: Math.max(meta.maxUnlockedLoop, 50) }),
+      }).setDepth(57),
+    );
+    addV(
+      addButton(scene, cx + 68, py - 66, '★ Skin 全開', {
+        width: 128,
+        height: 44,
+        fill: 0x059669,
+        fontSize: 15,
+        onClick: () =>
+          applyDev({
+            ...meta,
+            unlockedWeaponSkins: WEAPON_CATALOG.map((w) => w.id),
+            unlockedArmorSkins: ARMOR_CATALOG.map((a) => a.id),
+          }),
+      }).setDepth(57),
+    );
+    addV(
+      addButton(scene, cx + 204, py - 66, '✨ 女神彈窗', {
+        width: 126,
+        height: 44,
+        fill: 0xd97706,
+        fontSize: 15,
+        onClick: () => {
+          applyDev({ ...meta, maxUnlockedLoop: Math.max(meta.maxUnlockedLoop, 26), goddessIntroSeen: false }, true);
+          openGoddessUnlockModal();
+        },
+      }).setDepth(57),
+    );
+
+    // Row 2 & 3: Quick Stage Jump Presets
+    addV(
+      scene.add
+        .text(cx, py - 18, '快速跳關（同時解鎖該關進度）：', {
+          fontFamily: font,
+          fontSize: '14px',
+          fontStyle: 'bold',
+          color: '#cbd5e1',
+        })
+        .setOrigin(0.5)
+        .setDepth(57),
+    );
+
+    const presets = [1, 5, 6, 11, 16, 21, 25, 26, 30, 50];
+    presets.forEach((stageNum, idx) => {
+      const col = idx % 5;
+      const row = Math.floor(idx / 5);
+      const bx = cx - 208 + col * 104;
+      const by = py + 24 + row * 52;
+      addV(
+        addButton(scene, bx, by, `LV ${stageNum}`, {
+          width: 94,
+          height: 40,
+          fill: stageNum >= 26 ? 0x9333ea : 0x312e81,
+          fontSize: 15,
+          onClick: () => jumpTo(stageNum),
+        }).setDepth(57),
+      );
+    });
+
+    // Bottom row: -1 / +1 exact step + Reset Save
+    addV(
+      addButton(scene, cx - 180, py + 136, '◀ 關卡 -1', {
+        width: 148,
+        height: 40,
+        fill: 0x334155,
+        fontSize: 15,
+        onClick: () => jumpTo(Math.max(1, meta.loop - 1)),
+      }).setDepth(57),
+    );
+    addV(
+      addButton(scene, cx, py + 136, '關卡 +1 ▶', {
+        width: 148,
+        height: 40,
+        fill: 0x334155,
+        fontSize: 15,
+        onClick: () => jumpTo(meta.loop + 1),
+      }).setDepth(57),
+    );
+    addV(
+      addButton(scene, cx + 180, py + 136, '🗑 重置存檔', {
+        width: 148,
+        height: 40,
+        fill: 0xb91c1c,
+        fontSize: 15,
+        onClick: () => applyDev(defaultMeta()),
+      }).setDepth(57),
+    );
   };
 
   void kit.save
@@ -419,6 +842,9 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
       if (!alive) return;
       meta = sanitizeMeta(raw);
       render();
+      if (shouldShowGoddessUnlockPopup(meta)) {
+        openGoddessUnlockModal();
+      }
     })
     .catch(() => {
       if (!alive) return;

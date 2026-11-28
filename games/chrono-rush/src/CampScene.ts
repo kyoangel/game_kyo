@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { addButton, ensureTextures, getKit, type Kit } from '@gf/game-kit';
 import { BALANCE, FEATURES } from './balance.ts';
 import { BOOST_CATALOG, type BoostId } from './boosts.ts';
-import { CHAPTERS, EPISODES_PER_CHAPTER, getChapterForLoop, getCycleForLoop, getLoopForCycleCell } from './chapters.ts';
+import { CHAPTERS, EPISODES_PER_CHAPTER, formatChapterTitle, getChapterForLoop, getCycleForLoop, getLoopForCycleCell } from './chapters.ts';
 import {
   ARMOR_CATALOG,
   armorAscendCost,
@@ -116,8 +116,19 @@ export class CampScene extends Phaser.Scene {
     });
 
     let alive = true;
+    const onKey = (e: KeyboardEvent): void => {
+      if (!alive) return;
+      if (e.code === 'KeyR' || e.key === 'r' || e.key === 'R' || e.key === 'ㄐ') {
+        e.preventDefault();
+        window.removeEventListener('keydown', onKey, true);
+        this.kit.audio.sfx('medal');
+        this.kit.start();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
     this.events.once('shutdown', () => {
       alive = false;
+      window.removeEventListener('keydown', onKey, true);
     });
 
     void this.kit.save
@@ -191,9 +202,10 @@ export class CampScene extends Phaser.Scene {
     );
 
     const stage = getChapterForLoop(this.meta.loop);
+    const stageTitle = formatChapterTitle(this.kit.t(`chapter.${stage.chapter.id}`), stage.isTrueMode, this.kit.t('chapter.truePrefix'));
     this.addObj(
       this.add
-        .text(width - 224, 45, `${this.kit.t(`chapter.${stage.chapter.id}`)} ${stage.roman}`, {
+        .text(width - 224, 45, `${stageTitle} ${stage.roman}`, {
           fontFamily: font,
           fontSize: '15px',
           fontStyle: 'bold',
@@ -241,6 +253,7 @@ export class CampScene extends Phaser.Scene {
       `🛡 ${this.kit.t(`armor.${this.meta.equippedArmor}`)}`,
       activeShield ? `🔰 ${this.kit.t(`shield.${activeShield}`)}` : wHands === 2 ? `🔒 ${this.kit.t('armory.locked2H')}` : `🔰 ${this.kit.t('shield.none')}`,
       `CRIT ${Math.round(previewStats.critChance * 100)}% • EVA ${Math.round(previewStats.evaChance * 100)}% • ⏱ ${previewStats.runDurationSec}s`,
+      ...(activeChar === 'goddess' ? [this.kit.t('char.goddessTraitShort')] : []),
     ];
     this.addObj(
       this.add
@@ -985,9 +998,10 @@ export class CampScene extends Phaser.Scene {
       CHAPTERS.forEach((ch, chIdx) => {
         const rowY = 164 + chIdx * 62;
         const chapterNum = this.stageCycle * CHAPTERS.length + chIdx + 1;
+        const chDisplay = formatChapterTitle(this.kit.t(`chapter.${ch.id}`), this.stageCycle >= 1, this.kit.t('chapter.truePrefix'));
         this.addObj(
           this.add
-            .text(48, rowY, `CH.${chapterNum}  ${this.kit.t(`chapter.${ch.id}`)}`, {
+            .text(48, rowY, `CH.${chapterNum}  ${chDisplay}`, {
               fontFamily: font,
               fontSize: '18px',
               fontStyle: 'bold',

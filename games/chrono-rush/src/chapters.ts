@@ -317,10 +317,17 @@ export const CHAPTERS: readonly ChapterDef[] = [
       { x: 1480, y: 680, kind: 'rock-ash', radius: 26 },
     ],
     enemySpawns: [
+      // Start zone slimes
       { id: 'slime', x: 320, y: 440 }, { id: 'slime', x: 380, y: 530 },
+      // Middle road (Ironhold village)
       { id: 'goblin', x: 660, y: 480 }, { id: 'goblin', x: 790, y: 480 }, { id: 'skeleton', x: 1120, y: 480 },
-      { id: 'skeleton', x: 700, y: 190 }, { id: 'skeleton', x: 1140, y: 190 },
+      // Upper RISK PATH (No villages, packed with high-XP Goblins & Skeletons!)
+      { id: 'goblin', x: 580, y: 205 }, { id: 'skeleton', x: 690, y: 180 }, { id: 'skeleton', x: 810, y: 215 },
+      { id: 'skeleton', x: 940, y: 138 }, { id: 'skeleton', x: 1055, y: 185 }, { id: 'skeleton', x: 1170, y: 210 },
+      { id: 'skeleton', x: 1265, y: 175 },
+      // Lower path (Dawnspire village)
       { id: 'goblin', x: 700, y: 780 }, { id: 'skeleton', x: 1140, y: 780 },
+      // Pre-castle convergence
       { id: 'skeleton', x: 1520, y: 460 }, { id: 'skeleton', x: 1520, y: 540 },
     ],
   },
@@ -329,12 +336,19 @@ export const CHAPTERS: readonly ChapterDef[] = [
 export interface ChapterStageInfo {
   chapter: ChapterDef;
   chapterNumber: number; // 1-based
-  episodeIndex: number; // 1..5 within this cycle
-  roman: string; // Continues VI..X on 2nd cycle of a chapter!
+  cycleIndex: number; // 0 = Normal (1..25), 1+ = Hard / True Mode (26..50+)
+  isTrueMode: boolean; // true for Hard Mode (Loops 26+) -> prefixed with "真・" / "TRUE "
+  episodeIndex: number; // 1..5 within this chapter
+  roman: string; // Always I..V within each chapter
   isFinale: boolean;
 }
 
-/** 0-based cycle index (0 = CH.1..5 / I..V, 1 = CH.6..10 / VI..X, ...). */
+/** Formats chapter name with "真・" / "TRUE " prefix in Hard Mode (Loops 26+). */
+export function formatChapterTitle(baseName: string, isTrueMode: boolean, truePrefix: string): string {
+  return isTrueMode ? `${truePrefix}${baseName}` : baseName;
+}
+
+/** 0-based cycle index (0 = CH.1..5 / Normal, 1 = CH.6..10 / True Mode, ...). */
 export function getCycleForLoop(loop: number): number {
   const safeLoop = Math.max(1, Math.floor(loop));
   return Math.floor((safeLoop - 1) / (CHAPTERS.length * EPISODES_PER_CHAPTER));
@@ -346,20 +360,21 @@ export function getLoopForCycleCell(cycle: number, chapterOffset: number, episod
   return safeCycle * CHAPTERS.length * EPISODES_PER_CHAPTER + chapterOffset * EPISODES_PER_CHAPTER + episodeIndex;
 }
 
-/** Resolves any positive loop number into its Chapter, continuing Roman numeral (I..V, VI..X...), and Finale flag. */
+/** Resolves any positive loop number into its Chapter, I..V Roman numeral, True Mode flag, and Finale flag. */
 export function getChapterForLoop(loop: number): ChapterStageInfo {
   const safeLoop = Math.max(1, Math.floor(loop));
   const zeroBased = safeLoop - 1;
   const chapterIdx = Math.floor(zeroBased / EPISODES_PER_CHAPTER);
   const episodeIndex = (zeroBased % EPISODES_PER_CHAPTER) + 1;
   const cycleIndex = Math.floor(chapterIdx / CHAPTERS.length);
-  const displayEpisodeNumber = cycleIndex * EPISODES_PER_CHAPTER + episodeIndex;
   const chapter = CHAPTERS[chapterIdx % CHAPTERS.length];
   return {
     chapter,
     chapterNumber: chapterIdx + 1,
+    cycleIndex,
+    isTrueMode: cycleIndex >= 1,
     episodeIndex,
-    roman: toRoman(displayEpisodeNumber),
+    roman: toRoman(episodeIndex),
     isFinale: episodeIndex === EPISODES_PER_CHAPTER,
   };
 }

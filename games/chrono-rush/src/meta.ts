@@ -71,6 +71,7 @@ export interface MetaSave {
   equippedWeaponSkin: WeaponId | null;
   equippedArmorSkin: ArmorId | null;
   heroCharacter: HeroCharacter;
+  goddessIntroSeen: boolean;
   activeBoosts: BoostId[];
   stageRecords: Record<string, StageRecord>;
 }
@@ -100,6 +101,7 @@ export function defaultMeta(): MetaSave {
     equippedWeaponSkin: null,
     equippedArmorSkin: null,
     heroCharacter: 'hero',
+    goddessIntroSeen: false,
     activeBoosts: [],
     stageRecords: {},
   };
@@ -187,6 +189,7 @@ export function sanitizeMeta(raw: unknown): MetaSave {
 
   const heroCharacter: HeroCharacter =
     obj.heroCharacter === 'goddess' && maxUnlockedLoop >= HARD_MODE_LOOP ? 'goddess' : 'hero';
+  const goddessIntroSeen = Boolean(obj.goddessIntroSeen);
 
   return {
     crystals,
@@ -208,6 +211,7 @@ export function sanitizeMeta(raw: unknown): MetaSave {
     equippedWeaponSkin,
     equippedArmorSkin,
     heroCharacter,
+    goddessIntroSeen,
     activeBoosts: uniqueBoosts(obj.activeBoosts),
     stageRecords: sanitizeRecords(obj.stageRecords),
   };
@@ -438,6 +442,14 @@ export function recordStageClear(meta: MetaSave, clearedLoop: number, timeLeft: 
 
 export function isGoddessHeroUnlocked(meta: MetaSave): boolean {
   return meta.maxUnlockedLoop >= HARD_MODE_LOOP;
+}
+
+export function shouldShowGoddessUnlockPopup(meta: MetaSave): boolean {
+  return isGoddessHeroUnlocked(meta) && !meta.goddessIntroSeen;
+}
+
+export function markGoddessIntroSeen(meta: MetaSave): MetaSave {
+  return meta.goddessIntroSeen ? meta : { ...meta, goddessIntroSeen: true };
 }
 
 export function activeHeroCharacter(meta: MetaSave): HeroCharacter {

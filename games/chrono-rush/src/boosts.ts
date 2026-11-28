@@ -8,9 +8,9 @@ export interface BoostSpec {
 }
 
 export const BOOST_CATALOG: readonly BoostSpec[] = [
-  { id: 'speedPact', cost: 40, color: 0x34d399, icon: '⚡' },
-  { id: 'chronoDust', cost: 60, color: 0x38bdf8, icon: '⏳' },
-  { id: 'slayerOil', cost: 80, color: 0xf43f5e, icon: '🔥' },
+  { id: 'speedPact', cost: 50, color: 0x34d399, icon: '⚡' },
+  { id: 'chronoDust', cost: 50, color: 0x38bdf8, icon: '⏳' },
+  { id: 'slayerOil', cost: 50, color: 0xf43f5e, icon: '🔥' },
   { id: 'goldPouch', cost: 50, color: 0xd97706, icon: '💰' },
 ];
 
