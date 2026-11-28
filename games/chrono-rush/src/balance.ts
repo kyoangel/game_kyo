@@ -41,16 +41,18 @@ export const BALANCE = {
   timeUpgradeSecPerRank: 3, // Chrono Hourglass: +3s per rank (max 5 -> 45s)
 
   // Boss Rush Mode (unlocked after clearing Stage 50)
+  // Boss HP scales smoothly and caps at 22,000 so high waves stay skill-based (dodging & combo) instead of impossible HP sponges!
   bossRushStartLevel: 25,
   bossRushKillBonusSec: 8,
   bossRushKillHealRatio: 0.35,
+  bossRushHpCap: 22000,
   bossRushHp: (wave: number): number => {
     const w = Math.max(1, Math.floor(wave));
-    return Math.round(12000 + (w - 1) * 2000 + Math.pow(w - 1, 1.25) * 280);
+    return Math.min(22000, Math.round(11000 + (w - 1) * 850));
   },
   bossRushAtk: (wave: number): number => {
     const w = Math.max(1, Math.floor(wave));
-    return Math.round(340 + (w - 1) * 24);
+    return Math.min(640, Math.round(340 + (w - 1) * 15));
   },
 
   // Skin Mastery bonus: rewards collecting LV 5 polished skins without breaking late-game math

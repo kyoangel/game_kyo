@@ -1,8 +1,21 @@
 import Phaser from 'phaser';
 import { addButton, getKit, type ResultsContext } from '@gf/game-kit';
+import { getBoostSpec } from './boosts.ts';
 import { formatChapterTitle, getChapterForLoop } from './chapters.ts';
 import { playDefeatJingle, playVictoryFanfare } from './fanfare.ts';
-import { BOSS_RUSH_UNLOCK_LOOP, HARD_MODE_LOOP, recordBossRushClear, recordStageClear, sanitizeMeta, type RunSummary } from './meta.ts';
+import {
+  BOSS_RUSH_UNLOCK_LOOP,
+  defaultMeta,
+  HARD_MODE_LOOP,
+  isBoostsUnlocked,
+  rebuyLastBoosts,
+  recordBossRushClear,
+  recordStageClear,
+  sanitizeMeta,
+  toggleAutoRebuyBoosts,
+  type MetaSave,
+  type RunSummary,
+} from './meta.ts';
 import { LAST_RUN_KEY, META_SAVE_KEY, RUN_MODE_KEY } from './PlayScene.ts';
 
 /** Custom RPG Results panel in GameOverScene's right column: commits Crystals & Loop, adds Camp + [R] Retry. */
@@ -15,6 +28,31 @@ export function heroResults(scene: Phaser.Scene, ctx: ResultsContext): void {
 
   const summary = scene.game.registry.get(LAST_RUN_KEY) as RunSummary | undefined;
   const isBossRush = summary?.runMode === 'bossRush';
+  const isVictory = summary?.bossSlain === true;
+  const isStage25Clear = !isBossRush && isVictory && summary?.loop === HARD_MODE_LOOP - 1;
+  const isStage50Clear = !isBossRush && isVictory && summary?.loop === BOSS_RUSH_UNLOCK_LOOP - 1;
+
+  let latestMeta: MetaSave = defaultMeta();
+  let alive = true;
+  scene.events.once('shutdown', () => {
+    alive = false;
+  });
+
+  let metaReady: Promise<MetaSave> = kit.save.getJSON<unknown>(META_SAVE_KEY, null).then((raw) => {
+    let meta = sanitizeMeta(raw);
+    if (summary) {
+      meta = { ...meta, crystals: meta.crystals + summary.crystalsEarned };
+      if (isBossRush) {
+        meta = recordBossRushClear(meta, summary.bossRushSlain ?? 0).meta;
+      } else if (summary.bossSlain) {
+        meta = recordStageClear(meta, summary.loop, summary.timeLeft);
+      }
+      latestMeta = meta;
+      return kit.save.setJSON(META_SAVE_KEY, meta).then(() => meta);
+    }
+    latestMeta = meta;
+    return meta;
+  });
 
   if (summary) {
     scene.game.registry.set(LAST_RUN_KEY, undefined);
@@ -23,16 +61,6 @@ export function heroResults(scene: Phaser.Scene, ctx: ResultsContext): void {
     } else {
       if (!summary.fanfarePlayed) playDefeatJingle(kit.audio.muted);
     }
-    void kit.save.getJSON<unknown>(META_SAVE_KEY, null).then((raw) => {
-      let meta = sanitizeMeta(raw);
-      meta = { ...meta, crystals: meta.crystals + summary.crystalsEarned };
-      if (isBossRush) {
-        meta = recordBossRushClear(meta, summary.bossRushSlain ?? 0).meta;
-      } else if (summary.bossSlain) {
-        meta = recordStageClear(meta, summary.loop, summary.timeLeft);
-      }
-      return kit.save.setJSON(META_SAVE_KEY, meta);
-    });
   }
 
   const panelW = 580;
@@ -175,18 +203,68 @@ export function heroResults(scene: Phaser.Scene, ctx: ResultsContext): void {
     }
   }
 
+  // Auto-rebuy previous run's Pre-Run Boosts checkbox (Adventure Hard Mode 26+, checked by default!)
+  if (!isBossRush && !isStage25Clear && !isStage50Clear) {
+    void metaReady.then((meta) => {
+      if (!alive || !isBoostsUnlocked(meta) || meta.lastRunBoosts.length === 0) return;
+      const icons = meta.lastRunBoosts.map((id) => getBoostSpec(id).icon).join('');
+      const totalCost = meta.lastRunBoosts.reduce((acc, id) => acc + getBoostSpec(id).cost, 0);
+      const pill = scene.add
+        .rectangle(cx, cy + 128, 496, 34, 0x1e1b4b, 0.92)
+        .setStrokeStyle(2, meta.autoRebuyBoosts ? 0x22c55e : 0x475569)
+        .setInteractive({ useHandCursor: true });
+      const label = scene.add
+        .text(cx, cy + 128, '', {
+          fontFamily: font,
+          fontSize: '15px',
+          fontStyle: 'bold',
+          color: '#bbf7d0',
+        })
+        .setOrigin(0.5);
+
+      const syncCheckbox = (): void => {
+        const on = latestMeta.autoRebuyBoosts;
+        pill.setStrokeStyle(2, on ? 0x22c55e : 0x475569);
+        label.setColor(on ? '#bbf7d0' : '#94a3b8');
+        label.setText(`${on ? '☑' : '☐'} ${kit.t('results.autoRebuy')} (${icons} • ${totalCost} ${kit.t('crystals')})`);
+      };
+      syncCheckbox();
+
+      pill.on('pointerup', () => {
+        if (busy) return;
+        kit.audio.sfx('click');
+        latestMeta = toggleAutoRebuyBoosts(latestMeta);
+        syncCheckbox();
+        metaReady = metaReady.then(() => kit.save.setJSON(META_SAVE_KEY, latestMeta).then(() => latestMeta));
+      });
+    });
+  }
+
   let busy = false;
   const retryNow = (): void => {
     if (busy) return;
     busy = true;
     kit.audio.sfx('medal');
     scene.game.registry.set(RUN_MODE_KEY, isBossRush ? 'bossRush' : 'normal');
-    void kit.retry();
+    void metaReady
+      .then((meta) => {
+        if (!isBossRush && latestMeta.autoRebuyBoosts && latestMeta.lastRunBoosts.length > 0) {
+          const { meta: nextMeta, rebought } = rebuyLastBoosts({ ...meta, autoRebuyBoosts: latestMeta.autoRebuyBoosts });
+          if (rebought.length > 0) {
+            latestMeta = nextMeta;
+            return kit.save.setJSON(META_SAVE_KEY, nextMeta);
+          }
+        }
+        return undefined;
+      })
+      .finally(() => {
+        void kit.retry();
+      });
   };
 
-  addButton(scene, cx - 134, cy + 174, kit.t('camp'), {
+  addButton(scene, cx - 134, cy + 186, kit.t('camp'), {
     width: 244,
-    height: 62,
+    height: 60,
     fill: 0x0284c7,
     fontSize: 24,
     onClick: () => {
@@ -197,15 +275,12 @@ export function heroResults(scene: Phaser.Scene, ctx: ResultsContext): void {
     },
   });
 
-  const isVictory = summary?.bossSlain === true;
-  const isStage25Clear = !isBossRush && isVictory && summary?.loop === HARD_MODE_LOOP - 1;
-  const isStage50Clear = !isBossRush && isVictory && summary?.loop === BOSS_RUSH_UNLOCK_LOOP - 1;
   if (isStage25Clear) {
     // Clearing Stage 25 requires returning to Title (or Camp) instead of jumping straight into Loop 26,
     // so the player receives the Fallen Goddess unlock celebration on the Title Screen!
-    addButton(scene, cx + 134, cy + 174, kit.t('homeBtn'), {
+    addButton(scene, cx + 134, cy + 186, kit.t('homeBtn'), {
       width: 244,
-      height: 62,
+      height: 60,
       fill: 0xd97706,
       fontSize: 24,
       onClick: () => {
@@ -217,9 +292,9 @@ export function heroResults(scene: Phaser.Scene, ctx: ResultsContext): void {
     });
   } else if (isStage50Clear) {
     // Clearing Stage 50 unlocks Boss Rush Mode — invite the player straight into the gauntlet!
-    addButton(scene, cx + 134, cy + 174, `🔥 ${kit.t('bossRush.btn')}`, {
+    addButton(scene, cx + 134, cy + 186, `🔥 ${kit.t('bossRush.btn')}`, {
       width: 244,
-      height: 62,
+      height: 60,
       fill: 0x991b1b,
       textColor: 0xfef08a,
       fontSize: 23,
@@ -232,9 +307,9 @@ export function heroResults(scene: Phaser.Scene, ctx: ResultsContext): void {
       },
     });
   } else {
-    addButton(scene, cx + 134, cy + 174, kit.t(isBossRush ? 'bossRush.again' : isVictory ? 'nextLoop' : 'playAgain'), {
+    addButton(scene, cx + 134, cy + 186, kit.t(isBossRush ? 'bossRush.again' : isVictory ? 'nextLoop' : 'playAgain'), {
       width: 244,
-      height: 62,
+      height: 60,
       fill: isBossRush ? 0x991b1b : isVictory ? 0xd97706 : 0x16a34a,
       fontSize: 22,
       onClick: retryNow,

@@ -74,10 +74,13 @@ export interface MetaSave {
   equippedWeaponSkin: WeaponId | null;
   equippedArmorSkin: ArmorId | null;
   heroCharacter: HeroCharacter;
+  useMasterSkin: boolean;
   goddessIntroSeen: boolean;
   bossRushUnlocked: boolean;
   bossRushBestSlain: number;
   activeBoosts: BoostId[];
+  lastRunBoosts: BoostId[];
+  autoRebuyBoosts: boolean;
   stageRecords: Record<string, StageRecord>;
 }
 
@@ -106,10 +109,13 @@ export function defaultMeta(): MetaSave {
     equippedWeaponSkin: null,
     equippedArmorSkin: null,
     heroCharacter: 'hero',
+    useMasterSkin: false,
     goddessIntroSeen: false,
     bossRushUnlocked: false,
     bossRushBestSlain: 0,
     activeBoosts: [],
+    lastRunBoosts: [],
+    autoRebuyBoosts: true,
     stageRecords: {},
   };
 }
@@ -203,11 +209,13 @@ export function sanitizeMeta(raw: unknown): MetaSave {
       : obj.heroCharacter === 'goddess' && maxUnlockedLoop >= HARD_MODE_LOOP
         ? 'goddess'
         : 'hero';
+  const useMasterSkin = Boolean(obj.useMasterSkin);
   const goddessIntroSeen = Boolean(obj.goddessIntroSeen);
   const bossRushBestSlain =
     typeof obj.bossRushBestSlain === 'number' && Number.isFinite(obj.bossRushBestSlain)
       ? Math.max(0, Math.floor(obj.bossRushBestSlain))
       : 0;
+  const autoRebuyBoosts = obj.autoRebuyBoosts === undefined ? true : Boolean(obj.autoRebuyBoosts);
 
   return {
     crystals,
@@ -229,10 +237,13 @@ export function sanitizeMeta(raw: unknown): MetaSave {
     equippedWeaponSkin,
     equippedArmorSkin,
     heroCharacter,
+    useMasterSkin,
     goddessIntroSeen,
     bossRushUnlocked,
     bossRushBestSlain,
     activeBoosts: uniqueBoosts(obj.activeBoosts),
+    lastRunBoosts: uniqueBoosts(obj.lastRunBoosts),
+    autoRebuyBoosts,
     stageRecords,
   };
 }
@@ -430,6 +441,28 @@ export function togglePreRunBoost(meta: MetaSave, id: BoostId): MetaSave | null 
   };
 }
 
+export function toggleAutoRebuyBoosts(meta: MetaSave): MetaSave {
+  return { ...meta, autoRebuyBoosts: !meta.autoRebuyBoosts };
+}
+
+/** Auto-rebuys the previous Adventure run's boosts if enabled and affordable (never goes below 0 crystals). */
+export function rebuyLastBoosts(meta: MetaSave): { meta: MetaSave; rebought: BoostId[] } {
+  if (!FEATURES.preRunBoosts || !isBoostsUnlocked(meta) || !meta.autoRebuyBoosts || meta.lastRunBoosts.length === 0) {
+    return { meta, rebought: [] };
+  }
+  let next = meta;
+  const rebought: BoostId[] = [];
+  for (const id of meta.lastRunBoosts) {
+    if (next.activeBoosts.includes(id)) continue;
+    const bought = togglePreRunBoost(next, id);
+    if (bought) {
+      next = bought;
+      rebought.push(id);
+    }
+  }
+  return { meta: next, rebought };
+}
+
 export function selectStageLoop(meta: MetaSave, targetLoop: number): MetaSave | null {
   if (!FEATURES.chapterSelect) return null;
   const clamped = Math.max(1, Math.min(meta.maxUnlockedLoop, Math.floor(targetLoop)));
@@ -472,6 +505,25 @@ export function isBossRushUnlocked(meta: MetaSave): boolean {
 
 export function isPrinceHeroUnlocked(meta: MetaSave): boolean {
   return isBossRushUnlocked(meta);
+}
+
+/** Master Form (Time Goddess A True Form & Legendary Chrono Hero) unlocks once ALL weapons/armors AND their LV5 skins are collected! */
+export function isMasterSkinUnlocked(meta: MetaSave): boolean {
+  return (
+    meta.ownedWeapons.length >= WEAPON_CATALOG.length &&
+    meta.ownedArmors.length >= ARMOR_CATALOG.length &&
+    meta.unlockedWeaponSkins.length >= WEAPON_CATALOG.length &&
+    meta.unlockedArmorSkins.length >= ARMOR_CATALOG.length
+  );
+}
+
+export function activeMasterSkin(meta: MetaSave): boolean {
+  return meta.useMasterSkin && isMasterSkinUnlocked(meta);
+}
+
+export function toggleMasterSkin(meta: MetaSave): MetaSave | null {
+  if (!isMasterSkinUnlocked(meta)) return null;
+  return { ...meta, useMasterSkin: !meta.useMasterSkin };
 }
 
 export function recordBossRushClear(meta: MetaSave, slain: number): { meta: MetaSave; isNewBest: boolean } {

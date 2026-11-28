@@ -16,6 +16,7 @@ import {
 } from './gear.ts';
 import {
   activeHeroCharacter,
+  activeMasterSkin,
   activeShieldFor,
   ascendArmor,
   ascendShield,
@@ -30,10 +31,12 @@ import {
   isArmorUnlocked,
   isBossRushUnlocked,
   isGoddessHeroUnlocked,
+  isMasterSkinUnlocked,
   isPrinceHeroUnlocked,
   isShieldUnlocked,
   isWeaponUnlocked,
   markGoddessIntroSeen,
+  rebuyLastBoosts,
   recordBossRushClear,
   recordStageClear,
   resolveHeroAppearance,
@@ -43,6 +46,8 @@ import {
   selectStageLoop,
   selectWeaponSkin,
   shouldShowGoddessUnlockPopup,
+  toggleAutoRebuyBoosts,
+  toggleMasterSkin,
   togglePreRunBoost,
   unlockArmorSkin,
   unlockWeaponSkin,
@@ -431,8 +436,28 @@ describe('chrono-rush bump combat, blacksmith polish & paid inn heal', () => {
 
     const w1 = makeBossRushEnemy(1);
     const w5 = makeBossRushEnemy(5);
+    const w30 = makeBossRushEnemy(30);
     expect(w5.hp).toBeGreaterThan(w1.hp);
     expect(w5.atk).toBeGreaterThan(w1.atk);
+    // Boss Rush HP stays capped at 22,000 so high waves stay skill-based instead of impossible HP sponges
+    expect(w30.hp).toBeLessThanOrEqual(22000);
+
+    // Auto-rebuy last boosts defaults ON, buys affordable boosts, and respects toggle OFF
+    const hardMeta: MetaSave = {
+      ...defaultMeta(),
+      maxUnlockedLoop: 26,
+      crystals: 120,
+      lastRunBoosts: ['speedPact', 'chronoDust', 'slayerOil'],
+    };
+    expect(hardMeta.autoRebuyBoosts).toBe(true);
+    const rebought = rebuyLastBoosts(hardMeta);
+    expect(rebought.rebought).toEqual(['speedPact', 'chronoDust']); // 100 crystals spent, 20 left
+    expect(rebought.meta.crystals).toBe(20);
+    expect(rebought.meta.activeBoosts).toEqual(['speedPact', 'chronoDust']);
+
+    const disabled = toggleAutoRebuyBoosts(hardMeta);
+    expect(disabled.autoRebuyBoosts).toBe(false);
+    expect(rebuyLastBoosts(disabled).rebought).toEqual([]);
   });
 
   it('unlocks Demon Prince (Alucard Jr.) after Stage 50 with glass-cannon stats, double jump, village block & kill-forging', () => {
@@ -460,5 +485,28 @@ describe('chrono-rush bump combat, blacksmith polish & paid inn heal', () => {
     expect(princeHero.weaponPolishLv).toBe(MAX_POLISH_LV);
     expect(princeHero.armorPolishLv).toBe(MAX_POLISH_LV);
     expect(bossBonusDamageMult(princeHero)).toBeCloseTo(1.4, 5);
+  });
+
+  it('unlocks Master Form toggle only after owning all weapons/armors AND unlocking all skins', () => {
+    const partial = {
+      ...defaultMeta(),
+      ownedWeapons: WEAPON_CATALOG.map((w) => w.id),
+      ownedArmors: ARMOR_CATALOG.map((a) => a.id),
+      unlockedWeaponSkins: WEAPON_CATALOG.map((w) => w.id),
+      unlockedArmorSkins: [],
+    };
+    expect(isMasterSkinUnlocked(partial)).toBe(false);
+    expect(toggleMasterSkin(partial)).toBeNull();
+    expect(activeMasterSkin({ ...partial, useMasterSkin: true })).toBe(false);
+
+    const complete = {
+      ...partial,
+      unlockedArmorSkins: ARMOR_CATALOG.map((a) => a.id),
+    };
+    expect(isMasterSkinUnlocked(complete)).toBe(true);
+    const turnedOn = toggleMasterSkin(complete)!;
+    expect(activeMasterSkin(turnedOn)).toBe(true);
+    const turnedOff = toggleMasterSkin(turnedOn)!;
+    expect(activeMasterSkin(turnedOff)).toBe(false);
   });
 });

@@ -16,6 +16,7 @@ import {
 } from './gear.ts';
 import {
   activeHeroCharacter,
+  activeMasterSkin,
   BOSS_RUSH_UNLOCK_LOOP,
   computeCrystalReward,
   computeScore,
@@ -308,10 +309,16 @@ export class PlayScene extends Phaser.Scene {
       this.stage = getChapterForLoop(this.meta.loop);
       this.bossPatternFlip = false;
       this.hero = createHeroStats(this.meta, { ignoreBoosts: this.isBossRush });
-      // Consume armed Pre-Run Boosts only in Adventure Mode (Boss Rush is a pure-build arena!)
-      if (!this.isBossRush && FEATURES.preRunBoosts && this.meta.activeBoosts.length > 0) {
-        this.meta = { ...this.meta, activeBoosts: [] };
-        void this.kit.save.setJSON(META_SAVE_KEY, this.meta);
+      // Consume armed Pre-Run Boosts only in Adventure Mode (and remember them for Results auto-rebuy!)
+      if (!this.isBossRush && FEATURES.preRunBoosts) {
+        const usedBoosts = [...this.meta.activeBoosts];
+        const changed =
+          usedBoosts.length > 0 ||
+          this.meta.lastRunBoosts.length > 0;
+        if (changed) {
+          this.meta = { ...this.meta, activeBoosts: [], lastRunBoosts: usedBoosts };
+          void this.kit.save.setJSON(META_SAVE_KEY, this.meta);
+        }
       }
       this.timeLeft = this.hero.runDurationSec;
       if (this.isBossRush) {
@@ -324,7 +331,14 @@ export class PlayScene extends Phaser.Scene {
       this.bossHp = this.bossSpec.hp;
       this.bossMaxHp = this.bossSpec.hp;
       const { weaponLook, armorLook, shieldLook } = resolveHeroAppearance(this.meta);
-      this.heroFrames = ensureHeroAppearance(this, weaponLook, armorLook, shieldLook, activeHeroCharacter(this.meta));
+      this.heroFrames = ensureHeroAppearance(
+        this,
+        weaponLook,
+        armorLook,
+        shieldLook,
+        activeHeroCharacter(this.meta),
+        activeMasterSkin(this.meta),
+      );
       this.buildWorld();
       this.spawnHero();
       if (!this.isBossRush) this.spawnEntities();
@@ -1282,7 +1296,8 @@ export class PlayScene extends Phaser.Scene {
       if (this.arenaBossAttackTimer <= 0) {
         const slowed = this.hero.weaponPassive === 'frostSlow';
         const evoTier = this.arenaBossEvo?.tier ?? 1;
-        const loopTempo = Math.min(0.65, Math.max(0, this.meta.loop - 1) * 0.015 + (evoTier >= 4 ? 0.08 : 0));
+        const tempoStep = this.isBossRush ? this.bossRushWave : this.meta.loop;
+        const loopTempo = Math.min(0.65, Math.max(0, tempoStep - 1) * 0.015 + (evoTier >= 4 ? 0.08 : 0));
         const baseCharge = Math.max(0.45, 0.65 - loopTempo * 0.25);
         const baseAtkCd = Math.max(1.2, 2.05 - loopTempo);
         this.arenaBossCharging = slowed ? baseCharge * 1.3 : baseCharge;
@@ -1310,7 +1325,6 @@ export class PlayScene extends Phaser.Scene {
 
       if (
         this.invulnLeft <= 0 &&
-        this.dashTimeLeft <= 0 &&
         Phaser.Math.Distance.Between(this.arenaHero.x, this.arenaHero.y, fb.x, fb.y) < 38
       ) {
         // Aegis King armor barrier: absorbs 1 fireball completely without breaking Combo!

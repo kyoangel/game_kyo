@@ -492,6 +492,7 @@ function drawHeroBodyAndGear(
   pal: Palette,
   scale: number,
   character: HeroCharacter = 'hero',
+  masterForm = false,
 ): void {
   const px = (x: number, y: number, ch: string) => {
     const color = pal[ch];
@@ -505,7 +506,27 @@ function drawHeroBodyAndGear(
 
   const bob = frame === 1 ? 1 : 0;
 
-  if (character === 'goddess') {
+  if (character === 'goddess' && masterForm) {
+    // True Time Goddess A: draw the exact 24x24 revival cutscene sprite (halo + feathered wings + celestial gown)
+    // scaled cleanly onto the hero canvas (omitting her built-in staff so she wields your equipped weapon & shield!).
+    const gRows = frame === 1 ? GODDESS_A_1 : GODDESS_A_0;
+    const gScale = 2; // 24*2 = 48px inside 80x56 hero canvas
+    const offX = 8; // centers her body at x=32px (matching Hero body center!)
+    const offY = 4;
+    for (let gy = 0; gy < gRows.length; gy++) {
+      const row = gRows[gy];
+      for (let gx = 0; gx < row.length; gx++) {
+        const ch = row[gx];
+        if (ch === '.') continue;
+        // Skip Goddess A's built-in right-hand staff so your equipped Weapon renders cleanly in her hand
+        if (gx >= 17 && gy >= 11 && gy <= 18 && (ch === 'Y' || ch === 'C')) continue;
+        const col = GODDESS_A_PALETTE[ch];
+        if (!col) continue;
+        ctx.fillStyle = col;
+        ctx.fillRect(offX + gx * gScale, offY + gy * gScale, gScale, gScale);
+      }
+    }
+  } else if (character === 'goddess') {
     // Fallen Goddess (Goddess A without divine halo & wings — long golden wavy hair + graceful dress)
     // Flowing golden back hair cascading down shoulders
     rect(3, 2 + bob, 9, 8, 'F');
@@ -514,7 +535,7 @@ function drawHeroBodyAndGear(
     px(2, 5 + bob, 'f');
     px(12, 5 + bob, 'f');
 
-    // Flowing dress / skirt (flares slightly at hem, tinted by equipped Armor!)
+    // Flowing dress / skirt (tinted by equipped Armor)
     rect(5, 6 + bob, 5, 4, 'B');
     rect(4, 9 + bob, 7, 2, 'B');
     rect(4, 11 + bob, 7, 1, 'b');
@@ -534,7 +555,7 @@ function drawHeroBodyAndGear(
     px(8, 4 + bob, 'E');
     px(5, 5 + bob, 'P'); // rosy blush
     px(9, 5 + bob, 'P');
-    // Golden bangs & side locks framing face (no dark beard outline!)
+    // Golden bangs & side locks framing face
     rect(5, 1 + bob, 5, 2, 'F');
     px(5, 2 + bob, 'f');
     px(9, 2 + bob, 'f');
@@ -545,6 +566,53 @@ function drawHeroBodyAndGear(
       px(6, 0 + bob, 'Y');
       px(7, 0 + bob, 'H');
       px(8, 0 + bob, 'Y');
+    }
+  } else if (character === 'hero' && masterForm) {
+    // Legendary Chrono Paladin (Hero Master Form — never overridden by armor!)
+    // 1. Wide royal crimson-and-gold billowing hero cape (visible even when holding a shield!)
+    rect(0, 6 + bob, 1, 5, 'r');
+    rect(1, 5 + bob, 3, 7, 'R');
+    rect(1, 10 + bob, 4, 2, 'r');
+    px(1, 11 + bob, 'P'); // golden cape hem trim
+    rect(10, 6 + bob, 2, 5, 'R');
+    px(11, 10 + bob, 'r');
+    px(10, 11 + bob, 'P');
+
+    // 2. Sculpted golden heroic hair + radiant Chrono Crown/Circlet
+    px(5, 0 + bob, 'P');
+    px(7, 0 + bob, 'P');
+    px(9, 0 + bob, 'P');
+    rect(5, 1 + bob, 5, 1, 'F');
+    px(4, 1 + bob, 'f');
+    px(10, 1 + bob, 'f');
+    rect(4, 2 + bob, 7, 1, 'F');
+    px(4, 3 + bob, 'f');
+    px(10, 3 + bob, 'f');
+
+    // 3. Determined Hero face with bright sapphire eyes
+    rect(5, 3 + bob, 5, 3, 'S');
+    px(6, 4 + bob, 'E');
+    px(8, 4 + bob, 'E');
+    // Cyan headband / chrono circlet ribbon
+    rect(5, 2 + bob, 5, 1, 'h');
+
+    // 4. Gleaming royal-white & sapphire Paladin plate + golden pauldrons + glowing chrono-core!
+    rect(5, 6 + bob, 5, 4, 'B');
+    rect(5, 9 + bob, 5, 1, 'b');
+    px(4, 6 + bob, 'P'); // golden pauldrons
+    px(10, 6 + bob, 'P');
+    px(7, 7 + bob, 'h'); // glowing cyan chrono-core emblem
+    rect(5, 8 + bob, 5, 1, 'P'); // golden knight belt
+    if (frame === 0) {
+      rect(5, 10, 2, 3, 'b');
+      rect(8, 10, 2, 3, 'b');
+      px(5, 10, 'P');
+      px(9, 10, 'P');
+    } else {
+      rect(4, 10, 2, 3, 'b');
+      rect(9, 10, 2, 3, 'b');
+      px(4, 10, 'P');
+      px(10, 10, 'P');
     }
   } else if (character === 'prince') {
     // Son of the Demon Lord (Alucardo): signature gothic look (never overridden by armor!)
@@ -757,15 +825,19 @@ export function ensureHeroAppearance(
   armorId: ArmorId,
   shieldId: ShieldId | null = null,
   character: HeroCharacter = 'hero',
+  masterForm = false,
 ): [string, string] {
   const sTag = shieldId ?? 'none';
   const cTag = character === 'goddess' ? 'goddess-' : character === 'prince' ? 'prince-' : '';
-  const k0 = `px-hero-${cTag}${weaponId}-${armorId}-${sTag}-0`;
-  const k1 = `px-hero-${cTag}${weaponId}-${armorId}-${sTag}-1`;
+  const mTag = masterForm && character !== 'prince' ? 'master-' : '';
+  const k0 = `px-hero-${cTag}${mTag}${weaponId}-${armorId}-${sTag}-0`;
+  const k1 = `px-hero-${cTag}${mTag}${weaponId}-${armorId}-${sTag}-1`;
   const w = getWeaponSpec(weaponId);
   const a = getArmorSpec(armorId);
   const s = getShieldSpec(shieldId);
   const isStarterGoddessDress = character === 'goddess' && armorId === 'tunic';
+  const isGoddessMaster = character === 'goddess' && masterForm;
+  const isHeroMaster = character === 'hero' && masterForm;
   const isPrince = character === 'prince';
   const pal: Palette = {
     ...HERO_PALETTE,
@@ -773,16 +845,16 @@ export function ensureHeroAppearance(
     F: isPrince ? '#e2e8f0' : '#facc15',
     f: isPrince ? '#64748b' : '#d97706',
     E: isPrince ? '#ef4444' : '#1d4ed8',
-    P: isPrince ? '#facc15' : '#fb7185',
-    H: isPrince ? '#1e1b2e' : a.helmColor,
-    h: a.helmShade,
-    B: isPrince ? '#181425' : isStarterGoddessDress ? '#e0f2fe' : a.tunicColor,
-    b: isPrince ? '#090710' : isStarterGoddessDress ? '#7dd3fc' : a.tunicDark,
-    R: isPrince ? '#dc2626' : a.capeColor,
-    r: isPrince ? '#7f1d1d' : a.capeDark,
+    P: isPrince || isHeroMaster ? '#facc15' : '#fb7185',
+    H: isPrince ? '#1e1b2e' : isGoddessMaster ? '#ffffff' : a.helmColor,
+    h: isGoddessMaster ? '#bae6fd' : isHeroMaster ? '#38bdf8' : a.helmShade,
+    B: isPrince ? '#181425' : isGoddessMaster || isHeroMaster ? '#f8fafc' : isStarterGoddessDress ? '#e0f2fe' : a.tunicColor,
+    b: isPrince ? '#090710' : isGoddessMaster ? '#bae6fd' : isHeroMaster ? '#1d4ed8' : isStarterGoddessDress ? '#7dd3fc' : a.tunicDark,
+    R: isPrince || isHeroMaster ? '#dc2626' : isGoddessMaster ? '#38bdf8' : a.capeColor,
+    r: isPrince || isHeroMaster ? '#7f1d1d' : a.capeDark,
     W: w.bladeColor,
     G: w.edgeColor,
-    Y: w.hiltColor,
+    Y: isGoddessMaster ? '#facc15' : w.hiltColor,
     Q: s?.mainColor ?? '#b45309',
     q: s?.rimColor ?? '#fde047',
   };
@@ -792,7 +864,7 @@ export function ensureHeroAppearance(
     if (!tex) continue;
     const ctx = tex.getContext();
     ctx.imageSmoothingEnabled = false;
-    drawHeroBodyAndGear(ctx, frame, a.helm, w.shape, s !== null, pal, 4, character);
+    drawHeroBodyAndGear(ctx, frame, a.helm, w.shape, s !== null, pal, 4, character, masterForm);
     tex.refresh();
     scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
   }
