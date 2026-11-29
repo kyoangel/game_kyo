@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { getKit } from '@gf/game-kit';
 import { createBossEvoRig, getBossEvo, type BossEvoRig } from './bossEvo.ts';
 import { getChapterForLoop } from './chapters.ts';
-import { activeHeroCharacter, activeMasterSkin, defaultMeta, resolveHeroAppearance, sanitizeMeta, type MetaSave } from './meta.ts';
+import { activeHeroCharacter, defaultMeta, resolveHeroAppearance, sanitizeMeta, type MetaSave } from './meta.ts';
 import { ensureHeroAppearance, ensurePixelArt } from './pixelArt.ts';
 import { META_SAVE_KEY } from './PlayScene.ts';
 import { TITLE_META_EVENT } from './titleExtras.ts';
@@ -60,9 +60,19 @@ export function heroTitleBackdrop(scene: Phaser.Scene): void {
 
   const hero = scene.add.image(275, height * 0.78, 'px-hero-0').setScale(1.65).setDepth(5);
   const boss = scene.add.image(width - 270, height * 0.75, 'px-demon-0').setScale(1.25).setFlipX(true).setDepth(5);
+  let heroFrames: [string, string] = ['px-hero-0', 'px-hero-1'];
+  let heroRunFrame: 0 | 1 = 0;
   let bossRig: BossEvoRig | null = null;
 
-  scene.tweens.add({ targets: hero, y: hero.y - 8, duration: 260, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+  const heroRunTimer = scene.time.addEvent({
+    delay: 280,
+    loop: true,
+    callback: () => {
+      if (!alive || !hero.active) return;
+      heroRunFrame = heroRunFrame === 0 ? 1 : 0;
+      hero.setTexture(heroFrames[heroRunFrame]);
+    },
+  });
   scene.tweens.add({
     targets: boss,
     y: boss.y - 10,
@@ -82,8 +92,8 @@ export function heroTitleBackdrop(scene: Phaser.Scene): void {
   const applyMetaVisuals = (meta: MetaSave): void => {
     if (!alive || !hero.active || !boss.active) return;
     const { weaponLook, armorLook, shieldLook } = resolveHeroAppearance(meta);
-    const [h0] = ensureHeroAppearance(scene, weaponLook, armorLook, shieldLook, activeHeroCharacter(meta), activeMasterSkin(meta));
-    hero.setTexture(h0);
+    heroFrames = ensureHeroAppearance(scene, weaponLook, armorLook, shieldLook, activeHeroCharacter(meta));
+    hero.setTexture(heroFrames[heroRunFrame]);
 
     const stage = getChapterForLoop(meta.loop);
     const ch = stage.chapter;
@@ -98,6 +108,7 @@ export function heroTitleBackdrop(scene: Phaser.Scene): void {
   scene.events.on(TITLE_META_EVENT, applyMetaVisuals);
   scene.events.once('shutdown', () => {
     alive = false;
+    heroRunTimer.remove(false);
     bossRig?.destroy();
     bossRig = null;
     scene.events.off(TITLE_META_EVENT, applyMetaVisuals);

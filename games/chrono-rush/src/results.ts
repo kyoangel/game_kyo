@@ -68,12 +68,18 @@ export function heroResults(scene: Phaser.Scene, ctx: ResultsContext): void {
   const accent = summary?.bossSlain || (isBossRush && (summary?.bossRushSlain ?? 0) > 0) ? 0xfacc15 : 0xf43f5e;
   scene.add.rectangle(cx, cy, panelW, panelH, 0x160d2e, 0.96).setStrokeStyle(4, accent);
 
+  const defeatHeadingKey =
+    summary?.heroCharacter === 'goddess'
+      ? 'defeated.goddess'
+      : summary?.heroCharacter === 'prince'
+        ? 'defeated.prince'
+        : 'defeated';
   const headingKey = isBossRush
     ? 'bossRush.resultsTitle'
     : summary?.reason === 'victory'
       ? 'victory'
       : summary?.reason === 'defeated'
-        ? 'defeated'
+        ? defeatHeadingKey
         : 'timeUp';
   scene.add
     .text(cx, cy - 190, kit.t(headingKey), {

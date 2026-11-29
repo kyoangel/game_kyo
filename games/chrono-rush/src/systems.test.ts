@@ -16,7 +16,6 @@ import {
 } from './gear.ts';
 import {
   activeHeroCharacter,
-  activeMasterSkin,
   activeShieldFor,
   ascendArmor,
   ascendShield,
@@ -31,7 +30,6 @@ import {
   isArmorUnlocked,
   isBossRushUnlocked,
   isGoddessHeroUnlocked,
-  isMasterSkinUnlocked,
   isPrinceHeroUnlocked,
   isShieldUnlocked,
   isWeaponUnlocked,
@@ -47,7 +45,6 @@ import {
   selectWeaponSkin,
   shouldShowGoddessUnlockPopup,
   toggleAutoRebuyBoosts,
-  toggleMasterSkin,
   togglePreRunBoost,
   unlockArmorSkin,
   unlockWeaponSkin,
@@ -485,28 +482,5 @@ describe('chrono-rush bump combat, blacksmith polish & paid inn heal', () => {
     expect(princeHero.weaponPolishLv).toBe(MAX_POLISH_LV);
     expect(princeHero.armorPolishLv).toBe(MAX_POLISH_LV);
     expect(bossBonusDamageMult(princeHero)).toBeCloseTo(1.4, 5);
-  });
-
-  it('unlocks Master Form toggle only after owning all weapons/armors AND unlocking all skins', () => {
-    const partial = {
-      ...defaultMeta(),
-      ownedWeapons: WEAPON_CATALOG.map((w) => w.id),
-      ownedArmors: ARMOR_CATALOG.map((a) => a.id),
-      unlockedWeaponSkins: WEAPON_CATALOG.map((w) => w.id),
-      unlockedArmorSkins: [],
-    };
-    expect(isMasterSkinUnlocked(partial)).toBe(false);
-    expect(toggleMasterSkin(partial)).toBeNull();
-    expect(activeMasterSkin({ ...partial, useMasterSkin: true })).toBe(false);
-
-    const complete = {
-      ...partial,
-      unlockedArmorSkins: ARMOR_CATALOG.map((a) => a.id),
-    };
-    expect(isMasterSkinUnlocked(complete)).toBe(true);
-    const turnedOn = toggleMasterSkin(complete)!;
-    expect(activeMasterSkin(turnedOn)).toBe(true);
-    const turnedOff = toggleMasterSkin(turnedOn)!;
-    expect(activeMasterSkin(turnedOff)).toBe(false);
   });
 });

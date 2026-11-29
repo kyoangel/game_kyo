@@ -74,7 +74,6 @@ export interface MetaSave {
   equippedWeaponSkin: WeaponId | null;
   equippedArmorSkin: ArmorId | null;
   heroCharacter: HeroCharacter;
-  useMasterSkin: boolean;
   goddessIntroSeen: boolean;
   bossRushUnlocked: boolean;
   bossRushBestSlain: number;
@@ -109,7 +108,6 @@ export function defaultMeta(): MetaSave {
     equippedWeaponSkin: null,
     equippedArmorSkin: null,
     heroCharacter: 'hero',
-    useMasterSkin: false,
     goddessIntroSeen: false,
     bossRushUnlocked: false,
     bossRushBestSlain: 0,
@@ -209,7 +207,6 @@ export function sanitizeMeta(raw: unknown): MetaSave {
       : obj.heroCharacter === 'goddess' && maxUnlockedLoop >= HARD_MODE_LOOP
         ? 'goddess'
         : 'hero';
-  const useMasterSkin = Boolean(obj.useMasterSkin);
   const goddessIntroSeen = Boolean(obj.goddessIntroSeen);
   const bossRushBestSlain =
     typeof obj.bossRushBestSlain === 'number' && Number.isFinite(obj.bossRushBestSlain)
@@ -237,7 +234,6 @@ export function sanitizeMeta(raw: unknown): MetaSave {
     equippedWeaponSkin,
     equippedArmorSkin,
     heroCharacter,
-    useMasterSkin,
     goddessIntroSeen,
     bossRushUnlocked,
     bossRushBestSlain,
@@ -507,25 +503,6 @@ export function isPrinceHeroUnlocked(meta: MetaSave): boolean {
   return isBossRushUnlocked(meta);
 }
 
-/** Master Form (Time Goddess A True Form & Legendary Chrono Hero) unlocks once ALL weapons/armors AND their LV5 skins are collected! */
-export function isMasterSkinUnlocked(meta: MetaSave): boolean {
-  return (
-    meta.ownedWeapons.length >= WEAPON_CATALOG.length &&
-    meta.ownedArmors.length >= ARMOR_CATALOG.length &&
-    meta.unlockedWeaponSkins.length >= WEAPON_CATALOG.length &&
-    meta.unlockedArmorSkins.length >= ARMOR_CATALOG.length
-  );
-}
-
-export function activeMasterSkin(meta: MetaSave): boolean {
-  return meta.useMasterSkin && isMasterSkinUnlocked(meta);
-}
-
-export function toggleMasterSkin(meta: MetaSave): MetaSave | null {
-  if (!isMasterSkinUnlocked(meta)) return null;
-  return { ...meta, useMasterSkin: !meta.useMasterSkin };
-}
-
 export function recordBossRushClear(meta: MetaSave, slain: number): { meta: MetaSave; isNewBest: boolean } {
   const safeSlain = Math.max(0, Math.floor(slain));
   const isNewBest = safeSlain > meta.bossRushBestSlain;
@@ -585,6 +562,7 @@ export interface RunSummary {
   bossRushNewBest?: boolean;
   equippedWeapon?: WeaponId;
   equippedArmor?: ArmorId;
+  heroCharacter?: HeroCharacter;
 }
 
 export function computeCrystalReward(

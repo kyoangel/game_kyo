@@ -483,6 +483,203 @@ const MAGMA_PILLAR_GRID = [
   'KKKKKKKKKKKK',
 ];
 
+// Unified 26x21 16-bit chibi sprite grids for all 3 playable heroes (rendered at scale=3 on 26x22 canvas = 78x66 px, oy=1 reserves top row for crowns/halo).
+const HERO_26_FRAMES: readonly [readonly string[], readonly string[]] = [
+  [
+    '........KKKKKK............',
+    '......KKFFFFFFKK..........',
+    '.....KFFFFFFFFFFK.........',
+    '....KFFfFFFFFFfFFK........',
+    '....KFFCCCCCCCCFFK........',
+    '....KffFFSSFFSSfFK........',
+    '....KffSSESSESSfFK........',
+    '....KffSSESSESSfFK........',
+    '....KKKSSSSSSSSKK.........',
+    '...KRRRKBBBBBBKK..........',
+    '..KRRRBKBBCCBBKBK.........',
+    '..KRRRSKBBBBBBKSK.........',
+    '..KRRrrKYYYYYYKK..........',
+    '...KrrrKBBBBBBK...........',
+    '....KKKKbbbbbbK...........',
+    '........KDKKDK............',
+    '........KDKKDK............',
+    '........KPKKPK............',
+    '........KDKKDK............',
+    '........KKKKKK............',
+    '..........................',
+  ],
+  [
+    '..........................',
+    '........KKKKKK............',
+    '......KKFFFFFFKK..........',
+    '.....KFFFFFFFFFFK.........',
+    '....KFFfFFFFFFfFFK........',
+    '....KFFCCCCCCCCFFK........',
+    '....KffFFSSFFSSfFK........',
+    '....KffSSESSESSfFK........',
+    '....KffSSESSESSfFK........',
+    '....KKKSSSSSSSSKK.........',
+    '...KRRBKBBBBBBKBK.........',
+    '..KRRRSKBBCCBBKSK.........',
+    '..KRRrrKYYYYYYKK..........',
+    '...KrrrKBBBBBBK...........',
+    '....KKKKbbbbbbK...........',
+    '.......KDK..KDK...........',
+    '.......KPK..KPK...........',
+    '.......KDK..KDK...........',
+    '.......KKK..KKK...........',
+    '..........................',
+    '..........................',
+  ],
+];
+
+const HERO_26_NOCAPE_FRAMES: readonly [readonly string[], readonly string[]] = [
+  [
+    '........KKKKKK............',
+    '......KKFFFFFFKK..........',
+    '.....KFFFFFFFFFFK.........',
+    '....KFFfFFFFFFfFFK........',
+    '....KFFCCCCCCCCFFK........',
+    '....KffFFSSFFSSfFK........',
+    '....KffSSESSESSfFK........',
+    '....KffSSESSESSfFK........',
+    '.....KKSSSSSSSSKK.........',
+    '......KKBBBBBBKK..........',
+    '.....KBKBBCCBBKBK.........',
+    '.....KSKBBBBBBKSK.........',
+    '......KKYYYYYYKK..........',
+    '.......KBBBBBBK...........',
+    '.......KbbbbbbK...........',
+    '........KDKKDK............',
+    '........KDKKDK............',
+    '........KPKKPK............',
+    '........KDKKDK............',
+    '........KKKKKK............',
+    '..........................',
+  ],
+  [
+    '..........................',
+    '........KKKKKK............',
+    '......KKFFFFFFKK..........',
+    '.....KFFFFFFFFFFK.........',
+    '....KFFfFFFFFFfFFK........',
+    '....KFFCCCCCCCCFFK........',
+    '....KffFFSSFFSSfFK........',
+    '....KffSSESSESSfFK........',
+    '....KffSSESSESSfFK........',
+    '.....KKSSSSSSSSKK.........',
+    '.....KBKBBBBBBKBK.........',
+    '.....KSKBBCCBBKSK.........',
+    '......KKYYYYYYKK..........',
+    '.......KBBBBBBK...........',
+    '.......KbbbbbbK...........',
+    '.......KDK..KDK...........',
+    '.......KPK..KPK...........',
+    '.......KDK..KDK...........',
+    '.......KKK..KKK...........',
+    '..........................',
+    '..........................',
+  ],
+];
+
+const GODDESS_26_FRAMES: readonly [readonly string[], readonly string[]] = [
+  [
+    '........KKKKKK............',
+    '......KKFFFFFFKK..........',
+    '.....KFFFFFFFFFFK.........',
+    '....KFFfFFFFFFfFFK........',
+    '...KffFFFFFFFFFFfFK.......',
+    '..KffFFFFfFFfFFFFFK.......',
+    '..KffFFFFSSFFSSfFFK.......',
+    '.KfffFfSSESSESSfFK........',
+    '.KffFFfSSESSESSfFK........',
+    '.KffFFfPRSSSSRPfK.........',
+    'KfffFfKKKBBBBKKK..........',
+    'KffFFfKKBWCCWBKKK.........',
+    'KffFffSKBBYYBBKSK.........',
+    '.KffFKKKYYYYYYK...........',
+    '.KffK..KBBBBBBK...........',
+    '..KK..KBBbbbbBBK..........',
+    '......KBBBBBBBBK..........',
+    '......KbbbbbbbbK..........',
+    '.......KKK.KKK............',
+    '.......KDK.KDK............',
+    '........K...K.............',
+  ],
+  [
+    '..........................',
+    '........KKKKKK............',
+    '......KKFFFFFFKK..........',
+    '.....KFFFFFFFFFFK.........',
+    '....KFFfFFFFFFfFFK........',
+    '...KffFFFFFFFFFFfFK.......',
+    '..KffFFFFfFFfFFFFFK.......',
+    '..KffFFFFSSFFSSfFFK.......',
+    '.KfffFfSSESSESSfFK........',
+    'KfffFFfSSESSESSfFK........',
+    'KffFFffPRSSSSRPfK.........',
+    'KffFffKKBBBBBBKK..........',
+    '.KffFKSKBWCCWBKSK.........',
+    '.KffK..KBBYYBBKK..........',
+    '..KK...KYYYYYYK...........',
+    '.......KBBBBBBK...........',
+    '......KBBbbbbBBK..........',
+    '......KBBBBBBBBK..........',
+    '......KKbbbbbbKK..........',
+    '......KDK...KDK...........',
+    '.......K.....K............',
+  ],
+];
+
+const PRINCE_26_FRAMES: readonly [readonly string[], readonly string[]] = [
+  [
+    '........KKKKKK............',
+    '......KKFFFFFFKK..........',
+    '.....KFFFFFFFFFFK.........',
+    '....KFFfFFFFFFfFFK........',
+    '....KffFFffFFffFFK........',
+    '....KffFFSSFFSSfFK........',
+    '....KffSSESSESSfFK........',
+    '....KffSSESSESSfFK........',
+    '....KKKfSSSSSSfKK.........',
+    '...KRREKBBBBBBKbK.........',
+    '..KRRRBKBBRRBBKbK.........',
+    '..KRRRSKBBRRBBKS..........',
+    '..KRRrrKrrrrrrKK..........',
+    '..KRRrrKBBBBBBK...........',
+    '...KrrrKbbbbbbK...........',
+    '....KKKKKDKKDK............',
+    '........KDKKDK............',
+    '........KDKKDK............',
+    '........KDKKDK............',
+    '........KKKKKK............',
+    '..........................',
+  ],
+  [
+    '..........................',
+    '........KKKKKK............',
+    '......KKFFFFFFKK..........',
+    '.....KFFFFFFFFFFK.........',
+    '....KFFfFFFFFFfFFK........',
+    '....KffFFffFFffFFK........',
+    '....KffFFSSFFSSfFK........',
+    '....KffSSESSESSfFK........',
+    '....KffSSESSESSfFK........',
+    '....KKKfSSSSSSfKK.........',
+    '...KRRRKBBBBBBKbK.........',
+    '..KRRRSKBBRRBBKSK.........',
+    '..KRRrrKrrrrrrKK..........',
+    '...KrrrKBBBBBBK...........',
+    '....KKKKbbbbbbK...........',
+    '.......KDK..KDK...........',
+    '.......KDK..KDK...........',
+    '.......KDK..KDK...........',
+    '.......KKK..KKK...........',
+    '..........................',
+    '..........................',
+  ],
+];
+
 function drawHeroBodyAndGear(
   ctx: CanvasRenderingContext2D,
   frame: 0 | 1,
@@ -492,330 +689,210 @@ function drawHeroBodyAndGear(
   pal: Palette,
   scale: number,
   character: HeroCharacter = 'hero',
-  masterForm = false,
 ): void {
-  const px = (x: number, y: number, ch: string) => {
-    const color = pal[ch];
-    if (!color) return;
+  const oy = 1; // Reserve row 0 for crowns / horns
+  const px = (x: number, y: number, color: string) => {
+    if (!color || x < 0 || y < 0 || x >= 26 || y >= 22) return;
     ctx.fillStyle = color;
     ctx.fillRect(x * scale, y * scale, scale, scale);
   };
-  const rect = (x: number, y: number, w: number, h: number, ch: string) => {
-    for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) px(x + dx, y + dy, ch);
+  const pxKey = (x: number, y: number, ch: string) => {
+    const color = pal[ch];
+    if (color) px(x, y, color);
+  };
+  const rectKey = (x: number, y: number, w: number, h: number, ch: string) => {
+    for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) pxKey(x + dx, y + dy, ch);
   };
 
   const bob = frame === 1 ? 1 : 0;
 
-  if (character === 'goddess' && masterForm) {
-    // True Time Goddess A: draw the exact 24x24 revival cutscene sprite (halo + feathered wings + celestial gown)
-    // scaled cleanly onto the hero canvas (omitting her built-in staff so she wields your equipped weapon & shield!).
-    const gRows = frame === 1 ? GODDESS_A_1 : GODDESS_A_0;
-    const gScale = 2; // 24*2 = 48px inside 80x56 hero canvas
-    const offX = 8; // centers her body at x=32px (matching Hero body center!)
-    const offY = 4;
-    for (let gy = 0; gy < gRows.length; gy++) {
-      const row = gRows[gy];
-      for (let gx = 0; gx < row.length; gx++) {
-        const ch = row[gx];
-        if (ch === '.') continue;
-        // Skip Goddess A's built-in right-hand staff so your equipped Weapon renders cleanly in her hand
-        if (gx >= 17 && gy >= 11 && gy <= 18 && (ch === 'Y' || ch === 'C')) continue;
-        const col = GODDESS_A_PALETTE[ch];
-        if (!col) continue;
-        ctx.fillStyle = col;
-        ctx.fillRect(offX + gx * gScale, offY + gy * gScale, gScale, gScale);
-      }
+  // 1. Unified 26x21 character base grid (Hero only wears cape with final Aegis armor!)
+  const grid =
+    character === 'goddess'
+      ? GODDESS_26_FRAMES[frame]
+      : character === 'prince'
+        ? PRINCE_26_FRAMES[frame]
+        : helm === 'kingCrown'
+          ? HERO_26_FRAMES[frame]
+          : HERO_26_NOCAPE_FRAMES[frame];
+
+  for (let y = 0; y < grid.length; y++) {
+    const row = grid[y];
+    for (let x = 0; x < row.length; x++) {
+      const ch = row[x];
+      if (ch === '.') continue;
+      pxKey(x, y + oy, ch);
     }
-  } else if (character === 'goddess') {
-    // Fallen Goddess (Goddess A without divine halo & wings — long golden wavy hair + graceful dress)
-    // Flowing golden back hair cascading down shoulders
-    rect(3, 2 + bob, 9, 8, 'F');
-    rect(3, 8 + bob, 2, 3, 'f');
-    rect(10, 8 + bob, 2, 3, 'f');
-    px(2, 5 + bob, 'f');
-    px(12, 5 + bob, 'f');
+  }
 
-    // Flowing dress / skirt (tinted by equipped Armor)
-    rect(5, 6 + bob, 5, 4, 'B');
-    rect(4, 9 + bob, 7, 2, 'B');
-    rect(4, 11 + bob, 7, 1, 'b');
-    rect(5, 8 + bob, 5, 1, 'Y'); // golden waist sash
-    // Delicate boots peeking beneath dress hem
-    if (frame === 0) {
-      px(5, 12, 'D');
-      px(9, 12, 'D');
-    } else {
-      px(4, 12, 'D');
-      px(10, 12, 'D');
-    }
-
-    // Soft peach face framed by golden hair, sapphire eyes & rosy blush
-    rect(5, 3 + bob, 5, 3, 'S');
-    px(6, 4 + bob, 'E');
-    px(8, 4 + bob, 'E');
-    px(5, 5 + bob, 'P'); // rosy blush
-    px(9, 5 + bob, 'P');
-    // Golden bangs & side locks framing face
-    rect(5, 1 + bob, 5, 2, 'F');
-    px(5, 2 + bob, 'f');
-    px(9, 2 + bob, 'f');
-    rect(4, 2 + bob, 1, 5, 'F');
-    rect(10, 2 + bob, 1, 5, 'F');
-    if (helm === 'kingCrown' || helm === 'crownIce') {
-      // Subtle tiara accent when wearing crown armors
-      px(6, 0 + bob, 'Y');
-      px(7, 0 + bob, 'H');
-      px(8, 0 + bob, 'Y');
-    }
-  } else if (character === 'hero' && masterForm) {
-    // Legendary Chrono Paladin (Hero Master Form — never overridden by armor!)
-    // 1. Wide royal crimson-and-gold billowing hero cape (visible even when holding a shield!)
-    rect(0, 6 + bob, 1, 5, 'r');
-    rect(1, 5 + bob, 3, 7, 'R');
-    rect(1, 10 + bob, 4, 2, 'r');
-    px(1, 11 + bob, 'P'); // golden cape hem trim
-    rect(10, 6 + bob, 2, 5, 'R');
-    px(11, 10 + bob, 'r');
-    px(10, 11 + bob, 'P');
-
-    // 2. Sculpted golden heroic hair + radiant Chrono Crown/Circlet
-    px(5, 0 + bob, 'P');
-    px(7, 0 + bob, 'P');
-    px(9, 0 + bob, 'P');
-    rect(5, 1 + bob, 5, 1, 'F');
-    px(4, 1 + bob, 'f');
-    px(10, 1 + bob, 'f');
-    rect(4, 2 + bob, 7, 1, 'F');
-    px(4, 3 + bob, 'f');
-    px(10, 3 + bob, 'f');
-
-    // 3. Determined Hero face with bright sapphire eyes
-    rect(5, 3 + bob, 5, 3, 'S');
-    px(6, 4 + bob, 'E');
-    px(8, 4 + bob, 'E');
-    // Cyan headband / chrono circlet ribbon
-    rect(5, 2 + bob, 5, 1, 'h');
-
-    // 4. Gleaming royal-white & sapphire Paladin plate + golden pauldrons + glowing chrono-core!
-    rect(5, 6 + bob, 5, 4, 'B');
-    rect(5, 9 + bob, 5, 1, 'b');
-    px(4, 6 + bob, 'P'); // golden pauldrons
-    px(10, 6 + bob, 'P');
-    px(7, 7 + bob, 'h'); // glowing cyan chrono-core emblem
-    rect(5, 8 + bob, 5, 1, 'P'); // golden knight belt
-    if (frame === 0) {
-      rect(5, 10, 2, 3, 'b');
-      rect(8, 10, 2, 3, 'b');
-      px(5, 10, 'P');
-      px(9, 10, 'P');
-    } else {
-      rect(4, 10, 2, 3, 'b');
-      rect(9, 10, 2, 3, 'b');
-      px(4, 10, 'P');
-      px(10, 10, 'P');
-    }
-  } else if (character === 'prince') {
-    // Son of the Demon Lord (Alucardo): signature gothic look (never overridden by armor!)
-    // 1. Wide dramatic high-collar vampire cape (crimson lining + dark obsidian outer edge — visible even with shield!)
-    // High pointed Dracula collar rising behind both sides of neck/head
-    px(2, 3 + bob, 'H');
-    px(3, 3 + bob, 'R');
-    px(11, 3 + bob, 'R');
-    px(12, 3 + bob, 'H');
-    px(2, 4 + bob, 'H');
-    rect(3, 4 + bob, 2, 2, 'R');
-    rect(10, 4 + bob, 2, 2, 'R');
-    px(12, 4 + bob, 'H');
-
-    // Sweeping billowing cape flaring left AND trailing right behind the coat
-    rect(0, 6 + bob, 1, 5, 'H');
-    rect(1, 5 + bob, 3, 7, 'R');
-    rect(1, 10 + bob, 4, 2, 'r');
-    px(0, 11 + bob, 'H');
-    rect(10, 6 + bob, 2, 5, 'r');
-    px(11, 10 + bob, 'H');
-    px(10, 11 + bob, 'r');
-
-    // 2. Sculpted silver-platinum hair (layered bangs & tapered side-locks with slate-silver shading — never a flat block!)
-    // Hair crown with dark-silver outline & center part
-    px(5, 0 + bob, 'f');
-    rect(6, 0 + bob, 3, 1, 'F');
-    px(9, 0 + bob, 'f');
-    px(4, 1 + bob, 'f');
-    rect(5, 1 + bob, 5, 1, 'F');
-    px(7, 1 + bob, 'f'); // sleek center part
-    px(10, 1 + bob, 'f');
-    // Tapered flowing locks framing both sides of face
-    px(4, 2 + bob, 'F');
-    px(10, 2 + bob, 'F');
-    px(4, 3 + bob, 'f');
-    px(10, 3 + bob, 'f');
-    px(4, 4 + bob, 'F');
-    px(10, 4 + bob, 'F');
-    px(4, 5 + bob, 'f');
-    px(10, 5 + bob, 'f');
-
-    // 3. Warm-pale aristocratic face with piercing crimson eyes & parted silver bangs
-    rect(5, 3 + bob, 5, 3, 'S');
-    rect(5, 2 + bob, 5, 1, 'F');
-    px(7, 2 + bob, 'S'); // parted bangs showing forehead
-    px(6, 4 + bob, 'E'); // crimson vampire eyes
-    px(8, 4 + bob, 'E');
-
-    // 4. Obsidian gothic coat with golden trim & crimson cravat + tall black boots
-    rect(5, 6 + bob, 5, 4, 'B');
-    rect(5, 9 + bob, 5, 1, 'b');
-    px(5, 6 + bob, 'P'); // golden shoulder lapels
-    px(9, 6 + bob, 'P');
-    px(7, 6 + bob, 'P'); // golden cravat brooch
-    px(7, 7 + bob, 'R'); // crimson cravat
-    px(7, 8 + bob, 'P'); // golden belt clasp
-    if (frame === 0) {
-      rect(5, 10, 2, 3, 'K');
-      rect(8, 10, 2, 3, 'K');
-    } else {
-      rect(4, 10, 2, 3, 'K');
-      rect(9, 10, 2, 3, 'K');
-    }
-  } else {
-    // 1. Cape (behind body)
-    rect(2 - bob, 7 + bob, 2, 3, 'R');
-    rect(3 - bob, 9 + bob, 2, 2, 'r');
-    px(1 - bob, 8 + bob, 'K');
-
-    // 2. Torso / Tunic + Boots
-    rect(5, 6 + bob, 5, 4, 'B');
-    rect(5, 9 + bob, 5, 1, 'b');
-    px(7, 7 + bob, 'Y'); // belt buckle
-    if (frame === 0) {
-      rect(5, 10, 2, 2, 'D');
-      rect(8, 10, 2, 2, 'D');
-    } else {
-      rect(4, 11, 2, 2, 'D');
-      rect(9, 11, 2, 2, 'D');
-    }
-    // Outline torso
-    rect(4, 6 + bob, 1, 4, 'K');
-    rect(10, 6 + bob, 1, 4, 'K');
-
-    // 3. Head + Skin + Eyes
-    rect(5, 3 + bob, 5, 3, 'S');
-    px(6, 4 + bob, 'K');
-    px(8, 4 + bob, 'K');
-    rect(4, 3 + bob, 1, 3, 'K');
-    rect(10, 3 + bob, 1, 3, 'K');
-
-    // 4. Distinct Armor Headgear Silhouette!
+  // 2. Optional armor headgear accents (Alucardo keeps his signature gothic look)
+  if (character === 'hero') {
+    const hy = oy + bob;
     switch (helm) {
-      case 'hair':
-        rect(5, 1 + bob, 5, 2, 'H');
-        px(9, 2 + bob, 'h');
-        rect(5, 0 + bob, 5, 1, 'K');
-        break;
       case 'hood':
-        rect(4, 1 + bob, 7, 2, 'H');
-        rect(3, 2 + bob, 2, 3, 'h');
-        rect(5, 0 + bob, 5, 1, 'K');
+        rectKey(6, hy + 1, 10, 2, 'H');
+        rectKey(5, hy + 2, 2, 4, 'h');
+        rectKey(15, hy + 2, 2, 4, 'h');
         break;
       case 'visor':
-        rect(4, 1 + bob, 7, 3, 'H');
-        rect(5, 3 + bob, 5, 1, 'h');
-        px(6, 3 + bob, 'K');
-        px(8, 3 + bob, 'K');
-        rect(6, 0 + bob, 3, 1, 'R'); // knight plume!
+        rectKey(5, hy + 1, 12, 3, 'H');
+        rectKey(6, hy + 4, 10, 1, 'h');
+        rectKey(9, hy, 4, 1, 'R'); // knight plume
         break;
       case 'horns':
-        rect(5, 1 + bob, 5, 2, 'H');
-        px(3, 0 + bob, 'Y'); px(4, 1 + bob, 'Y'); // left dragon horn
-        px(11, 0 + bob, 'Y'); px(10, 1 + bob, 'Y'); // right dragon horn
+        rectKey(6, hy + 1, 10, 2, 'H');
+        pxKey(4, hy, 'P'); pxKey(5, hy + 1, 'P');
+        pxKey(17, hy, 'P'); pxKey(16, hy + 1, 'P');
         break;
       case 'crownIce':
-        rect(5, 2 + bob, 5, 1, 'H');
-        px(5, 0 + bob, 'H'); px(7, 0 + bob, 'W'); px(9, 0 + bob, 'H');
-        px(5, 1 + bob, 'H'); px(7, 1 + bob, 'H'); px(9, 1 + bob, 'H');
+        rectKey(6, hy + 1, 10, 1, 'H');
+        pxKey(7, hy, 'H'); pxKey(10, hy, 'W'); pxKey(11, hy, 'W'); pxKey(14, hy, 'H');
         break;
       case 'shadow':
-        rect(4, 1 + bob, 7, 5, 'H');
-        rect(5, 3 + bob, 5, 2, 'K');
-        px(6, 4 + bob, 'R'); // glowing crimson eyes!
-        px(8, 4 + bob, 'R');
+        rectKey(5, hy + 1, 12, 7, 'H');
+        rectKey(7, hy + 5, 8, 3, 'K');
+        px(9, hy + 6, '#ef4444'); px(9, hy + 7, '#ef4444');
+        px(12, hy + 6, '#ef4444'); px(12, hy + 7, '#ef4444');
         break;
       case 'kingCrown':
-        rect(4, 1 + bob, 7, 2, 'H');
-        px(4, 0 + bob, 'H'); px(7, 0 + bob, 'H'); px(10, 0 + bob, 'H');
-        px(7, 1 + bob, 'R'); // royal ruby gem!
+        rectKey(6, hy + 1, 10, 2, 'H');
+        pxKey(6, hy, 'H'); pxKey(10, hy, 'H'); pxKey(11, hy, 'H'); pxKey(15, hy, 'H');
+        pxKey(10, hy + 1, 'R'); pxKey(11, hy + 1, 'R');
+        break;
+      case 'hair':
+      default:
+        break;
+    }
+  } else if (character === 'goddess') {
+    const hy = oy + bob;
+    switch (helm) {
+      case 'hood':
+        // Forest Ranger emerald ribbon bow perched on top of her hair
+        px(8, hy, '#16a34a'); px(9, hy, '#4ade80'); px(10, hy, '#fef08a'); px(11, hy, '#fef08a'); px(12, hy, '#4ade80'); px(13, hy, '#16a34a');
+        px(7, hy - 1, '#4ade80'); px(14, hy - 1, '#4ade80');
+        break;
+      case 'visor':
+        // Silver Valkyrie wing-circlet with crimson crest gem
+        px(7, hy, '#cbd5e1'); px(8, hy, '#f8fafc'); px(9, hy, '#cbd5e1');
+        px(10, hy, '#ef4444'); px(11, hy, '#ef4444');
+        px(12, hy, '#cbd5e1'); px(13, hy, '#f8fafc'); px(14, hy, '#cbd5e1');
+        px(6, hy - 1, '#f8fafc'); px(7, hy - 1, '#cbd5e1');
+        px(14, hy - 1, '#cbd5e1'); px(15, hy - 1, '#f8fafc');
+        break;
+      case 'horns':
+        // Sleek golden-crimson dragon horns curving cleanly from her crown
+        px(5, hy - 1, '#facc15'); px(6, hy, '#facc15'); px(7, hy, '#dc2626');
+        px(16, hy - 1, '#facc15'); px(15, hy, '#facc15'); px(14, hy, '#dc2626');
+        px(10, hy, '#dc2626'); px(11, hy, '#dc2626');
+        break;
+      case 'crownIce':
+        // Sparkling ice-crystal tiara
+        px(8, hy, '#38bdf8'); px(9, hy, '#e0f2fe'); px(10, hy, '#ffffff'); px(11, hy, '#ffffff'); px(12, hy, '#e0f2fe'); px(13, hy, '#38bdf8');
+        px(10, hy - 1, '#bae6fd'); px(11, hy - 1, '#bae6fd');
+        break;
+      case 'shadow':
+        // Gothic obsidian-violet crescent moon hairband
+        px(7, hy, '#312e81'); px(8, hy, '#6d28d9'); px(9, hy, '#a855f7');
+        px(10, hy, '#f43f5e'); px(11, hy, '#f43f5e');
+        px(12, hy, '#a855f7'); px(13, hy, '#6d28d9'); px(14, hy, '#312e81');
+        px(9, hy - 1, '#c084fc'); px(12, hy - 1, '#c084fc');
+        break;
+      case 'kingCrown':
+        // Regal Golden Royal Crown with ruby centerpiece perched cleanly above her bangs
+        px(7, hy, '#facc15'); px(8, hy, '#facc15'); px(9, hy, '#facc15');
+        px(10, hy, '#f43f5e'); px(11, hy, '#f43f5e'); // royal ruby gem
+        px(12, hy, '#facc15'); px(13, hy, '#facc15'); px(14, hy, '#facc15');
+        px(7, hy - 1, '#fef08a'); px(10, hy - 1, '#fef08a'); px(11, hy - 1, '#fef08a'); px(14, hy - 1, '#fef08a');
+        break;
+      case 'hair':
+      default:
         break;
     }
   }
 
-  // 5. Distinct Weapon Silhouette (Right hand at x=11, y=7+bob)
-  const wx = 11;
-  const wy = 7 + bob;
-  px(wx, wy, 'Y'); // hilt
+  // 5. Distinct Weapon Silhouette anchored cleanly in right hand
+  const hx = 16;
+  const hy = (character === 'goddess' ? 11 : 10) + oy + bob;
+  const blade = pal.wB;
+  const edge = pal.wE;
+  const hilt = pal.wH;
+  const shaft = '#78350f';
+
+  px(hx, hy, hilt);
   switch (shape) {
     case 'short':
-      px(wx + 1, wy - 1, 'W');
-      px(wx + 2, wy - 2, 'W');
-      px(wx + 2, wy - 1, 'G');
+      px(hx - 1, hy - 1, hilt);
+      px(hx + 1, hy + 1, hilt);
+      for (let i = 1; i <= 4; i++) {
+        px(hx + i, hy - i, blade);
+        px(hx + i + 1, hy - i, edge);
+      }
       break;
     case 'long':
-      for (let i = 1; i <= 4; i++) {
-        px(wx + i, wy - i, 'W');
-        px(wx + i, wy - i + 1, 'G');
+      px(hx - 1, hy - 1, hilt);
+      px(hx + 1, hy + 1, hilt);
+      for (let i = 1; i <= 5; i++) {
+        px(hx + i, hy - i, blade);
+        px(hx + i + 1, hy - i, edge);
       }
       break;
     case 'greatsword':
-      px(wx, wy - 1, 'Y');
-      px(wx + 1, wy, 'Y');
-      for (let i = 1; i <= 5; i++) {
-        px(wx + i, wy - i, 'W');
-        px(wx + i + 1, wy - i, 'W');
-        px(wx + i + 1, wy - i + 1, 'G');
+      px(hx - 1, hy - 1, hilt);
+      px(hx + 1, hy + 1, hilt);
+      for (let i = 1; i <= 6; i++) {
+        px(hx + i, hy - i, blade);
+        px(hx + i + 1, hy - i, edge);
+        px(hx + i, hy - i - 1, hilt);
       }
       break;
     case 'katana':
-      px(wx + 1, wy - 1, 'W');
-      px(wx + 2, wy - 2, 'W');
-      px(wx + 3, wy - 3, 'W');
-      px(wx + 4, wy - 4, 'W');
-      px(wx + 5, wy - 4, 'G');
-      px(wx + 6, wy - 5, 'W');
+      px(hx, hy - 1, hilt);
+      for (let i = 1; i <= 6; i++) {
+        px(hx + i, hy - i, blade);
+        if (i >= 3) px(hx + i + 1, hy - i, edge);
+      }
+      px(hx + 7, hy - 6, '#ffffff');
       break;
     case 'axe':
-      // Long shaft + heavy double-bit axe head
-      for (let i = 1; i <= 4; i++) px(wx + i, wy - i, 'D');
-      rect(wx + 3, wy - 6, 3, 2, 'W');
-      rect(wx + 4, wy - 4, 3, 2, 'G');
-      px(wx + 6, wy - 5, 'W');
+      for (let i = 1; i <= 5; i++) px(hx + i, hy - i, shaft);
+      for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) px(hx + 3 + dx, hy - 7 + dy, blade);
+      for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 3; dx++) px(hx + 5 + dx, hy - 5 + dy, edge);
+      px(hx + 7, hy - 6, blade);
       break;
     case 'scythe':
-      // Tall staff + curving grim reaper crescent blade
-      for (let i = 0; i <= 5; i++) px(wx + 2, wy - i, 'D');
-      px(wx + 3, wy - 5, 'W');
-      px(wx + 4, wy - 5, 'W');
-      px(wx + 5, wy - 4, 'W');
-      px(wx + 6, wy - 3, 'G');
-      px(wx + 5, wy - 2, 'G');
+      for (let i = 0; i <= 7; i++) px(hx + 1, hy - i, shaft);
+      px(hx + 2, hy - 7, blade);
+      px(hx + 3, hy - 7, blade);
+      px(hx + 4, hy - 7, blade);
+      px(hx + 5, hy - 6, blade);
+      px(hx + 6, hy - 5, edge);
+      px(hx + 5, hy - 4, edge);
+      px(hx + 6, hy - 4, edge);
       break;
     case 'excalibur':
-      // Winged crossguard + radiant long golden blade
-      px(wx - 1, wy - 1, 'Y');
-      px(wx + 1, wy + 1, 'Y');
+      px(hx - 1, hy - 1, '#38bdf8');
+      px(hx + 1, hy + 1, '#38bdf8');
       for (let i = 1; i <= 6; i++) {
-        px(wx + i, wy - i, 'W');
-        px(wx + i + 1, wy - i, 'G');
+        px(hx + i, hy - i, blade);
+        px(hx + i + 1, hy - i, edge);
       }
-      px(wx + 6, wy - 7, 'W');
+      px(hx + 6, hy - 7, '#ffffff');
       break;
   }
 
-  // 6. Optional Off-Hand Shield (only when 1H weapon + Shield equipped!)
+  // 6. Optional Off-Hand Shield anchored at left hand (sx=4, sy=10+oy+bob)
   if (hasShield) {
-    rect(2, 6 + bob, 3, 4, 'Q');
-    rect(3, 7 + bob, 1, 2, 'q');
-    px(1, 7 + bob, 'K');
-    px(1, 8 + bob, 'K');
-    px(3, 10 + bob, 'K');
+    const sx = 4;
+    const sy = 10 + oy + bob;
+    for (let dy = 0; dy < 5; dy++) {
+      for (let dx = 0; dx < 4; dx++) {
+        const border = dx === 0 || dx === 3 || dy === 0 || dy === 4;
+        px(sx + dx, sy + dy, border ? '#120b24' : pal.Q);
+      }
+    }
+    px(sx + 1, sy + 1, '#ffffff');
+    px(sx + 2, sy + 2, pal.q);
+    px(sx + 1, sy + 3, pal.q);
   }
 }
 
@@ -825,46 +902,62 @@ export function ensureHeroAppearance(
   armorId: ArmorId,
   shieldId: ShieldId | null = null,
   character: HeroCharacter = 'hero',
-  masterForm = false,
 ): [string, string] {
   const sTag = shieldId ?? 'none';
   const cTag = character === 'goddess' ? 'goddess-' : character === 'prince' ? 'prince-' : '';
-  const mTag = masterForm && character !== 'prince' ? 'master-' : '';
-  const k0 = `px-hero-${cTag}${mTag}${weaponId}-${armorId}-${sTag}-0`;
-  const k1 = `px-hero-${cTag}${mTag}${weaponId}-${armorId}-${sTag}-1`;
+  const k0 = `px-hero26-${cTag}${weaponId}-${armorId}-${sTag}-0`;
+  const k1 = `px-hero26-${cTag}${weaponId}-${armorId}-${sTag}-1`;
   const w = getWeaponSpec(weaponId);
   const a = getArmorSpec(armorId);
   const s = getShieldSpec(shieldId);
   const isStarterGoddessDress = character === 'goddess' && armorId === 'tunic';
-  const isGoddessMaster = character === 'goddess' && masterForm;
-  const isHeroMaster = character === 'hero' && masterForm;
+  const isRoyalGoddessDress = character === 'goddess' && armorId === 'aegis';
   const isPrince = character === 'prince';
+  const isGoddess = character === 'goddess';
+
   const pal: Palette = {
     ...HERO_PALETTE,
-    S: isPrince ? '#f5dcc4' : character === 'goddess' ? '#ffe4cc' : HERO_PALETTE.S,
-    F: isPrince ? '#e2e8f0' : '#facc15',
-    f: isPrince ? '#64748b' : '#d97706',
+    K: isPrince ? '#090710' : isGoddess ? '#140c29' : '#120b24',
+    S: isPrince ? '#f5dcc4' : isGoddess ? '#ffe4cc' : '#ffcca8',
+    F: isPrince ? '#e2e8f0' : isGoddess ? '#7dd3fc' : '#facc15',
+    f: isPrince ? '#64748b' : isGoddess ? '#0284c7' : '#ca8a04',
     E: isPrince ? '#ef4444' : '#1d4ed8',
-    P: isPrince || isHeroMaster ? '#facc15' : '#fb7185',
-    H: isPrince ? '#1e1b2e' : isGoddessMaster ? '#ffffff' : a.helmColor,
-    h: isGoddessMaster ? '#bae6fd' : isHeroMaster ? '#38bdf8' : a.helmShade,
-    B: isPrince ? '#181425' : isGoddessMaster || isHeroMaster ? '#f8fafc' : isStarterGoddessDress ? '#e0f2fe' : a.tunicColor,
-    b: isPrince ? '#090710' : isGoddessMaster ? '#bae6fd' : isHeroMaster ? '#1d4ed8' : isStarterGoddessDress ? '#7dd3fc' : a.tunicDark,
-    R: isPrince || isHeroMaster ? '#dc2626' : isGoddessMaster ? '#38bdf8' : a.capeColor,
-    r: isPrince || isHeroMaster ? '#7f1d1d' : a.capeDark,
-    W: w.bladeColor,
-    G: w.edgeColor,
-    Y: isGoddessMaster ? '#facc15' : w.hiltColor,
+    C: isRoyalGoddessDress ? '#ef4444' : '#38bdf8',
+    W: isRoyalGoddessDress ? '#fffbeb' : '#ffffff',
+    P: isGoddess ? '#fda4af' : '#facc15',
+    D: isPrince ? '#181425' : isGoddess ? '#92400e' : '#78350f',
+    H: isPrince ? '#1e1b2e' : a.helmColor,
+    h: a.helmShade,
+    B: isPrince
+      ? '#181425'
+      : isRoyalGoddessDress
+        ? '#fde047'
+        : isStarterGoddessDress
+          ? '#e0f2fe'
+          : a.tunicColor,
+    b: isPrince
+      ? '#090710'
+      : isRoyalGoddessDress
+        ? '#d97706'
+        : isStarterGoddessDress
+          ? '#7dd3fc'
+          : a.tunicDark,
+    R: isPrince ? '#dc2626' : isGoddess ? '#fb7185' : a.capeColor,
+    r: isPrince ? '#7f1d1d' : a.capeDark,
+    Y: isRoyalGoddessDress ? '#ffffff' : isGoddess ? '#f59e0b' : '#fef08a',
+    wB: w.bladeColor,
+    wE: w.edgeColor,
+    wH: w.hiltColor,
     Q: s?.mainColor ?? '#b45309',
     q: s?.rimColor ?? '#fde047',
   };
   for (const [key, frame] of [[k0, 0], [k1, 1]] as const) {
     if (scene.textures.exists(key)) continue;
-    const tex = scene.textures.createCanvas(key, 20 * 4, 14 * 4);
+    const tex = scene.textures.createCanvas(key, 26 * 3, 22 * 3);
     if (!tex) continue;
     const ctx = tex.getContext();
     ctx.imageSmoothingEnabled = false;
-    drawHeroBodyAndGear(ctx, frame, a.helm, w.shape, s !== null, pal, 4, character, masterForm);
+    drawHeroBodyAndGear(ctx, frame, a.helm, w.shape, s !== null, pal, 3, character);
     tex.refresh();
     scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
   }
