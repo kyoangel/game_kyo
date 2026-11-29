@@ -20,7 +20,6 @@ import {
 } from './gear.ts';
 import {
   activeHeroCharacter,
-  activeMasterSkin,
   activeShieldFor,
   ascendArmor,
   ascendShield,
@@ -36,7 +35,6 @@ import {
   isArmorUnlocked,
   isBoostsUnlocked,
   isGoddessHeroUnlocked,
-  isMasterSkinUnlocked,
   isPrinceHeroUnlocked,
   isShieldUnlocked,
   isWeaponUnlocked,
@@ -46,7 +44,6 @@ import {
   selectHeroCharacter,
   selectStageLoop,
   selectWeaponSkin,
-  toggleMasterSkin,
   togglePreRunBoost,
   UPGRADES,
   upgradeCost,
@@ -76,6 +73,7 @@ export class CampScene extends Phaser.Scene {
   private stageCycle = 0;
   private resetConfirm = false;
   private layer: Phaser.GameObjects.GameObject[] = [];
+  private previewRunTimer?: Phaser.Time.TimerEvent;
   private saving: Promise<void> = Promise.resolve();
 
   constructor() {
@@ -165,6 +163,8 @@ export class CampScene extends Phaser.Scene {
   }
 
   private render(): void {
+    this.previewRunTimer?.remove(false);
+    this.previewRunTimer = undefined;
     for (const o of this.layer) o.destroy();
     this.layer = [];
     const { width } = this.scale;
@@ -232,9 +232,16 @@ export class CampScene extends Phaser.Scene {
     const cy = 395;
 
     this.addObj(this.add.rectangle(cx, cy, 206, 520, 0x1a1236, 0.94).setStrokeStyle(3, 0x475569));
+    const activeChar = activeHeroCharacter(this.meta);
+    const previewKey =
+      activeChar === 'goddess'
+        ? 'skins.preview.goddess'
+        : activeChar === 'prince'
+          ? 'skins.preview.prince'
+          : 'skins.preview';
     this.addObj(
       this.add
-        .text(cx, cy - 224, this.kit.t('skins.preview'), {
+        .text(cx, cy - 224, this.kit.t(previewKey), {
           fontFamily: font,
           fontSize: '20px',
           fontStyle: 'bold',
@@ -244,13 +251,21 @@ export class CampScene extends Phaser.Scene {
     );
 
     const { weaponLook, armorLook, shieldLook } = resolveHeroAppearance(this.meta);
-    const activeChar = activeHeroCharacter(this.meta);
     const goddessUnlocked = isGoddessHeroUnlocked(this.meta);
     const princeUnlocked = isPrinceHeroUnlocked(this.meta);
-    const [k0] = ensureHeroAppearance(this, weaponLook, armorLook, shieldLook, activeChar, activeMasterSkin(this.meta));
+    const [k0, k1] = ensureHeroAppearance(this, weaponLook, armorLook, shieldLook, activeChar);
     this.addObj(this.add.ellipse(cx, cy - 36, 96, 26, 0x000000, 0.45));
     const sprite = this.addObj(this.add.image(cx, cy - 86, k0).setScale(2.5));
-    this.tweens.add({ targets: sprite, y: sprite.y - 8, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    let previewFrame: 0 | 1 = 0;
+    this.previewRunTimer = this.time.addEvent({
+      delay: 280,
+      loop: true,
+      callback: () => {
+        if (!sprite.active) return;
+        previewFrame = previewFrame === 0 ? 1 : 0;
+        sprite.setTexture(previewFrame === 0 ? k0 : k1);
+      },
+    });
 
     const previewStats = createHeroStats(this.meta);
     const activeShield = activeShieldFor(this.meta);
@@ -602,19 +617,7 @@ export class CampScene extends Phaser.Scene {
       }
       this.addObj(
         this.add
-          .rectangle(cx - 12, cy - 66, 20, 12, Phaser.Display.Color.HexStringToColor(a.tunicColor).color)
-          .setAlpha(unlocked ? 1 : 0.35)
-          .setStrokeStyle(1, 0x09050f),
-      );
-      this.addObj(
-        this.add
-          .rectangle(cx + 12, cy - 66, 20, 12, Phaser.Display.Color.HexStringToColor(a.capeColor).color)
-          .setAlpha(unlocked ? 1 : 0.35)
-          .setStrokeStyle(1, 0x09050f),
-      );
-      this.addObj(
-        this.add
-          .text(cx, cy - 44, this.kit.t(`armor.${a.id}`), {
+          .text(cx, cy - 52, this.kit.t(`armor.${a.id}`), {
             fontFamily: font,
             fontSize: nameFs,
             fontStyle: 'bold',
@@ -900,37 +903,11 @@ export class CampScene extends Phaser.Scene {
       );
     });
 
-    // Armor Skins Row (Match Gear + 7 Armor Skins) + Master Form Toggle!
+    // Armor Skins Row (Match Gear + 7 Armor Skins)
     this.addObj(
       this.add
         .text(255, 396, this.kit.t('skins.armors'), { fontFamily: font, fontSize: '20px', fontStyle: 'bold', color: '#7dd3fc' })
         .setOrigin(0, 0.5),
-    );
-
-    const masterUnlocked = isMasterSkinUnlocked(this.meta);
-    const masterOn = activeMasterSkin(this.meta);
-    const masterLabel = !masterUnlocked
-      ? this.kit.t('skins.masterLocked')
-      : masterOn
-        ? this.kit.t('skins.masterOn')
-        : this.kit.t('skins.masterOff');
-    this.addObj(
-      addButton(this, 1086, 396, masterLabel, {
-        width: 332,
-        height: 36,
-        fill: !masterUnlocked ? BTN_LOCKED : masterOn ? BTN_EQUIPPED : 0x9333ea,
-        textColor: masterUnlocked ? 0xfef08a : 0x94a3b8,
-        fontSize: 13,
-        onClick: () => {
-          const next = toggleMasterSkin(this.meta);
-          if (!next) {
-            this.kit.audio.sfx('click');
-            return;
-          }
-          this.kit.audio.sfx('medal');
-          this.persistMeta(next);
-        },
-      }),
     );
 
     const armorOptions: Array<ArmorId | null> = [null, ...ARMOR_CATALOG.map((a) => a.id)];
@@ -945,11 +922,6 @@ export class CampScene extends Phaser.Scene {
           .rectangle(cx, cy, cardW, cardH, 0x1e163b, unlocked ? 0.96 : 0.55)
           .setStrokeStyle(3, selected ? 0x38bdf8 : unlocked ? 0x475569 : 0x1e293b),
       );
-      if (id !== null) {
-        const a = ARMOR_CATALOG.find((x) => x.id === id)!;
-        this.addObj(this.add.rectangle(cx - 12, cy - 66, 20, 14, Phaser.Display.Color.HexStringToColor(a.tunicColor).color).setAlpha(unlocked ? 1 : 0.35));
-        this.addObj(this.add.rectangle(cx + 12, cy - 66, 20, 14, Phaser.Display.Color.HexStringToColor(a.capeColor).color).setAlpha(unlocked ? 1 : 0.35));
-      }
       const title = id === null ? this.kit.t('skins.matchGear') : this.kit.t(`armor.${id}`);
       this.addObj(
         this.add

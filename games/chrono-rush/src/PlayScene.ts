@@ -16,7 +16,6 @@ import {
 } from './gear.ts';
 import {
   activeHeroCharacter,
-  activeMasterSkin,
   BOSS_RUSH_UNLOCK_LOOP,
   computeCrystalReward,
   computeScore,
@@ -337,7 +336,6 @@ export class PlayScene extends Phaser.Scene {
         armorLook,
         shieldLook,
         activeHeroCharacter(this.meta),
-        activeMasterSkin(this.meta),
       );
       this.buildWorld();
       this.spawnHero();
@@ -2520,12 +2518,18 @@ export class PlayScene extends Phaser.Scene {
     const roll = this.add.container(cx, startRollY).setScrollFactor(0).setDepth(116);
     roll.setMask(maskGfx.createGeometryMask());
 
+    const castHeroKey =
+      this.hero.heroCharacter === 'prince'
+        ? 'credits.hero.prince'
+        : this.hero.heroCharacter === 'goddess'
+          ? 'credits.hero.goddess'
+          : 'credits.hero';
     const lines: Array<{ text: string; color: string; size: number; gap: number }> = isStage50Clear
       ? [
           { text: this.kit.t('credits.trueHeading'), color: '#facc15', size: 22, gap: 40 },
           { text: this.kit.t('credits.cast'), color: '#7dd3fc', size: 19, gap: 36 },
           {
-            text: `${this.kit.t(this.hero.heroCharacter === 'prince' ? 'char.prince' : this.hero.heroCharacter === 'goddess' ? 'char.goddess' : 'credits.hero')}  ·  LV ${this.hero.level}`,
+            text: `${this.kit.t(castHeroKey)}  ·  LV ${this.hero.level}`,
             color: '#ffffff',
             size: 20,
             gap: 34,
@@ -2544,7 +2548,7 @@ export class PlayScene extends Phaser.Scene {
         ]
       : [
           { text: this.kit.t('credits.cast'), color: '#7dd3fc', size: 19, gap: 38 },
-          { text: `${this.kit.t('credits.hero')}  ·  LV ${this.hero.level}`, color: '#ffffff', size: 20, gap: 36 },
+          { text: `${this.kit.t(castHeroKey)}  ·  LV ${this.hero.level}`, color: '#ffffff', size: 20, gap: 36 },
           ...(this.goddessRevivedThisRun
             ? [{ text: `${this.kit.t('credits.goddess')}  ·  ${goddessCredit}`, color: '#fef08a', size: 20, gap: 38 }]
             : []),
@@ -2951,9 +2955,17 @@ export class PlayScene extends Phaser.Scene {
 
       const icon = reason === 'defeated' ? '💀' : '⏰';
       const titleColor = reason === 'defeated' ? '#fda4af' : '#fcd34d';
+      const defeatKey =
+        reason === 'defeated'
+          ? this.hero.heroCharacter === 'goddess'
+            ? 'defeated.goddess'
+            : this.hero.heroCharacter === 'prince'
+              ? 'defeated.prince'
+              : 'defeated'
+          : reason;
       const bannerText = track(
         this.add
-          .text(width / 2, height * 0.36, `${icon} ${this.kit.t(reason)}`, {
+          .text(width / 2, height * 0.36, `${icon} ${this.kit.t(defeatKey)}`, {
             fontFamily: font,
             fontSize: '48px',
             fontStyle: 'bold',
@@ -3193,6 +3205,7 @@ export class PlayScene extends Phaser.Scene {
       bossRushNewBest: this.isBossRush ? this.bossRushSlain > this.meta.bossRushBestSlain : undefined,
       equippedWeapon: this.meta.equippedWeapon,
       equippedArmor: this.meta.equippedArmor,
+      heroCharacter: this.hero.heroCharacter,
     };
     this.game.registry.set(LAST_RUN_KEY, summary);
 
@@ -3358,9 +3371,15 @@ export class PlayScene extends Phaser.Scene {
           .setDepth(121)
           .setAlpha(0),
       );
+      const spellKey =
+        this.hero.heroCharacter === 'goddess'
+          ? 'goddessSpell.goddess'
+          : this.hero.heroCharacter === 'prince'
+            ? 'goddessSpell.prince'
+            : 'goddessSpell';
       const spellTxt = track(
         this.add
-          .text(cx, cy + 140, this.kit.t('goddessSpell'), {
+          .text(cx, cy + 140, this.kit.t(spellKey), {
             fontFamily: font,
             fontSize: '26px',
             fontStyle: 'bold',
