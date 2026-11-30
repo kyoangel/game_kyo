@@ -1,4 +1,5 @@
 import type Phaser from 'phaser';
+import { CHEEK, PLANE_STROKE, planeDesign } from './planeDesigns.ts';
 
 /**
  * Neon night-sky theme (owner pick 2026-11-28): falling obstacles are storm clouds, the player is an original little
@@ -93,53 +94,48 @@ export function drawFluffyCloud(g: Phaser.GameObjects.Graphics, x0: number, y0: 
 }
 
 /**
- * Original little plane, nose up, in `fill`, drawn into a 64 x 64 box: round fuselage with a bubble canopy, swept
- * wings with rounded tips, a small twin tail. `emblem` marks the skin (its former shape) on the fuselage.
+ * Chubby little plane, nose up, in `fill`, drawn into a 64 x 64 box from the tested `planeDesign(skinId)` geometry:
+ * round body, stubby wings, big round cockpit "eye" with blush cheeks and a soft outline. `lookUp` (Chomp mode)
+ * moves the pupil up for an excited look.
  */
-export function drawPlane(g: Phaser.GameObjects.Graphics, fill: number, emblem: string): void {
-  const c = 32;
-  const wing: Phaser.Types.Math.Vector2Like[] = [
-    { x: c - 6, y: 26 }, { x: 6, y: 38 }, { x: 4, y: 42 }, { x: 8, y: 45 }, { x: c - 6, y: 41 },
-    { x: c + 6, y: 41 }, { x: 56, y: 45 }, { x: 60, y: 42 }, { x: 58, y: 38 }, { x: c + 6, y: 26 },
-  ];
-  const tail: Phaser.Types.Math.Vector2Like[] = [
-    { x: c - 4, y: 48 }, { x: 18, y: 56 }, { x: 19, y: 60 }, { x: c, y: 57 }, { x: 45, y: 60 }, { x: 46, y: 56 }, { x: c + 4, y: 48 },
-  ];
-  g.lineStyle(3, 0xffffff, 0.95);
-  g.fillStyle(fill, 1);
-  g.fillPoints(tail, true);
-  g.strokePoints(tail, true);
-  g.fillPoints(wing, true);
-  g.strokePoints(wing, true);
-  // Fuselage: capsule from the nose (y 4) to the tail (y 58).
-  g.fillRoundedRect(c - 9, 4, 18, 54, 9);
-  g.strokeRoundedRect(c - 9, 4, 18, 54, 9);
-  // Wing stripes.
-  g.fillStyle(0xffffff, 0.35);
-  g.fillPoints([{ x: 12, y: 39 }, { x: c - 10, y: 32 }, { x: c - 10, y: 35 }, { x: 11, y: 42 }], true);
-  g.fillPoints([{ x: 52, y: 39 }, { x: c + 10, y: 32 }, { x: c + 10, y: 35 }, { x: 53, y: 42 }], true);
-  // Canopy.
-  g.fillStyle(0x1a1033, 1);
-  g.fillEllipse(c, 18, 11, 16);
-  g.fillStyle(0xb8f6ff, 1);
-  g.fillEllipse(c, 17, 8, 12);
-  g.fillStyle(0xffffff, 0.9);
-  g.fillEllipse(c - 1.5, 14, 3, 5);
-  // Emblem.
-  g.fillStyle(0x1a1033, 0.8);
-  const y = 40;
-  switch (emblem) {
-    case 'circle': g.fillCircle(c, y, 4); break;
-    case 'triangle': g.fillTriangle(c, y - 5, c + 5, y + 4, c - 5, y + 4); break;
-    case 'diamond': g.fillPoints([{ x: c, y: y - 5 }, { x: c + 4, y }, { x: c, y: y + 5 }, { x: c - 4, y }], true); break;
-    case 'hexagon': g.fillPoints([0, 1, 2, 3, 4, 5].map((i) => ({ x: c + 4.5 * Math.cos((i * Math.PI) / 3), y: y + 4.5 * Math.sin((i * Math.PI) / 3) })), true); break;
-    case 'star': g.fillPoints([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => {
-      const r = i % 2 === 0 ? 5.5 : 2.4;
-      const a = -Math.PI / 2 + (i * Math.PI) / 5;
-      return { x: c + r * Math.cos(a), y: y + r * Math.sin(a) };
-    }), true); break;
-    default: g.fillRect(c - 3.5, y - 3.5, 7, 7);
+export function drawPlane(g: Phaser.GameObjects.Graphics, fill: number, skinId: string, lookUp = false): void {
+  const d = planeDesign(skinId);
+  const OUT = 0xffffff;
+  const OUT_A = 0.9;
+  g.lineStyle(PLANE_STROKE, OUT, OUT_A);
+  for (const prim of [...d.tail, ...d.wings, ...d.body, ...d.extras]) {
+    g.fillStyle(fill, 1);
+    if (prim.k === 'ellipse') {
+      g.fillEllipse(prim.cx, prim.cy, prim.rx * 2, prim.ry * 2);
+      g.strokeEllipse(prim.cx, prim.cy, prim.rx * 2, prim.ry * 2);
+    } else {
+      g.fillPoints(prim.pts, true);
+      g.strokePoints(prim.pts, true);
+      // Round the corners: a dot of outline colour at every vertex.
+      g.fillStyle(OUT, OUT_A);
+      for (const p of prim.pts) g.fillCircle(p.x, p.y, PLANE_STROKE / 2);
+    }
   }
+  // Re-cover the body/wing seams so the fuselage reads as one chubby shape.
+  g.fillStyle(fill, 1);
+  for (const prim of d.body) {
+    if (prim.k === 'ellipse') g.fillEllipse(prim.cx, prim.cy, prim.rx * 2 - 1, prim.ry * 2 - 1);
+    else g.fillPoints(prim.pts, true);
+  }
+  // Cockpit eye.
+  const { cx, cy, r } = d.window;
+  g.fillStyle(0x1a1033, 1);
+  g.fillCircle(cx, cy, r + 1.5);
+  g.fillStyle(0xb8f6ff, 1);
+  g.fillCircle(cx, cy, r);
+  g.fillStyle(0x1a1033, 1);
+  g.fillCircle(cx + 1, cy + (lookUp ? -1.5 : 1.5), r * 0.42);
+  g.fillStyle(0xffffff, 1);
+  g.fillCircle(cx - r * 0.35, cy - r * 0.4, r * 0.28);
+  // Blush cheeks.
+  g.fillStyle(0xff7ad9, 0.55);
+  g.fillEllipse(cx - CHEEK.dx, cy + CHEEK.dy, CHEEK.rx * 2, CHEEK.ry * 2);
+  g.fillEllipse(cx + CHEEK.dx, cy + CHEEK.dy, CHEEK.rx * 2, CHEEK.ry * 2);
 }
 
 /** Exhaust flame (white core, yellow, orange), pointing down, 24 x 40 box. */

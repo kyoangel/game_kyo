@@ -10,9 +10,9 @@ export function skinTextureKey(scene: Phaser.Scene, skin: Skin): string {
   if (scene.textures.exists(key)) return key;
   const g = scene.make.graphics({}, false);
   const fill = skin.color === 'cycle' ? 0xffffff : skin.color;
-  // Every skin is the little plane in its colour, marked with its shape emblem; no halo/ring (only the real shield
+  // Every skin is its own chubby plane design in its colour; no halo/ring (only the real shield
   // ring may circle the player).
-  drawPlane(g, fill, skin.shape);
+  drawPlane(g, fill, skin.id);
   g.generateTexture(key, SKIN_TEX, SKIN_TEX);
   g.destroy();
   return key;
