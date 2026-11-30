@@ -9,7 +9,7 @@
 **Architecture:** Pure, vitest-tested logic modules (`planeDesigns.ts`, `almostThere.ts`, `zones.ts`, `zoneCloud.ts`) feed thin Phaser rendering code (`skyArt.ts`, `playArt.ts`, `results.ts`, `PlayScene.ts`). Zone clouds are produced inside `SpawnScheduler.planOne` BEFORE the fairness prune, and `firstDeadEnd` is taught a conservative envelope for sideways drift, so the existing "a way through always remains" guarantee still holds. All randomness for zone behaviour comes from a pure hash of the spawn time, so seeded runs stay reproducible and the main RNG stream is untouched.
 **Tech Stack:** TypeScript, Phaser 3, vitest (colocated `*.test.ts`), Playwright smoke, npm workspaces.
 **Complexity Path:** `Simplified TDD path` (see Recommended Delivery Path below).
-**Status:** In progress (Batch 1 of Phase A done 2026-11-29: Tasks 1-3; see Progress log at the end)
+**Status:** In progress (Phase A Tasks 1-5 done 2026-11-30, awaiting owner visual review; see Progress log at the end)
 
 ---
 
@@ -1469,3 +1469,10 @@ The EXCEPTION tasks (4, 5, 8, 14 rendering; 15 configuration; 16, 17 generated) 
 - Task 3 `58afac9`: `src/strings.ts` skin names retitled en + zh-TW (Classic/Sprout/Bubble/Paper Dart/Gem/Honeycomb/Starwing/Prism; 經典/嫩芽/泡泡/紙飛機/寶石/蜂巢/星翼/稜鏡); `strings.test.ts` unique-names block. Old-name grep: only hit left is `docs/specs/dodge-drop/v3-resubmit-notes.md:104` (historical todo) - handle in Task 15. `medal.diamond` / 鑽石杯 are medal names, unrelated.
 - Verification (commander re-run): `npm run typecheck` 0 errors; `npm test` 81 files / 681 tests passed (baseline 80 / 667). Inline review of diff: no issues.
 - Deviations: none. Plan typo fixed: dispatch note now points at Task 18 for independent verification.
+
+### Batch 2 (Tasks 4-5) - done 2026-11-30, awaiting owner visual review
+- Task 4 `f00321b`: `src/skyArt.ts` `drawPlane(g, fill, skinId, lookUp=false)` draws from `planeDesign`; `src/skinArt.ts` passes skin id; `src/PlayScene.ts` flame start `PLAYER_Y + 20` (:453) and `updateFlame` offset `19 * scale` (:832, was 27).
+- Task 5 `4d2b906`: `src/playArt.ts` `chompPlaneKey(scene, skin, open)` -> `dd-chomp-<id>-<open|shut>`; `PlayScene.ts` ~:800 uses it.
+- Deviations: (1) `lookUp` param added to `drawPlane` (pupil looks up in Chomp). (2) Old cube `dd-chomp-open` texture kept because `boostIconKey('chomp')` (`playArt.ts:246`) uses it as the Shop/boost icon; `dd-chomp-closed` now unused. (3) Prism skin in Chomp applies the cycling tint instead of `clearTint()` (else white). (4) Body re-filled over wing/tail seams.
+- Verification (commander re-run): typecheck 0 errors; `npm test` 81 files / 682 tests; agent ran `npm run test:smoke` 53 passed.
+- Open for owner: Chomp mouth small at in-run size (open/shut hard to tell apart; geometry fixed by `chompMouth` tests); title idle plane overlapped by missions panel top edge (pre-existing?); landscape screenshots not taken yet. Screenshots: scratchpad `batch2/`.
