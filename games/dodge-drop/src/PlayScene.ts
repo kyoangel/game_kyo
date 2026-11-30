@@ -450,7 +450,7 @@ export class PlayScene extends Phaser.Scene {
   private buildPlayer(): void {
     const key = skinTextureKey(this, this.skin);
     this.player = this.add.image(W / 2, PLAYER_Y, key).setDepth(10);
-    this.flame = this.add.image(W / 2, PLAYER_Y + 30, 'dd-flame').setOrigin(0.5, 0).setDepth(9);
+    this.flame = this.add.image(W / 2, PLAYER_Y + 20, 'dd-flame').setOrigin(0.5, 0).setDepth(9);
     this.ring = styleArt(this, this.add.image(W / 2, PLAYER_Y, 'dd-ring'), 'dd-ring').setDepth(11).setVisible(false);
     this.ringArtScale = artScale(this, 'dd-ring');
     this.chompRing = this.add.image(W / 2, PLAYER_Y, 'dd-chomp-ring').setDepth(11).setVisible(false);
@@ -829,7 +829,7 @@ export class PlayScene extends Phaser.Scene {
     const flicker = 0.85 + 0.3 * Math.abs(Math.sin(this.t * 37)) * (0.6 + 0.4 * Math.sin(this.t * 11));
     const a = this.player.rotation;
     // Hang under the tail, following the bank angle.
-    const d = 27 * scale;
+    const d = 19 * scale;
     f.setPosition(this.player.x - Math.sin(a) * d, this.player.y + Math.cos(a) * d).setRotation(a);
     f.setScale(scale * (0.8 + 0.15 * boost), scale * flicker * (0.55 + 0.45 * boost)).setAlpha(this.player.alpha);
   }
