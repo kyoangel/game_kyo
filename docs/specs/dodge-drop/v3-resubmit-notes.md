@@ -124,7 +124,7 @@ Not ready to submit yet:
 - [ ] Progress Save option ticked ("Yes, using the Data Module"), orientation BOTH.
 - [ ] Upload `dist/portals/crazygames/dodge-drop/` (or the `dist/release/dodge-drop-crazygames-v<version>.zip` of the final build), assets/ path preserved.
 - [ ] Covers and videos attached; "What changed since v2.8.4" pasted into the submission notes.
-- [ ] Confirm whether the old listing/slug is reused and any cooldown (UNVERIFIED): developer portal or CrazyGames support.
+- [x] Old listing: per docs.crazygames.com/faq (checked 2026-12-01) a rejected game is resubmitted as a NEW submission via "Submit a game" with clear improvements; keep the rejected entry (Game ID 181836), do not click Remove game. No cooldown or resubmission limit is stated in the docs.
 - [ ] Run `/publish-crazygames dodge-drop` (it fills the portal and stops before Submit); the USER clicks Submit.
 - [ ] After submit: `npm run mark-released -- dodge-drop crazygames submitted`; on the result
       `npm run mark-released -- dodge-drop crazygames basic|full` or `rejected --reason "<text>"`.

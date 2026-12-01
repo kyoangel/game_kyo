@@ -32,7 +32,7 @@ npm run publish:prep -- <slug>
 
 1. `tabs_context_mcp`, then `tabs_create_mcp`, navigate to `https://developer.crazygames.com/games`.
 2. Not logged in → ask the user to log in in that tab, wait.
-3. `get_page_text`: if a game named `form.gameName` exists, open it (an update or a draft); otherwise click **Submit a game**.
+3. `get_page_text`: if a game named `form.gameName` exists as a draft or a published game, open it (an update). If it is **REJECTED**, do not open or remove it: a rejected game is resubmitted as a NEW game via **Submit a game** (docs.crazygames.com FAQ "Can I submit a game again": "resubmitting (as a new submission)", needs clear improvements). Never click **Remove game**. Otherwise click **Submit a game**.
 
 ## 3. Upload page (step 1 "Upload")
 
