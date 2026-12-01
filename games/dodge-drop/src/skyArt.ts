@@ -95,10 +95,9 @@ export function drawFluffyCloud(g: Phaser.GameObjects.Graphics, x0: number, y0: 
 
 /**
  * Chubby little plane, nose up, in `fill`, drawn into a 64 x 64 box from the tested `planeDesign(skinId)` geometry:
- * round body, stubby wings, big round cockpit "eye" with blush cheeks and a soft outline. `lookUp` (Chomp mode)
- * moves the pupil up for an excited look.
+ * round body, stubby wings, big round cockpit "eye" with blush cheeks and a soft outline.
  */
-export function drawPlane(g: Phaser.GameObjects.Graphics, fill: number, skinId: string, lookUp = false): void {
+export function drawPlane(g: Phaser.GameObjects.Graphics, fill: number, skinId: string): void {
   const d = planeDesign(skinId);
   const OUT = 0xffffff;
   const OUT_A = 0.9;
@@ -129,7 +128,7 @@ export function drawPlane(g: Phaser.GameObjects.Graphics, fill: number, skinId: 
   g.fillStyle(0xb8f6ff, 1);
   g.fillCircle(cx, cy, r);
   g.fillStyle(0x1a1033, 1);
-  g.fillCircle(cx + 1, cy + (lookUp ? -1.5 : 1.5), r * 0.42);
+  g.fillCircle(cx + 1, cy + 1.5, r * 0.42);
   g.fillStyle(0xffffff, 1);
   g.fillCircle(cx - r * 0.35, cy - r * 0.4, r * 0.28);
   // Blush cheeks.

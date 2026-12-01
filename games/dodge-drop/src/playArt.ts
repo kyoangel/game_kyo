@@ -1,9 +1,6 @@
 import Phaser from 'phaser';
 import { artImage } from './art.ts';
-import type { Skin } from './economy.ts';
-import { chompMouth, planeDesign } from './planeDesigns.ts';
 import { drawFlame, drawFluffyCloud, drawPlane, drawStormCloud } from './skyArt.ts';
-import { SKIN_TEX } from './skinArt.ts';
 import { BLOCK_PAD } from './waves.ts';
 
 export { BLOCK_PAD };
@@ -243,37 +240,6 @@ export function ensureUiTextures(scene: Phaser.Scene): void {
     g.generateTexture('dd-tilt', 64, 64);
     g.destroy();
   }
-}
-
-/** Chomp-mode texture: the skin's own plane (excited eye) with a chewing mouth under the cockpit; built once per skin and phase. */
-export function chompPlaneKey(scene: Phaser.Scene, skin: Skin, open: boolean): string {
-  const key = `dd-chomp-${skin.id}-${open ? 'open' : 'shut'}`;
-  if (scene.textures.exists(key)) return key;
-  const g = scene.make.graphics({}, false);
-  drawPlane(g, skin.color === 'cycle' ? 0xffffff : skin.color, skin.id, true);
-  const m = chompMouth(planeDesign(skin.id), open);
-  if (open) {
-    g.fillStyle(0x1a1033, 1);
-    g.fillEllipse(m.cx, m.cy, m.rx * 2, m.ry * 2);
-    // Little white teeth along the top edge of the mouth.
-    g.fillStyle(0xffffff, 1);
-    const tw = (m.rx * 2) / m.teeth;
-    const th = Math.min(3.2, m.ry);
-    for (let i = 0; i < m.teeth; i++) {
-      const x0 = m.cx - m.rx + i * tw + 0.6;
-      const edge = m.cy - m.ry * Math.sqrt(Math.max(0, 1 - ((x0 + tw / 2 - m.cx) / m.rx) ** 2));
-      g.fillTriangle(x0, edge, x0 + tw - 1.2, edge, x0 + tw / 2 - 0.6, edge + th);
-    }
-  } else {
-    // Shut: a happy smile line.
-    g.lineStyle(2.6, 0x1a1033, 1);
-    g.beginPath();
-    g.arc(m.cx, m.cy - 4, m.rx + 1, 0.3, Math.PI - 0.3, false);
-    g.strokePath();
-  }
-  g.generateTexture(key, SKIN_TEX, SKIN_TEX);
-  g.destroy();
-  return key;
 }
 
 /** Texture key for a boost icon. */

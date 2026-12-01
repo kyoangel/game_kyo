@@ -18,7 +18,7 @@ import { SKINS, type Skin } from './economy.ts';
 import { formatTime } from './format.ts';
 import { nextGoal, type Goal } from './goalBar.ts';
 import { MEDALS, mergeMedals, medalsReached, type MedalId } from './medals.ts';
-import { BLOCK_ORANGE, BLOCK_PAD, BLOCK_PINK, blockTexture, boostIconKey, chompPlaneKey, edibleBlockTexture, ensurePlayTextures, warnTexture, WARN_H } from './playArt.ts';
+import { BLOCK_ORANGE, BLOCK_PAD, BLOCK_PINK, blockTexture, boostIconKey, edibleBlockTexture, ensurePlayTextures, warnTexture, WARN_H } from './playArt.ts';
 import { mulberry32 } from './rng.ts';
 import { RUN_STATE_KEY, type RunState } from './runState.ts';
 import { skinTextureKey } from './skinArt.ts';
@@ -797,10 +797,9 @@ export class PlayScene extends Phaser.Scene {
     this.updateFlame(baseScale, chomping);
     if (chomping) {
       const open = Math.floor(this.t * 12) % 2 === 0;
-      const want = chompPlaneKey(this, this.skin, open);
+      const want = open ? 'dd-chomp-open' : 'dd-chomp-closed';
       if (this.player.texture.key !== want) this.player.setTexture(want);
-      if (this.skin.color === 'cycle') this.player.setTint(this.skinColor());
-      else this.player.clearTint();
+      this.player.clearTint();
     } else if (this.skin.color === 'cycle') {
       this.player.setTint(this.skinColor());
     }
