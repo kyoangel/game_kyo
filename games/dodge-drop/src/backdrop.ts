@@ -50,11 +50,14 @@ export function ddTitleBackdrop(scene: Phaser.Scene): void {
     if (!scene.sys.isActive()) return;
     const skin = SKINS.find((s) => s.id === sid) ?? SKINS[0]!;
     // Landscape: smaller and higher, clear of the support button under the centre menu column.
+    // Portrait: the gap between the missions panel (bottom ~1125) and the support button (top ~1218) is only ~90 px, so the plane is
+    // smaller with a shallow bob and sits centred in it (never under the panel).
     const land = width > height;
-    const baseY = height * (land ? 0.82 : 0.9);
-    const img = scene.add.image(width / 2, baseY, skinTextureKey(scene, skin)).setScale(land ? 1.2 : 1.6);
+    const baseY = land ? height * 0.82 : height * 0.918;
+    const bob = land ? 24 : 8;
+    const img = scene.add.image(width / 2, baseY, skinTextureKey(scene, skin)).setScale(land ? 1.2 : 1.1);
     if (skin.color === 'cycle') img.setTint(0xff7ad9);
-    scene.tweens.add({ targets: img, y: baseY - 24, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    scene.tweens.add({ targets: img, y: baseY - bob, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     scene.tweens.add({ targets: img, angle: 6, duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
   });
 }
