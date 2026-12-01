@@ -9,7 +9,7 @@
 **Architecture:** Pure, vitest-tested logic modules (`planeDesigns.ts`, `almostThere.ts`, `zones.ts`, `zoneCloud.ts`) feed thin Phaser rendering code (`skyArt.ts`, `playArt.ts`, `results.ts`, `PlayScene.ts`). Zone clouds are produced inside `SpawnScheduler.planOne` BEFORE the fairness prune, and `firstDeadEnd` is taught a conservative envelope for sideways drift, so the existing "a way through always remains" guarantee still holds. All randomness for zone behaviour comes from a pure hash of the spawn time, so seeded runs stay reproducible and the main RNG stream is untouched.
 **Tech Stack:** TypeScript, Phaser 3, vitest (colocated `*.test.ts`), Playwright smoke, npm workspaces.
 **Complexity Path:** `Simplified TDD path` (see Recommended Delivery Path below).
-**Status:** In progress (Phase A Tasks 1-5 done 2026-11-30, awaiting owner visual review; see Progress log at the end)
+**Status:** In progress (Phase A Tasks 1-5 done + owner feedback fixes 2026-12-01; next: Phase B Task 6; see Progress log at the end)
 
 ---
 
@@ -1476,3 +1476,10 @@ The EXCEPTION tasks (4, 5, 8, 14 rendering; 15 configuration; 16, 17 generated) 
 - Deviations: (1) `lookUp` param added to `drawPlane` (pupil looks up in Chomp). (2) Old cube `dd-chomp-open` texture kept because `boostIconKey('chomp')` (`playArt.ts:246`) uses it as the Shop/boost icon; `dd-chomp-closed` now unused. (3) Prism skin in Chomp applies the cycling tint instead of `clearTint()` (else white). (4) Body re-filled over wing/tail seams.
 - Verification (commander re-run): typecheck 0 errors; `npm test` 81 files / 682 tests; agent ran `npm run test:smoke` 53 passed.
 - Open for owner: Chomp mouth small at in-run size (open/shut hard to tell apart; geometry fixed by `chompMouth` tests); title idle plane overlapped by missions panel top edge (pre-existing?); landscape screenshots not taken yet. Screenshots: scratchpad `batch2/`.
+
+### Owner feedback on Phase A - applied 2026-12-01
+Owner asked for all three open items to be fixed. This changes the Task 1/2 acceptance criteria (owner decision 2026-12-01 overrides "wing <= 14 px" and "window r >= 7"):
+- `f1a1b69`: planes read as planes. `planeDesigns.test.ts` now requires each wing >= 19 px, wingspan >= 1.4x fuselage width, a tail stabilizer >= 24 px wide on every skin, window radius 6-8 px on screen (5.5-6.5 design units); fuselage h/w <= 1.3, art box [4, 60] and >= 44.8 px width unchanged. Chomp mouth open rx 9 / ry 7 (was 6 / 4.5), shut is a flat smile arc (rx 6.5, ry 1.5, no teeth); test: open ry >= 6 and >= 3x shut. Files: `planeDesigns.ts`, `planeDesigns.test.ts`, `playArt.ts`.
+- `2136a3d`: title idle plane overlap was pre-existing; portrait now plane scale 1.1, `baseY = height * 0.918`, bob 8 (`src/backdrop.ts` ~:50-62); landscape unchanged. Screenshot-verified only (no test hook).
+- Verification (commander re-run): typecheck 0 errors; `npm test` 81 files / 683 tests; agent ran `test:smoke` 53 passed. Screenshots: scratchpad `batch3/` (portrait + landscape).
+- Known leftover: the Chomp boost icon (title Boosts button, Shop) still uses the old cube `dd-chomp-open` texture.
