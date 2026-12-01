@@ -9,12 +9,12 @@ export interface PlaneDesign {
   id: string;
   /** Fuselage (filled with the skin colour, white soft outline). */
   body: Prim[];
-  /** Stubby wings, both sides already mirrored. */
+  /** Wings with a real span, both sides already mirrored. */
   wings: Prim[];
   tail: Prim[];
   /** Skin-specific decoration (sprout leaves, nose cone). */
   extras: Prim[];
-  /** Big round cockpit window: drawn as an "eye". */
+  /** Small round cockpit window: drawn as a cute "eye". */
   window: { cx: number; cy: number; r: number };
 }
 
@@ -50,38 +50,42 @@ function hexPts(cx: number, cy: number, r: number): Prim {
   return P(...pts);
 }
 
-const tail = (): Prim[] => [E(C, 50, 6, 2.8)];
+/** Swept horizontal stabilizers at the rear (both sides mirrored). */
+const tail = (): Prim[] => sym(P([26, 45], [16, 52], [16, 53.4], [26, 52]));
 
 const RAW_DESIGNS: Record<string, PlaneDesign> = {
-  // Classic chubby jet: egg body, oval nubs, dome cockpit.
-  cyan: { id: 'cyan', body: [E(C, 33, 14, 17)], wings: sym(E(18, 37, 6, 4.5)), tail: tail(), extras: [], window: { cx: C, cy: 27, r: 8 } },
+  // Classic chubby jet: egg body, long swept wings, small dome cockpit.
+  cyan: { id: 'cyan', body: [E(C, 33, 12.5, 16)], wings: sym(P([27, 29], [10.2, 42], [10.2, 46.5], [27, 43.5])), tail: tail(), extras: [], window: { cx: C, cy: 26, r: 6 } },
   // Sprout: leaf wings and two seedling leaves on the nose.
   lime: {
-    id: 'lime', body: [E(C, 33, 14, 17)],
-    wings: sym(P([25, 38], [16, 31], [11, 35], [14, 41])), tail: tail(),
-    extras: [E(28.5, 14, 3.5, 2.2), E(35.5, 14, 3.5, 2.2)], window: { cx: C, cy: 27, r: 8 },
+    id: 'lime', body: [E(C, 33, 12.5, 16)],
+    wings: sym(P([27, 38], [19, 29], [12.5, 30], [10.2, 38], [14, 44.5], [26, 45])), tail: tail(),
+    extras: [E(28.5, 15, 3.5, 2.2), E(35.5, 15, 3.5, 2.2)], window: { cx: C, cy: 26, r: 6 },
   },
-  // Bubble: round ball body, tiny nubs, huge window.
-  orb: { id: 'orb', body: [E(C, 33, 16, 16)], wings: sym(E(16, 38, 4.5, 3.5)), tail: [], extras: [], window: { cx: C, cy: 28, r: 9.5 } },
-  // Paper dart: triangle wings and a nose cone.
+  // Bubble: round ball body, wide round wings.
+  orb: { id: 'orb', body: [E(C, 33, 14, 14.5)], wings: sym(E(18.5, 39, 8.3, 4.5)), tail: tail(), extras: [], window: { cx: C, cy: 28, r: 6.5 } },
+  // Paper dart: big delta wings and a nose cone.
   tri: {
-    id: 'tri', body: [E(C, 34, 13, 16)], wings: sym(P([21, 34], [12, 44], [22, 44])), tail: tail(),
-    extras: [P([32, 11.5], [26, 20], [38, 20])], window: { cx: C, cy: 29, r: 8 },
+    id: 'tri', body: [E(C, 34, 12, 15.5)], wings: sym(P([27, 30], [10.2, 47], [27, 47])), tail: tail(),
+    extras: [P([32, 12], [26, 20], [38, 20])], window: { cx: C, cy: 28, r: 6 },
   },
-  // Gem: diamond wings.
+  // Gem: kite / diamond wings.
   diamond: {
-    id: 'diamond', body: [E(C, 33, 13, 16.5)], wings: sym(P([23, 32], [12, 38], [23, 44], [26, 38])), tail: tail(),
-    extras: [], window: { cx: C, cy: 27, r: 7.5 },
+    id: 'diamond', body: [E(C, 33, 12, 15.5)], wings: sym(P([27, 32], [10.2, 39], [27, 47], [19, 39])), tail: tail(),
+    extras: [], window: { cx: C, cy: 26, r: 6 },
   },
-  // Honeycomb: hexagonal body.
-  hex: { id: 'hex', body: [hexPts(C, 33, 17)], wings: sym(E(17.5, 38, 5.5, 4)), tail: tail(), extras: [], window: { cx: C, cy: 28, r: 8 } },
-  // Starwing: tiny star wings.
-  star: { id: 'star', body: [E(C, 33, 14, 16.5)], wings: sym(starPts(17, 38, 5.8, 2.6)), tail: tail(), extras: [], window: { cx: C, cy: 27, r: 8 } },
-  // Prism: faceted octagon body (rainbow-cycled colour from the skin tint).
+  // Honeycomb: hexagonal body and hexagon-ish wings.
+  hex: {
+    id: 'hex', body: [hexPts(C, 33, 15.5)], wings: sym(P([27, 32], [18, 29.5], [10.2, 35], [10.2, 41.5], [18, 46], [27, 44])),
+    tail: tail(), extras: [], window: { cx: C, cy: 27, r: 6 },
+  },
+  // Starwing: star-shaped wings.
+  star: { id: 'star', body: [E(C, 33, 12.5, 16)], wings: sym(starPts(19, 39, 8.8, 4)), tail: tail(), extras: [], window: { cx: C, cy: 26, r: 6 } },
+  // Prism: faceted octagon body, angular faceted wings (rainbow-cycled colour from the skin tint).
   prism: {
     id: 'prism',
-    body: [P([32, 15], [44, 21], [47, 33], [44, 45], [32, 51], [20, 45], [17, 33], [20, 21])],
-    wings: sym(P([22, 32], [13, 37], [13, 41], [22, 44])), tail: [], extras: [], window: { cx: C, cy: 28, r: 8.5 },
+    body: [P([32, 16], [43, 21], [45.5, 33], [43, 45], [32, 50], [21, 45], [18.5, 33], [21, 21])],
+    wings: sym(P([27, 29], [10.2, 37], [10.2, 45], [27, 47])), tail: tail(), extras: [], window: { cx: C, cy: 27, r: 6.5 },
   },
 };
 
@@ -120,12 +124,16 @@ export function bounds(prims: readonly Prim[]): { x0: number; y0: number; x1: nu
 
 export interface Mouth { cx: number; cy: number; rx: number; ry: number; teeth: number }
 
-const MOUTH_OPEN_RY = 4.5;
-const MOUTH_SHUT_RY = 1.2;
+const MOUTH_OPEN_RY = 7;
+const MOUTH_OPEN_RX = 9;
+const MOUTH_SHUT_RY = 1.5;
+const MOUTH_SHUT_RX = 6.5;
 
-/** Chomp-mode mouth under the cockpit; `open` is the wide phase of the chew animation. */
+/** Chomp-mode mouth under the cockpit; `open` is the wide phase of the chew animation (shut = flat smile line). */
 export function chompMouth(d: PlaneDesign, open: boolean): Mouth {
+  const top = d.window.cy + d.window.r + 1.5;
   const ry = open ? MOUTH_OPEN_RY : MOUTH_SHUT_RY;
-  const top = d.window.cy + d.window.r + 2;
-  return { cx: PLANE_TEX / 2, cy: top + ry, rx: 6, ry, teeth: 4 };
+  const rx = open ? MOUTH_OPEN_RX : MOUTH_SHUT_RX;
+  // Open grows downward from `top`; the shut line sits where the open mouth's upper lip is.
+  return { cx: PLANE_TEX / 2, cy: open ? top + ry : top + 3, rx, ry, teeth: 4 };
 }
