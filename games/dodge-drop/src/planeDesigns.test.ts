@@ -41,22 +41,34 @@ describe('plane designs', () => {
       expect((b.x0 + b.x1) / 2, s.id).toBeCloseTo(PLANE_TEX / 2, 2);
     }
   });
-  it('is chubby: fuselage height / width <= 1.3, stubby wings <= 17 px each (14 px design x 1.2)', () => {
+  it('is chubby with a real wingspan: fuselage height / width <= 1.3, each wing >= 19 px wide', () => {
     for (const s of SKINS) {
       const d = PLANE_DESIGNS[s.id]!;
       const b = bounds(d.body);
       expect((b.y1 - b.y0) / (b.x1 - b.x0), `${s.id} ratio`).toBeLessThanOrEqual(1.3);
       for (const w of d.wings) {
         const wb = bounds([w]);
-        expect(wb.x1 - wb.x0, `${s.id} wing`).toBeLessThanOrEqual(16.81);
+        expect(wb.x1 - wb.x0, `${s.id} wing`).toBeGreaterThanOrEqual(19);
       }
+      const wb = bounds(d.wings);
+      expect(wb.x1 - wb.x0, `${s.id} wingspan`).toBeGreaterThanOrEqual(1.4 * (b.x1 - b.x0));
     }
   });
-  it('has a big round cockpit window inside the fuselage', () => {
+  it('has a visible tail stabilizer behind the fuselage centre', () => {
+    for (const s of SKINS) {
+      const d = PLANE_DESIGNS[s.id]!;
+      expect(d.tail.length, s.id).toBeGreaterThan(0);
+      const tb = bounds(d.tail);
+      expect(tb.x1 - tb.x0, `${s.id} tail span`).toBeGreaterThanOrEqual(24);
+      expect(tb.y0, `${s.id} tail low`).toBeGreaterThan(PLANE_TEX / 2 + 8);
+    }
+  });
+  it('has a small round cockpit window inside the fuselage', () => {
     for (const s of SKINS) {
       const d = PLANE_DESIGNS[s.id]!;
       const b = bounds(d.body);
-      expect(d.window.r, s.id).toBeGreaterThanOrEqual(7);
+      expect(d.window.r, s.id).toBeGreaterThanOrEqual(6);
+      expect(d.window.r, s.id).toBeLessThanOrEqual(8);
       expect(d.window.cx - d.window.r).toBeGreaterThanOrEqual(b.x0);
       expect(d.window.cx + d.window.r).toBeLessThanOrEqual(b.x1);
       expect(d.window.cy - d.window.r).toBeGreaterThanOrEqual(b.y0);
@@ -84,7 +96,9 @@ describe('chomp plane mouth', () => {
       const d = PLANE_DESIGNS[s.id]!;
       const open = chompMouth(d, true);
       const shut = chompMouth(d, false);
-      expect(open.ry, s.id).toBeGreaterThan(shut.ry);
+      expect(open.ry, s.id).toBeGreaterThanOrEqual(6);
+      expect(open.ry, s.id).toBeGreaterThanOrEqual(3 * shut.ry);
+      expect(open.rx, s.id).toBeGreaterThan(shut.rx);
       expect(open.cy - open.ry, s.id).toBeGreaterThanOrEqual(d.window.cy + d.window.r + 1);
     }
   });

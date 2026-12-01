@@ -252,16 +252,24 @@ export function chompPlaneKey(scene: Phaser.Scene, skin: Skin, open: boolean): s
   const g = scene.make.graphics({}, false);
   drawPlane(g, skin.color === 'cycle' ? 0xffffff : skin.color, skin.id, true);
   const m = chompMouth(planeDesign(skin.id), open);
-  g.fillStyle(0x1a1033, 1);
-  g.fillEllipse(m.cx, m.cy, m.rx * 2, m.ry * 2);
-  // Little white teeth along the top edge of the mouth.
-  g.fillStyle(0xffffff, 1);
-  const tw = (m.rx * 2) / m.teeth;
-  const th = Math.min(2.6, m.ry);
-  for (let i = 0; i < m.teeth; i++) {
-    const x0 = m.cx - m.rx + i * tw + 0.6;
-    const edge = m.cy - m.ry * Math.sqrt(Math.max(0, 1 - ((x0 + tw / 2 - m.cx) / m.rx) ** 2));
-    g.fillTriangle(x0, edge, x0 + tw - 1.2, edge, x0 + tw / 2 - 0.6, edge + th);
+  if (open) {
+    g.fillStyle(0x1a1033, 1);
+    g.fillEllipse(m.cx, m.cy, m.rx * 2, m.ry * 2);
+    // Little white teeth along the top edge of the mouth.
+    g.fillStyle(0xffffff, 1);
+    const tw = (m.rx * 2) / m.teeth;
+    const th = Math.min(3.2, m.ry);
+    for (let i = 0; i < m.teeth; i++) {
+      const x0 = m.cx - m.rx + i * tw + 0.6;
+      const edge = m.cy - m.ry * Math.sqrt(Math.max(0, 1 - ((x0 + tw / 2 - m.cx) / m.rx) ** 2));
+      g.fillTriangle(x0, edge, x0 + tw - 1.2, edge, x0 + tw / 2 - 0.6, edge + th);
+    }
+  } else {
+    // Shut: a happy smile line.
+    g.lineStyle(2.6, 0x1a1033, 1);
+    g.beginPath();
+    g.arc(m.cx, m.cy - 4, m.rx + 1, 0.3, Math.PI - 0.3, false);
+    g.strokePath();
   }
   g.generateTexture(key, SKIN_TEX, SKIN_TEX);
   g.destroy();
