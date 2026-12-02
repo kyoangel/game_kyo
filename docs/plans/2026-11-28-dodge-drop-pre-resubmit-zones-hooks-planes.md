@@ -9,7 +9,7 @@
 **Architecture:** Pure, vitest-tested logic modules (`planeDesigns.ts`, `almostThere.ts`, `zones.ts`, `zoneCloud.ts`) feed thin Phaser rendering code (`skyArt.ts`, `playArt.ts`, `results.ts`, `PlayScene.ts`). Zone clouds are produced inside `SpawnScheduler.planOne` BEFORE the fairness prune, and `firstDeadEnd` is taught a conservative envelope for sideways drift, so the existing "a way through always remains" guarantee still holds. All randomness for zone behaviour comes from a pure hash of the spawn time, so seeded runs stay reproducible and the main RNG stream is untouched.
 **Tech Stack:** TypeScript, Phaser 3, vitest (colocated `*.test.ts`), Playwright smoke, npm workspaces.
 **Complexity Path:** `Simplified TDD path` (see Recommended Delivery Path below).
-**Status:** In progress (Phase A Tasks 1-5 done + owner feedback fixes 2026-12-01; next: Phase B Task 6; see Progress log at the end)
+**Status:** Phase A complete (live 3.11.2 + Chomp back to cube face `deb8f9a`). Phases B-D ON HOLD 2026-12-02: owner chose a stages-only + boss structure (`docs/specs/game-design/research-boss-stages.md` section 8), which supersedes Phase C and changes Phase B's medal-based hooks. A new spec + plan will replace them.
 
 ---
 
@@ -1483,3 +1483,7 @@ Owner asked for all three open items to be fixed. This changes the Task 1/2 acce
 - `2136a3d`: title idle plane overlap was pre-existing; portrait now plane scale 1.1, `baseY = height * 0.918`, bob 8 (`src/backdrop.ts` ~:50-62); landscape unchanged. Screenshot-verified only (no test hook).
 - Verification (commander re-run): typecheck 0 errors; `npm test` 81 files / 683 tests; agent ran `test:smoke` 53 passed. Screenshots: scratchpad `batch3/` (portrait + landscape).
 - Known leftover: the Chomp boost icon (title Boosts button, Shop) still uses the old cube `dd-chomp-open` texture.
+
+### Owner feedback after playing 3.11.2 - 2026-12-02
+- Chomp mouth on the plane dropped: Chomp is the original cube-face chomper again (`deb8f9a`; removed `chompPlaneKey`, `chompMouth`, `drawPlane` `lookUp`; 3 tests removed). Commander re-run: typecheck 0 errors, `npm test` 81 files / 680 tests. Not pushed yet.
+- Owner: "by 5:03 everything has been seen; dying and restarting is not fun". Research `docs/specs/game-design/research-boss-stages.md`; decisions in its section 8. Phases B-D on hold pending a new spec + plan.
