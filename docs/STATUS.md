@@ -1,5 +1,5 @@
 ---
-updated: 2026-12-01
+updated: 2026-12-02
 status: active
 ---
 # game-factory
@@ -20,7 +20,7 @@ CI 規則見 `docs/ci.md`（pre-push hook、PROPERTY_SEEDS、nightly、Pages 用
 
 ## 下一步
 1. v2.8.4 於 2026-11-23 被 CrazyGames 以整體品質退件；v3.0.0 已完成，2026-11-25 再加暫停選單／開局道具再點取消／favicon 成為 v3.1.0；同日獎杯節奏改為 15/30/60 秒、用詞統一為「杯」成為 v3.2.0；同日拿掉分數/連擊、改成只看存活時間＋擦邊集氣觸發大胃王成為 v3.3.0（計畫 `docs/plans/2026-11-25-dodge-drop-time-only-graze-chomp.md`）；同日加入防龜縮（站著不動 3 秒會有瞄準方塊）＋橫向死亡紅閃滿版成為 v3.4.0；同日音樂改快（開局 120 BPM、加速/極速 160 BPM、播放速度隨時間 ×1.0→×1.25）、瞄準方塊縮為 90px 成為 v3.5.0；同日大胃王吃方塊給星星、原創歡樂大胃王音樂、加速前 3-2-1 倒數與 1 秒漸進、天賦加強（擦邊 34→54px、大胃王最長 8 秒）成為 v3.6.0；同日主題曲換成原創賽車風（`games/dodge-drop/scripts/render-run-music.ts`）、加速/極速改用原速 Space Synth Wave 成為 v3.7.0（同版：後期密度封頂、大胃王結束後擦邊冷卻 8 秒、擦邊範圍 30→45px）；2026-11-27 移除擦邊集氣／擦邊觸發大胃王與擦邊兩個天賦（星星一次退回）、主題曲換成原創流行風 140 BPM 成為 v3.8.0；2026-11-28 擦邊集氣改回、但每 8 次擦邊給 1 個護盾，獎杯目標改顯示「還差 N 秒」成為 v3.9.0；同日換成霓虹夜空主題第一階段（雷雲障礙、原創小飛機＋尾焰、背景飄雲）成為 v3.10.0，第二階段（每款造型不同飛機、大胃王外觀、商店封面影片）等使用者試玩後再做；同日寬雷雲加厚（最厚 80px、碰撞框同步）、新增天賦「擦邊充能」（3 級，8→7→6→5 次擦邊得護盾）成為 v3.11.0（v3.11.1 修結算畫面天賦名稱顯示成英文 key），已上自家網站（計畫
-   `docs/plans/2026-11-23-dodge-drop-v3-crazygames-resubmit.md`）。2026-11-28 使用者已試玩 v3.11.1。2026-12-01 v3.11.2：每款造型一架胖胖小飛機（機翼、尾翼、小駕駛艙）、大胃王改為自己的飛機加會咀嚼的嘴、標題畫面飛機不再被任務面板蓋住（計畫 `docs/plans/2026-11-28-dodge-drop-pre-resubmit-zones-hooks-planes.md` Phase A）。
+   `docs/plans/2026-11-23-dodge-drop-v3-crazygames-resubmit.md`）。2026-11-28 使用者已試玩 v3.11.1。2026-12-01 v3.11.2：每款造型一架胖胖小飛機（機翼、尾翼、小駕駛艙）、大胃王改為自己的飛機加會咀嚼的嘴、標題畫面飛機不再被任務面板蓋住（計畫 `docs/plans/2026-11-28-dodge-drop-pre-resubmit-zones-hooks-planes.md` Phase A）。2026-12-02 v3.11.3：大胃王改回方塊臉。使用者決定關卡＋Boss 版另開新遊戲（暫定 `games/neon-rush-stages`，研究 `docs/specs/game-design/research-boss-stages.md`），Neon Rush 維持無盡模式、只留自家網站，舊計畫 Phase B–D 暫停。
    送審前還差：主題第二階段（每款造型一架飛機、大胃王外觀）、重做封面影片（目前還是舊方塊畫面）、
    最終版完整驗證；另外要決定送審前是否先加拉長單次遊玩時間的功能（Basic Launch 參考平均 10 分鐘以上）。
    之後才試聽、跑 CrazyGames Preview、`/publish-crazygames dodge-drop`（Submit 由使用者按）。清單與已更新的
