@@ -10,7 +10,7 @@
 **Architecture:** Copy the needed dodge-drop modules into `games/neon-rush-stages` (shares only `packages/game-kit`). A stage is a window on the existing difficulty clock (`StageDef`), so `SpawnScheduler` + `firstDeadEnd` keep guaranteeing "a way through always remains"; the scheduler gets an opt-in stage mode (ramp, then an authored 3-phase boss script, then stop). Pure, vitest-tested modules (`stages`, `bossScript`, `stageClouds`, `stageSave`, `stageProgress`, `almostThere`, `stageBanners`) feed thin Phaser rendering code.
 **Tech Stack:** TypeScript, Phaser 3, vitest (colocated `*.test.ts`), Playwright e2e (`e2e/`), npm workspaces, `packages/game-kit`.
 **Complexity Path:** `E2E path` (see Recommended Delivery Path).
-**Status:** Draft (awaiting owner review of `docs/specs/neon-rush-stages/stages-boss.md` and approval of the PROPOSED EXCEPTION tasks).
+**Status:** Approved 2026-12-04, not started. Owner decisions: name "Neon Rush: Storm Bosses" / slug `neon-rush-stages` confirmed; all PROPOSED EXCEPTION tasks (1, 4, 19, 20, 22, 23, 24, 27, 28, 35, 36, 37) approved under the exception contract; stage 3 keeps the 150-250 s clock (tune after playtest); every other open question uses its default (spec section 9).
 
 Spec (the design): `docs/specs/neon-rush-stages/stages-boss.md`. Research: `docs/specs/game-design/research-boss-stages.md` (section 8 = owner decisions). Superseded: Phases B-D of `docs/plans/2026-11-28-dodge-drop-pre-resubmit-zones-hooks-planes.md` (their results-hook, zone and release ideas are re-used below as Tasks 31 and 34 (results hooks), 25-29 (zone content as stage content) and 36-39 (release prep)).
 

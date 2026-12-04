@@ -1,6 +1,6 @@
 # Neon Rush: Storm Bosses (working title) - stages + boss design spec
 
-Status: draft 2026-12-02, awaiting owner review. Slug `neon-rush-stages` (working; see Open questions).
+Status: approved 2026-12-04. Name "Neon Rush: Storm Bosses", slug `neon-rush-stages` (final). All section 9 defaults accepted; stage 3 difficulty tuned after the owner's playtest.
 Inputs: `docs/specs/game-design/research-boss-stages.md` (sections 2, 6, 8), the superseded Phase B-D of
 `docs/plans/2026-11-28-dodge-drop-pre-resubmit-zones-hooks-planes.md`, and the dodge-drop source (file:line below).
 Plan: `docs/plans/2026-12-02-neon-rush-stages-boss.md`.
