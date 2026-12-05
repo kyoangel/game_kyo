@@ -10,7 +10,7 @@
 **Architecture:** Copy the needed dodge-drop modules into `games/neon-rush-stages` (shares only `packages/game-kit`). A stage is a window on the existing difficulty clock (`StageDef`), so `SpawnScheduler` + `firstDeadEnd` keep guaranteeing "a way through always remains"; the scheduler gets an opt-in stage mode (ramp, then an authored 3-phase boss script, then stop). Pure, vitest-tested modules (`stages`, `bossScript`, `stageClouds`, `stageSave`, `stageProgress`, `almostThere`, `stageBanners`) feed thin Phaser rendering code.
 **Tech Stack:** TypeScript, Phaser 3, vitest (colocated `*.test.ts`), Playwright e2e (`e2e/`), npm workspaces, `packages/game-kit`.
 **Complexity Path:** `E2E path` (see Recommended Delivery Path).
-**Status:** Approved 2026-12-04, not started. Owner decisions: name "Neon Rush: Storm Bosses" / slug `neon-rush-stages` confirmed; all PROPOSED EXCEPTION tasks (1, 4, 19, 20, 22, 23, 24, 27, 28, 35, 36, 37) approved under the exception contract; stage 3 keeps the 150-250 s clock (tune after playtest); every other open question uses its default (spec section 9).
+**Status:** In progress (Phase 1 done 2026-12-05; next: Phase 2, Task 5). Approved 2026-12-04. Owner decisions: name "Neon Rush: Storm Bosses" / slug `neon-rush-stages` confirmed; all PROPOSED EXCEPTION tasks (1, 4, 19, 20, 22, 23, 24, 27, 28, 35, 36, 37) approved under the exception contract; stage 3 keeps the 150-250 s clock (tune after playtest); every other open question uses its default (spec section 9).
 
 Spec (the design): `docs/specs/neon-rush-stages/stages-boss.md`. Research: `docs/specs/game-design/research-boss-stages.md` (section 8 = owner decisions). Superseded: Phases B-D of `docs/plans/2026-11-28-dodge-drop-pre-resubmit-zones-hooks-planes.md` (their results-hook, zone and release ideas are re-used below as Tasks 31 and 34 (results hooks), 25-29 (zone content as stage content) and 36-39 (release prep)).
 
@@ -4574,4 +4574,10 @@ Run:
 - [ ] Pushed, CI deploy green, live site confirmed (new game at its path, Neon Rush unchanged); owner has played it. Nothing submitted to CrazyGames; Submit is clicked by the owner only, later, in a separate plan.
 
 ## Progress log
-(empty - the commander appends one entry per executed batch: tasks done, commits, test counts, deviations.)
+(the commander appends one entry per executed batch: tasks done, commits, test counts, deviations.)
+
+- **2026-12-05, Batch 1 = Phase 1 (Tasks 1-4) - done.**
+  - Commits: `5211d85` (T1 copy, 121 files), `bd27b50` (T2 `game.json` + `identity.test.ts`), `19bbc79` (T3 `assetTargets` in `scripts/check-assets.ts` + 2 tests), `1701ce0` (T4 onboarding slug param, `test:smoke` list, `e2e/neon-rush-stages.spec.ts`). Local only, not pushed (push is Task 39).
+  - Files: `games/neon-rush-stages/**`, `package-lock.json`, `scripts/check-assets.ts`, `scripts/check-assets.test.ts`, `e2e/fixtures/onboarding.ts`, `e2e/neon-rush-stages.spec.ts`, `package.json`.
+  - Verification: T1 copied suite 36 files / 287 tests green; T2 RED = ENOENT game.json as expected, GREEN 4/4, typecheck clean, `dist/local/neon-rush-stages/index.html` built; T3 RED = `assetTargets is not a function`, GREEN `scripts` 15 files / 115 tests, `check:assets` -> `assets ok`; T4 `npm run typecheck` clean, `npm test` 118 files / 973 tests green, `npm run test:smoke` 56 passed (incl. both neon-rush-stages smoke tests and the results overlay test for the new game); `git diff --stat games/dodge-drop` empty.
+  - Deviations: executed inline by the commander (Opus), so commit trailers read `Claude Opus 5.5` instead of `Claude Sonnet 5.5`. `npm install` printed the pre-existing `install-scripts` allowScripts warnings (esbuild, fsevents), unrelated to this change.
