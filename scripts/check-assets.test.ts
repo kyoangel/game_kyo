@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { checkAssets } from './check-assets.ts';
+import { assetTargets, checkAssets } from './check-assets.ts';
 
 const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
 
@@ -71,5 +71,13 @@ describe('checkAssets', () => {
   });
   it('dodge-drop shipped assets are fully documented', () => {
     expect(checkAssets('games/dodge-drop/public/assets', 'games/dodge-drop/assets/manifest.json')).toEqual([]);
+  });
+  it('lists every game that ships an assets manifest and all of them are fully documented', () => {
+    const targets = assetTargets('games');
+    expect(targets.map((t) => t.slug)).toEqual(expect.arrayContaining(['dodge-drop', 'neon-rush-stages']));
+    for (const t of targets) expect(checkAssets(t.assetsDir, t.manifestPath), t.slug).toEqual([]);
+  });
+  it('ignores games without an assets manifest', () => {
+    expect(assetTargets('games').map((t) => t.slug)).not.toContain('chrono-rush');
   });
 });

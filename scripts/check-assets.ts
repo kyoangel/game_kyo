@@ -37,8 +37,19 @@ export function checkAssets(assetsDir: string, manifestPath: string): string[] {
   return errors;
 }
 
+export interface AssetTarget { slug: string; assetsDir: string; manifestPath: string }
+
+/** Every game directory that has `assets/manifest.json`. */
+export function assetTargets(gamesDir = 'games'): AssetTarget[] {
+  if (!existsSync(gamesDir)) return [];
+  return readdirSync(gamesDir)
+    .filter((slug) => existsSync(join(gamesDir, slug, 'assets', 'manifest.json')))
+    .sort()
+    .map((slug) => ({ slug, assetsDir: join(gamesDir, slug, 'public', 'assets'), manifestPath: join(gamesDir, slug, 'assets', 'manifest.json') }));
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const errors = checkAssets('games/dodge-drop/public/assets', 'games/dodge-drop/assets/manifest.json');
+  const errors = assetTargets().flatMap((t) => checkAssets(t.assetsDir, t.manifestPath).map((e) => `${t.slug}: ${e}`));
   if (errors.length) { console.error(errors.join('\n')); process.exit(1); }
   console.log('assets ok');
 }
