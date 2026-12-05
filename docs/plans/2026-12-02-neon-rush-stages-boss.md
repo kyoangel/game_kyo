@@ -4440,6 +4440,8 @@ Run:
 
 ### Phase 6: Release prep (site only; CrazyGames later, as a new submission)
 
+CrazyGames follow-up (stages 4-5, upgrade-gated progression, store presence, submission gate; starts after Task 40): `docs/plans/2026-12-05-neon-rush-stages-crazygames-readiness.md`.
+
 Goal of the phase: covers and docs are updated, a fresh agent verifies everything at nightly strength, the build is pushed and confirmed live on the site, and the owner plays it. Nothing is submitted. Version stays `0.1.0` (single proposed number; `0.1.x` for feedback fixes; `1.0.0` at the first CrazyGames submission, in its own plan).
 
 #### Task 36: Store cover and favicon art for the new game

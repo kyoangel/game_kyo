@@ -1,5 +1,5 @@
 ---
-updated: 2026-12-02
+updated: 2026-12-05
 status: active
 ---
 # game-factory
@@ -24,7 +24,7 @@ CI 規則見 `docs/ci.md`（pre-push hook、PROPERTY_SEEDS、nightly、Pages 用
    送審前還差：主題第二階段（每款造型一架飛機、大胃王外觀）、重做封面影片（目前還是舊方塊畫面）、
    最終版完整驗證；另外要決定送審前是否先加拉長單次遊玩時間的功能（Basic Launch 參考平均 10 分鐘以上）。
    之後才試聽、跑 CrazyGames Preview、`/publish-crazygames dodge-drop`（Submit 由使用者按）。清單與已更新的
-   送審說明在 `docs/specs/dodge-drop/v3-resubmit-notes.md`。
+   送審說明在 `docs/specs/dodge-drop/v3-resubmit-notes.md`。送審 CrazyGames 的對象改為 neon-rush-stages，競品研究 `docs/specs/game-design/research-crazygames-new-category.md`，送審準備計畫 `docs/plans/2026-12-05-neon-rush-stages-crazygames-readiness.md`（5 關＋升級門檻、2D 打磨＋亮色封面）。
 2. Phase 2：局內三選一 perk（完全暫停）、區域突破；未來純技術排行榜。
 3. 舊的 loop-budget-efficiency worktree 仍未處理。
 
