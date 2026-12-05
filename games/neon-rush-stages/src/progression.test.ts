@@ -1,0 +1,114 @@
+import { describe, expect, it } from 'vitest';
+import {
+  availableTiers, DEFAULT_ASSIST, nextLossStreak, runCoins,
+  rushesBefore, rushStartAt, sanitizeAssist, sanitizeStartTier, START_TIERS, tierSeconds, updateAssist, type AssistState,
+} from './progression.ts';
+
+describe('loss streak', () => {
+  it('increments below Bronze (15 s), resets at 15 s or more', () => {
+    expect(nextLossStreak(0, 12)).toBe(1);
+    expect(nextLossStreak(2, 14)).toBe(3);
+    expect(nextLossStreak(2, 15)).toBe(0);
+    expect(nextLossStreak(5, 75)).toBe(0);
+  });
+});
+
+describe('runCoins', () => {
+  const base = { lossStreak: 0, rankMultiplier: 1 };
+  it('base = stars + floor(survived seconds / 5), no floor or multiplier', () => {
+    expect(runCoins({ ...base, seconds: 20, stars: 3 })).toEqual({ coins: 7, base: 7, floor: 0, multiplier: 1, floorApplied: false });
+    expect(runCoins({ ...base, seconds: 64, stars: 0 })).toMatchObject({ coins: 12 });
+  });
+  it('loss-streak floor is min(10, 2*streak) and applies only when above base', () => {
+    expect(runCoins({ ...base, seconds: 5, stars: 0, lossStreak: 2 })).toMatchObject({ coins: 4, base: 1, floor: 4, floorApplied: true });
+    expect(runCoins({ ...base, seconds: 0, stars: 0, lossStreak: 9 })).toMatchObject({ coins: 10, floor: 10, floorApplied: true });
+    expect(runCoins({ ...base, seconds: 50, stars: 0, lossStreak: 1 })).toMatchObject({ coins: 10, floorApplied: false });
+  });
+  it('rank multiplier multiplies max(base, floor) and rounds', () => {
+    expect(runCoins({ ...base, seconds: 50, stars: 0, rankMultiplier: 1.1 })).toMatchObject({ coins: 11, multiplier: 1.1 });
+    expect(runCoins({ ...base, seconds: 100, stars: 0, rankMultiplier: 1.35 })).toMatchObject({ coins: 27 });
+    expect(runCoins({ ...base, seconds: 5, stars: 0, lossStreak: 3, rankMultiplier: 1.1 })).toMatchObject({ coins: 7, floor: 6 });
+  });
+});
+
+describe('assist state machine', () => {
+  // First arg kept from the score era for readability of the cases below; only seconds matter now.
+  const run = (_score: number, seconds: number, bronzeOwned = false) => ({ seconds, bronzeOwned });
+  it('starts inactive', () => {
+    expect(DEFAULT_ASSIST).toEqual({ zeroStreak: 0, noBronzeStreak: 0, active: false, retired: false });
+  });
+  it('turns on after 2 consecutive runs under 5 s', () => {
+    let s = updateAssist(DEFAULT_ASSIST, run(0, 3));
+    expect(s.active).toBe(false);
+    s = updateAssist(s, run(0, 2));
+    expect(s.active).toBe(true);
+  });
+  it('a run of 5 s or more resets that streak', () => {
+    let s = updateAssist(DEFAULT_ASSIST, run(0, 3));
+    s = updateAssist(s, run(5, 31));
+    expect(s.zeroStreak).toBe(0);
+    s = updateAssist(s, run(0, 3));
+    expect(s.active).toBe(false);
+  });
+  it('turns on after 3 consecutive runs under 15 s without Bronze', () => {
+    let s: AssistState = DEFAULT_ASSIST;
+    s = updateAssist(s, run(10, 12));
+    s = updateAssist(s, run(10, 12));
+    expect(s.active).toBe(false);
+    s = updateAssist(s, run(10, 12));
+    expect(s.active).toBe(true);
+  });
+  it('stays active (latched) until Bronze is owned, then retires permanently', () => {
+    let s = updateAssist({ ...DEFAULT_ASSIST, zeroStreak: 1 }, run(0, 1));
+    expect(s.active).toBe(true);
+    s = updateAssist(s, run(40, 20));
+    expect(s.active).toBe(true);
+    s = updateAssist(s, run(300, 35, true));
+    expect(s).toEqual({ zeroStreak: 0, noBronzeStreak: 0, active: false, retired: true });
+    for (let i = 0; i < 5; i++) s = updateAssist(s, run(0, 1, true));
+    expect(s.active).toBe(false);
+    expect(s.retired).toBe(true);
+  });
+  it('retire wins over a trigger in the same run', () => {
+    const s = updateAssist({ ...DEFAULT_ASSIST, zeroStreak: 1 }, run(0, 31, true));
+    expect(s.active).toBe(false);
+    expect(s.retired).toBe(true);
+  });
+  it('sanitizes garbage', () => {
+    expect(sanitizeAssist(null)).toEqual(DEFAULT_ASSIST);
+    expect(sanitizeAssist({ zeroStreak: -4, noBronzeStreak: 'x', active: 'yes', retired: 1 })).toEqual(DEFAULT_ASSIST);
+    expect(sanitizeAssist({ zeroStreak: 2.9, noBronzeStreak: 1, active: true, retired: false })).toEqual({
+      zeroStreak: 2, noBronzeStreak: 1, active: true, retired: false,
+    });
+  });
+});
+
+describe('start tiers', () => {
+  it('Bronze 0:15, Silver 0:30, Gold 1:00 (max start is Gold), matching the medal times', () => {
+    expect(START_TIERS.map((t) => [t.id, t.seconds])).toEqual([['none', 0], ['bronze', 15], ['silver', 30], ['gold', 60]]);
+    expect(tierSeconds('gold')).toBe(60);
+  });
+  it('only earned medals are available; neon/diamond/legend are not start points', () => {
+    expect(availableTiers([])).toEqual(['none']);
+    expect(availableTiers(['bronze', 'silver', 'neon', 'legend', 'bogus'])).toEqual(['none', 'bronze', 'silver']);
+    expect(availableTiers(['diamond', 'neon'])).toEqual(['none']);
+  });
+  it('sanitizeStartTier falls back to none when not earned or invalid', () => {
+    expect(sanitizeStartTier('silver', ['bronze', 'silver'])).toBe('silver');
+    expect(sanitizeStartTier('gold', ['bronze'])).toBe('none');
+    expect(sanitizeStartTier(42, ['bronze'])).toBe('none');
+  });
+});
+
+describe('rushStartAt', () => {
+  it('45 s, 90 s, then every 30 s from 180 s', () => {
+    expect([0, 1, 2, 3, 4, 10].map(rushStartAt)).toEqual([45, 90, 180, 210, 240, 420]);
+  });
+});
+
+describe('rushesBefore', () => {
+  it('counts rushes (45 s and 90 s only, 4 s long; none from 120 s) fully ended before the clock', () => {
+    expect([0, 30, 48.9, 49, 60, 90, 93.9, 94, 139].map(rushesBefore)).toEqual([0, 0, 0, 1, 1, 1, 1, 2, 2]);
+    expect([120, 180, 183.9, 184, 213.9, 214, 600].map(rushesBefore)).toEqual([2, 2, 2, 3, 3, 4, 2 + Math.floor((600 - 184) / 30) + 1]);
+  });
+});

@@ -1,0 +1,225 @@
+{
+  "assets": [
+    {
+      "file": "art/bg-far.png",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "sourceUrl": "https://kenney.nl/assets/simple-space",
+      "notes": "Own composite (scripts/lib/build-art.py): Simple Space star_tiny/star_small scattered on a seamless 512x512 tile, tinted.",
+      "sha256": "c61ca6cadd2cbee17e703a6661b6abdfc26bc758e7e2a071db9f101aae37fa53",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "retrievedAt": "2026-11-25"
+    },
+    {
+      "file": "art/bg-mid.png",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "sourceUrl": "https://kenney.nl/assets/simple-space",
+      "notes": "Own composite (scripts/lib/build-art.py): Simple Space star_medium/star_large plus Particle Pack (https://kenney.nl/assets/particle-pack) star_04/05/07, seamless 512x512 tile, tinted.",
+      "sha256": "9da85da08ba44f4a7dff8d6dff3174c7ef55acca99a2c9a0efffc433a02b2c02",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "retrievedAt": "2026-11-25"
+    },
+    {
+      "file": "art/logo.png",
+      "author": "Neon Rush (own work)",
+      "sourceUrl": "https://github.com/google/fonts/tree/main/ofl/orbitron",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "notes": "Own lettering 'NEON RUSH' rendered with Pillow (scripts/lib/build-art.py) from the font Orbitron (Copyright 2018 The Orbitron Project Authors, https://github.com/theleagueof/orbitron), licensed SIL Open Font License 1.1 (https://github.com/google/fonts/blob/main/ofl/orbitron/OFL.txt; METADATA.pb license: OFL, verified 2026-11-25). The OFL permits using the font to create artwork; the font file is NOT shipped. Image released as CC0 by the game author.",
+      "sha256": "7a1e32c8d0554b61de2f9abe2d8a2a8a98bb5b3efbb81faf47a38fddd29cd4bd",
+      "license": "CC0-1.0",
+      "retrievedAt": "2026-11-25"
+    },
+    {
+      "file": "art/panel-art.png",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "sourceUrl": "https://kenney.nl/assets/particle-pack",
+      "notes": "Own composite (scripts/lib/build-art.py) from Particle Pack circle_01/magic_03/light_02/circle_04/star_08/twirl_02, 400x900, tinted, low alpha. Abstract emblems only (ship/station icons removed 2026-11-25).",
+      "sha256": "05b0122ccdd38098962055b9907ee8e6fe8706b3c6f70f8cd8f79f310b36f72b",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "retrievedAt": "2026-11-25"
+    },
+    {
+      "file": "art/ring.png",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "sourceUrl": "https://kenney.nl/assets/particle-pack",
+      "notes": "Particle Pack 1.1, circle_02.png resized to 256 px, palette-quantised; white, tinted in code.",
+      "sha256": "6a2c5461ec68f187b8846d2d1e0c0e5ccd941ebad56d1788c028fe77f5a31996",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "retrievedAt": "2026-11-25"
+    },
+    {
+      "file": "art/shield.png",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "sourceUrl": "https://kenney.nl/assets/particle-pack",
+      "notes": "Particle Pack 1.1, circle_03.png resized to 256 px, palette-quantised; white, tinted in code.",
+      "sha256": "d37f539fb44d8184ed12d51b8620a366c1626f23518c76a8934b445ac582c73f",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "retrievedAt": "2026-11-25"
+    },
+    {
+      "file": "art/star.png",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "sourceUrl": "https://kenney.nl/assets/particle-pack",
+      "notes": "Particle Pack 1.1, star_06.png resized to 128 px, palette-quantised; white, tinted in code. Pack License.txt: CC0.",
+      "sha256": "de6bfe3a75364657d92fca9d5a311108da8a0335dcb4c21508c961f5ce537443",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "retrievedAt": "2026-11-25"
+    },
+    {
+      "file": "art/ui-button-depth.png",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
+      "notes": "UI Pack: Sci-fi 2.0, PNG/Extra/Double/button_rectangle_depth.png, palette-quantised.",
+      "sha256": "e8d884e85b6f23bf63711300e6d92b7e183a3530610c36edd9e5a059781e94f6",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "retrievedAt": "2026-11-25"
+    },
+    {
+      "file": "art/ui-button.png",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
+      "notes": "UI Pack: Sci-fi 2.0, PNG/Extra/Double/button_rectangle.png, palette-quantised.",
+      "sha256": "a885781577cc7e23e9772c90a55dd2b523f955d870457f26ecd45a75bf95dc5f",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "retrievedAt": "2026-11-25"
+    },
+    {
+      "file": "art/ui-panel.png",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
+      "notes": "UI Pack: Sci-fi 2.0, PNG/Extra/Double/panel_glass.png (zip delivered as kenney_ui-pack-space-expansion.zip; its License.txt says UI Pack: Sci-fi (2.0), CC0), palette-quantised.",
+      "sha256": "9bd24a26099b3d59ca305a434e1758a3343d7aabe70bd6c3e9263e8444fb526a",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "retrievedAt": "2026-11-25"
+    },
+    {
+      "file": "audio/music-chomp.mp3",
+      "author": "Neon Rush (own work)",
+      "sourceUrl": "https://github.com/kyoangel/game_kyo/blob/master/games/dodge-drop/scripts/render-chomp-music.ts",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "notes": "Original chiptune (168 BPM, 8 bars, C major I-vi-IV-V) synthesised by scripts/render-chomp-music.ts, 6.5 kHz low-pass, loudnorm -18 LUFS, 112 kbps mp3. Replaces the 80's Synth Wave cut (2026-11-26, owner wanted a joyful power-up feel). Released as CC0 by the game author.",
+      "sha256": "909d302c79252e0d3d77a05b2ccdef202c564a97f3b528f2c6e36976ccff7fea",
+      "license": "CC0-1.0",
+      "retrievedAt": "2026-11-26"
+    },
+    {
+      "file": "audio/music-normal.mp3",
+      "author": "Neon Rush (own work)",
+      "sourceUrl": "https://github.com/kyoangel/game_kyo/blob/master/games/dodge-drop/scripts/render-run-music.ts",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "notes": "Original synth-pop / future-house loop (140 BPM, 16 bars, F minor, sidechain pump) synthesised by scripts/render-run-music.ts, 9 kHz low-pass, loudnorm -18 LUFS, 112 kbps mp3. Released as CC0 by the game author.",
+      "sha256": "fab3bb7f99c8730e54ab79dcbc71f9d18612f3ba5cd74242f2611c2920f27f36",
+      "license": "CC0-1.0",
+      "retrievedAt": "2026-11-27"
+    },
+    {
+      "file": "audio/music-overdrive.mp3",
+      "author": "Pro Sensory (Alex McCulloch)",
+      "sourceUrl": "https://opengameart.org/content/space-synth-wave",
+      "credit": "Music by Alex McCulloch (Pro Sensory), optional credit requested on the item page",
+      "notes": "Item page License(s): CC0 (checked 2026-11-25). Page text: 'just include my name, Alex McCulloch. This is not mandatory. Please message me so I can put you and your game on my ...'. Cut 84.155 s-132.155 s (32 bars at 160 BPM) of 'Cool 80's Synth Wave.wav', 0.3 s loop crossfade, 112 kbps mp3. loudnorm -18 LUFS (two-pass, TP -1.5 dBTP).",
+      "sha256": "9cfa1f61a2023eed6a87d6adaa846b4038beb6af6fffbb10b61d6ae0061232bd",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "retrievedAt": "2026-11-25"
+    },
+    {
+      "file": "audio/sfx-click.mp3",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "sourceUrl": "https://kenney.nl/assets/interface-sounds",
+      "notes": "Interface Sounds 1.0 click_003.ogg (10 ms); trimmed, mono mp3. loudnorm -14 LUFS (two-pass, TP -1.5 dBTP).",
+      "sha256": "50e06dccfc74342aa87c7dfeee65052151ff7a86994aa4b60ff2c1a411479fd2",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "retrievedAt": "2026-11-25"
+    },
+    {
+      "file": "audio/sfx-death.mp3",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "sourceUrl": "https://kenney.nl/assets/digital-audio",
+      "notes": "Digital Audio lowDown.ogg; trimmed, mono mp3. loudnorm -14 LUFS (two-pass, TP -1.5 dBTP).",
+      "sha256": "c29d146d1ec5ea58580335d1591ce6a0308d4d38cc102cc94b0335966b44152e",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "retrievedAt": "2026-11-25"
+    },
+    {
+      "file": "audio/sfx-medal.mp3",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "sourceUrl": "https://kenney.nl/assets/interface-sounds",
+      "notes": "Interface Sounds 1.0 confirmation_002.ogg; trimmed, mono mp3. loudnorm -14 LUFS (two-pass, TP -1.5 dBTP).",
+      "sha256": "c9f5b38cbe5fc2a34030e15278a2117dfcf094134e6f46b6beec6b59edeb3062",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "retrievedAt": "2026-11-25"
+    },
+    {
+      "file": "audio/sfx-nearMiss.mp3",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "sourceUrl": "https://kenney.nl/assets/digital-audio",
+      "notes": "Digital Audio phaserUp5.ogg; leading silence trimmed, mono, 128 kbps mp3. loudnorm -14 LUFS (two-pass, TP -1.5 dBTP).",
+      "sha256": "2f63b59d39d2868e2fde9d1accf1ac647816176194a18d0a15cea8390b462c0f",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "retrievedAt": "2026-11-25"
+    },
+    {
+      "file": "audio/sfx-newBest.mp3",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "sourceUrl": "https://kenney.nl/assets/digital-audio",
+      "notes": "Digital Audio zapThreeToneUp.ogg; trimmed, mono mp3. loudnorm -14 LUFS (two-pass, TP -1.5 dBTP).",
+      "sha256": "f689a5bba84e97a00f61386353ca91c8f5ad4d987a204f9a9c2224e90a84cace",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "retrievedAt": "2026-11-25"
+    },
+    {
+      "file": "audio/sfx-pickup.mp3",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "sourceUrl": "https://kenney.nl/assets/digital-audio",
+      "notes": "Digital Audio powerUp2.ogg; trimmed, mono mp3. loudnorm -14 LUFS (two-pass, TP -1.5 dBTP).",
+      "sha256": "ebb5b8eedada280df6d3dd2c008d62d32df0aeb6e9e3aecb8c895224bbb4f8c7",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "retrievedAt": "2026-11-25"
+    },
+    {
+      "file": "audio/sfx-rush.mp3",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "sourceUrl": "https://kenney.nl/assets/digital-audio",
+      "notes": "Digital Audio highUp.ogg; trimmed, mono mp3. loudnorm -14 LUFS (two-pass, TP -1.5 dBTP).",
+      "sha256": "84b2f810ac1fc7387acc2c05617c27119fb2573e90f09eb53efb0a40b78c8509",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "retrievedAt": "2026-11-25"
+    },
+    {
+      "file": "audio/sfx-shield.mp3",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "sourceUrl": "https://kenney.nl/assets/sci-fi-sounds",
+      "notes": "Sci-Fi Sounds 1.0 forceField_000.ogg; trimmed, mono mp3. loudnorm -14 LUFS (two-pass, TP -1.5 dBTP).",
+      "sha256": "6d7f9298607bfae5ec40c59e759950773b92611cd183d837fa3bf9b39f10fde7",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "retrievedAt": "2026-11-25"
+    },
+    {
+      "file": "audio/sfx-shieldBreak.mp3",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "sourceUrl": "https://kenney.nl/assets/sci-fi-sounds",
+      "notes": "Sci-Fi Sounds 1.0 explosionCrunch_000.ogg; trimmed, mono mp3. loudnorm -14 LUFS (two-pass, TP -1.5 dBTP).",
+      "sha256": "e139339379f37a49bb218e0c14ef2c50367c1fb3935ec58e7c9133b7a9dd1ddd",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "retrievedAt": "2026-11-25"
+    }
+  ]
+}
