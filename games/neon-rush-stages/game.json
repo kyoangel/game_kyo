@@ -1,0 +1,19 @@
+{
+  "slug": "neon-rush-stages",
+  "version": "0.1.0",
+  "title": { "en": "Neon Rush: Storm Bosses", "zh-TW": "霓虹極速：風暴首領" },
+  "description": {
+    "en": "Fly a chubby little plane through a neon night sky, clear three stages and beat a storm boss at the end of each. Drag to dodge, graze clouds to charge shields, spend stars in the Shop and unlock the next stage.",
+    "zh-TW": "駕駛胖胖小飛機穿越霓虹夜空，闖過三個關卡，每關結尾打敗風暴首領。拖曳閃避、擦邊集氣得護盾，用星星在商店升級，解鎖下一關。"
+  },
+  "instructions": {
+    "en": "Drag anywhere to move left and right (arrow keys or A / D work too; on phones you can turn on tilt). Survive the stage and then the boss: its bar drains while you stay alive. Slip close past clouds to charge the graze gauge: every 8 near misses give a shield. Collect stars to spend in the Shop. Space or Enter plays again.",
+    "zh-TW": "在畫面任意處拖曳左右移動（也可用方向鍵或 A / D；手機可開啟陀螺儀）。撐過關卡再撐過首領：只要活著，首領的血條就會下降。貼近雷雲擦邊可以集氣，每 8 次擦邊得到一個護盾。收集星星到商店消費。按空白鍵或 Enter 再玩一次。"
+  },
+  "tags": ["arcade", "reflex"],
+  "orientation": "any",
+  "controls": ["mouse", "touch", "keyboard"],
+  "cover": "cover.svg",
+  "targets": ["site"],
+  "releases": {}
+}
