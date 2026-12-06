@@ -44,7 +44,7 @@ export function isRush(t: number): boolean {
   return isSurge(t) || (t >= 45 && t < OVERDRIVE_T && (t - 45) % 45 < 4);
 }
 
-interface Plan {
+export interface Plan {
   spawns: Spawn[];
   duration: number;
   gapX?: number;
