@@ -16,6 +16,9 @@ import { GameSession } from './session.ts';
 import { bestKeyFor, type ScoreFormat } from './scoreFormat.ts';
 import { resolveCanvasSize, type CanvasSizeProvider } from './frameProvider.ts';
 
+/** Optional overrides for the kit's results overlay text (all fields optional). */
+export interface ResultsText { title?: string; scoreLabel?: string; score?: string; best?: string }
+
 export interface GameDefinition {
   manifest: { slug: string; title: Record<string, string> };
   width: number;
@@ -36,6 +39,10 @@ export interface GameDefinition {
   /** Optional custom title content, drawn after the menu buttons. Use addButton so taps never start the game. */
   titleExtras?: (scene: Phaser.Scene, ctx: TitleExtrasContext) => void;
   results?: (scene: Phaser.Scene, ctx: ResultsContext) => void;
+  /** Per-run text overrides (title, score label, big score line, best line). Games that do not set it are unchanged. */
+  resultsText?: (scene: Phaser.Scene, score: number, best: number) => ResultsText;
+  /** The game's results hook draws its own Play again control: the kit hides "Tap anywhere to retry" (tap anywhere, Space and Enter still retry). */
+  resultsOwnsRetryHint?: boolean;
   /** Optional viewport-driven canvas size; width/height stay the static fallback. */
   canvasSize?: CanvasSizeProvider;
   /** Optional game-specific frame descriptor for the viewport, stored in the registry as `gk:frame` (kit.frame()). */

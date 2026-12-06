@@ -1,4 +1,4 @@
-import { defineGame } from '@gf/game-kit';
+import { defineGame, getKit } from '@gf/game-kit';
 import manifest from '../game.json';
 import { preloadArt } from './art.ts';
 import { AUDIO_MANIFEST } from './audioManifest.ts';
@@ -6,6 +6,7 @@ import { ddTitleBackdrop } from './backdrop.ts';
 import { frameFor, parseLayoutOverride, pickMode } from './frame.ts';
 import { PlayScene } from './PlayScene.ts';
 import { ddResults } from './results.ts';
+import { stageResultsText } from './stageProgress.ts';
 import { ShopScene } from './ShopScene.ts';
 import { strings } from './strings.ts';
 import { ddTitleExtras } from './titleExtras.ts';
@@ -26,8 +27,10 @@ void defineGame({
   theme: {},
   scenes: [ShopScene],
   titleMenu: [{ labelKey: 'shop', scene: 'Shop' }],
-  // Survival time is the result: results show m:ss, best = longest clock.
-  scoreFormat: 'time',
+  // Campaign progress is the result: stage * 100 + percent (a clear of stage n = n * 100); best = furthest progress.
+  scoreFormat: 'progress',
+  resultsOwnsRetryHint: true,
+  resultsText: (scene, score, best) => { const kit = getKit(scene); return stageResultsText((k) => kit.t(k), score, best); },
   titleExtras: ddTitleExtras,
   titleBackdrop: ddTitleBackdrop,
   titleLogo: 'dd-logo',

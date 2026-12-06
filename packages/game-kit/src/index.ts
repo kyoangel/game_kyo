@@ -1,4 +1,5 @@
 export { defineGame, sceneList, type GameDefinition } from './defineGame.ts';
+export type { ResultsText } from './defineGame.ts';
 export { getKit, Kit, KIT_KEY, type GameOverOptions } from './kit.ts';
 export { RunFlow } from './runFlow.ts';
 export { GameSession, type SessionState } from './session.ts';

@@ -189,20 +189,27 @@ export class GameOverScene extends Phaser.Scene {
     const fx = kit.fx(this);
     const y = (portrait: number, landscape: number): number => height * (land ? landscape : portrait);
 
-    this.add.text(cx, y(0.13, 0.17), kit.t('gk.gameOver'), this.style(60, theme.text)).setOrigin(0.5);
+    const rt = kit.def.resultsText?.(this, this.score, kit.session.best) ?? {};
+    this.add.text(cx, y(0.13, 0.17), rt.title ?? kit.t('gk.gameOver'), this.style(60, theme.text)).setOrigin(0.5);
 
     const format = kit.def.scoreFormat;
     const show = (n: number): string => formatScore(n, format);
-    this.add.text(cx, y(0.205, 0.27), kit.t(format === 'time' ? 'gk.time' : 'gk.score'), this.style(26, theme.muted)).setOrigin(0.5);
+    this.add.text(cx, y(0.205, 0.27), rt.scoreLabel ?? kit.t(format === 'time' ? 'gk.time' : 'gk.score'), this.style(26, theme.muted)).setOrigin(0.5);
     const scoreText = this.add.text(cx, y(0.28, 0.37), '0', this.style(116, theme.accent)).setOrigin(0.5);
-    const counter = { v: 0 };
-    this.tweens.add({
-      targets: counter,
-      v: this.score,
-      duration: 400,
-      onUpdate: () => scoreText.setText(show(counter.v)),
-      onComplete: () => scoreText.setText(show(this.score)),
-    });
+    if (rt.score !== undefined) {
+      scoreText.setText(rt.score);
+      // A long override line (e.g. "Stage 2 cleared") must fit the canvas.
+      scoreText.setScale(Math.min(1, (width * 0.8) / scoreText.width));
+    } else {
+      const counter = { v: 0 };
+      this.tweens.add({
+        targets: counter,
+        v: this.score,
+        duration: 400,
+        onUpdate: () => scoreText.setText(show(counter.v)),
+        onComplete: () => scoreText.setText(show(this.score)),
+      });
+    }
 
     if (this.newBest) {
       const banner = this.add.text(cx, y(0.37, 0.5), kit.t('gk.newBest'), this.style(48, theme.accent)).setOrigin(0.5).setScale(0.2);
@@ -211,7 +218,7 @@ export class GameOverScene extends Phaser.Scene {
       kit.audio.sfx('newBest');
     }
 
-    this.add.text(cx, y(0.43, 0.58), `${kit.t(format === 'time' ? 'gk.bestTime' : 'gk.best')}: ${show(kit.session.best)}`, this.style(34, theme.muted)).setOrigin(0.5);
+    this.add.text(cx, y(0.43, 0.58), rt.best ?? `${kit.t(format === 'time' ? 'gk.bestTime' : 'gk.best')}: ${show(kit.session.best)}`, this.style(34, theme.muted)).setOrigin(0.5);
 
     kit.def.results?.(this, {
       score: this.score,
@@ -223,8 +230,10 @@ export class GameOverScene extends Phaser.Scene {
       landscape: land,
     });
 
-    const tap = this.add.text(cx, y(0.82, 0.76), kit.t('gk.tapRetry'), this.style(34, theme.text)).setOrigin(0.5);
-    this.tweens.add({ targets: tap, alpha: 0.3, duration: 500, yoyo: true, repeat: -1 });
+    if (!kit.def.resultsOwnsRetryHint) {
+      const tap = this.add.text(cx, y(0.82, 0.76), kit.t('gk.tapRetry'), this.style(34, theme.text)).setOrigin(0.5);
+      this.tweens.add({ targets: tap, alpha: 0.3, duration: 500, yoyo: true, repeat: -1 });
+    }
 
     addButton(this, cx, y(0.91, 0.89), kit.t('gk.home'), {
       width: land ? 240 : 200,
