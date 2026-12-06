@@ -9,15 +9,16 @@ import { countdownAt, WARN_LEAD } from './countdown.ts';
 import { horizontalGap, isNearMiss } from './combo.ts';
 import { addGraze, GRAZE_FULL } from './graze.ts';
 import { emptyStats, liveProgress, newlyCompleted, sanitizeMissions, type MissionId, type MissionState, type RunStats } from './missions.ts';
-import { rushStartAt, sanitizeAssist, sanitizeStartTier, DEFAULT_ASSIST } from './progression.ts';
+import { rushStartAt, sanitizeAssist, DEFAULT_ASSIST } from './progression.ts';
 import { buildRunConfig, GRACE_SECONDS, MAGNET_SPEED, type RunConfig } from './runSetup.ts';
 import { emptyWorkshop, magnetPulls, sanitizeWorkshop, shieldAfterPickup, shieldCapacity, shieldInterval, starInterval } from './workshop.ts';
 import { fallSpeed, OVERDRIVE_T, overdrive, speedBoost } from './difficulty.ts';
 import { EDGE_W, MAX_STREAKS, streakAlpha, streakLen, streakSpawnRate, streakSpeed, streakTint, streakWidth, streakX, vignetteAlpha } from './speedFx.ts';
 import { SKINS, type Skin } from './economy.ts';
 import { formatTime } from './format.ts';
-import { nextGoal, type Goal } from './goalBar.ts';
-import { MEDALS, mergeMedals, medalsReached, type MedalId } from './medals.ts';
+import { barState, progressScore } from './stageProgress.ts';
+import { bossAid, sanitizeStageSave } from './stageSave.ts';
+import { STAGES, phaseAt, stageByNumber, type StageDef } from './stages.ts';
 import { BLOCK_ORANGE, BLOCK_PAD, BLOCK_PINK, blockTexture, boostIconKey, edibleBlockTexture, ensurePlayTextures, warnTexture, WARN_H } from './playArt.ts';
 import { mulberry32 } from './rng.ts';
 import { RUN_STATE_KEY, type RunState } from './runState.ts';
@@ -121,7 +122,10 @@ export class PlayScene extends Phaser.Scene {
   private camp = new CampTracker();
   private lastRate = 1;
   private aimedTotal = 0;
-  private earned: MedalId[] = [];
+  private stage: StageDef = STAGES[0]!;
+  private won = false;
+  private bossSeen = false;
+  private bossPhaseShown = -1;
 
   private skin: Skin = SKINS[0]!;
   private player!: Phaser.GameObjects.Image;
@@ -149,7 +153,7 @@ export class PlayScene extends Phaser.Scene {
   private scheduler!: SpawnScheduler;
   private nextStar = 7;
   private nextShield = 25;
-  private cfg: RunConfig = buildRunConfig({ workshop: emptyWorkshop(), assist: DEFAULT_ASSIST, tier: 'none', rng: () => 0.5 });
+  private cfg: RunConfig = buildRunConfig({ workshop: emptyWorkshop(), assist: DEFAULT_ASSIST, stage: STAGES[0]!, rng: () => 0.5 });
   private runStartT = 0;
   private stats: RunStats = emptyStats();
   private missionState: MissionState = { active: [], stars: 0, rank: 1, completedCount: 0 };
@@ -189,7 +193,6 @@ export class PlayScene extends Phaser.Scene {
   private gaugeBar!: Phaser.GameObjects.Graphics;
   private goalText!: Phaser.GameObjects.Text;
   private goalBar!: Phaser.GameObjects.Graphics;
-  private goalState: Goal = { kind: 'none' };
   private lastGoalKey = '';
   private timerText!: Phaser.GameObjects.Text;
   private hint!: Phaser.GameObjects.Text;
@@ -245,7 +248,10 @@ export class PlayScene extends Phaser.Scene {
     this.chompTotal = 0;
     this.camp.reset();
     this.aimedTotal = 0;
-    this.earned = [];
+    this.won = false;
+    this.bossSeen = false;
+    this.bossPhaseShown = -1;
+    this.stage = STAGES[0]!;
     this.vel = 0;
     this.tiltN = 0;
     this.invuln = 0;
@@ -255,7 +261,7 @@ export class PlayScene extends Phaser.Scene {
     this.chompBannerUntil = 0;
     this.ghostMode = 'none';
     this.pending = [];
-    this.cfg = buildRunConfig({ workshop: emptyWorkshop(), assist: DEFAULT_ASSIST, tier: 'none', rng: this.rng });
+    this.cfg = buildRunConfig({ workshop: emptyWorkshop(), assist: DEFAULT_ASSIST, stage: STAGES[0]!, rng: this.rng });
     this.runStartT = 0;
     this.stats = emptyStats();
     this.toasted = new Set();
@@ -312,11 +318,14 @@ export class PlayScene extends Phaser.Scene {
           stars: this.stars,
           shieldHeld: this.shieldHeld,
           clock: this.t,
-          startTier: this.cfg.tier,
+          stage: this.stage.n,
+          phase: phaseAt(this.stage, this.t).kind,
+          bossPhase: ((): number => { const p = phaseAt(this.stage, this.t); return p.kind === 'boss' ? p.phase : -1; })(),
+          won: this.won,
+          bossReached: this.stats.bossReached,
           shieldHits: this.shieldHits,
           assisted: this.cfg.assisted,
           rush: isRush(this.t) || this.t >= OVERDRIVE_T,
-          medals: [...this.earned],
           layers: this.layerCount(),
           overdrive: overdrive(this.t),
           streaks: this.streaks.filter((s) => s.active).length,
@@ -327,6 +336,8 @@ export class PlayScene extends Phaser.Scene {
         /** Test hook: canvas positions of the pause menu buttons while it is open. */
         pauseMenu: () => (this.paused ? this.pauseMenuReport() : null),
         warp: (seconds: number) => { this.t += seconds; },
+        /** Test hook: die now (same path as a fatal hit). */
+        kill: () => { if (!this.dead) { this.dead = true; void this.die(); } },
         /** Test hook: one near miss beside the player (charges the graze gauge). */
         nearMiss: () => this.onNearMiss({ x: this.player.x + 60 } as Block),
         /** Test hook: adds one held shield (capped like a pickup). */
@@ -336,7 +347,7 @@ export class PlayScene extends Phaser.Scene {
         /** Test hook: HUD text objects with effective canvas position and font size. */
         hud: () => this.hudReport(),
         /** Test hook: current goal bar label and progress. */
-        goal: () => ({ text: this.goalText.text, frac: this.goalState.kind === 'none' ? 0 : this.goalState.frac, id: this.goalState.kind === 'medal' ? this.goalState.id : this.goalState.kind }),
+        stageBar: () => ({ text: this.goalText.text, ...barState(this.stage, this.t) }),
         /** Test hook: every registered texture key. */
         textures: () => Object.keys(this.textures.list),
         /** Test hook: art keys actually drawn by this scene. */
@@ -357,33 +368,33 @@ export class PlayScene extends Phaser.Scene {
       save.getJSON<string>('skin', 'cyan'),
       save.getJSON<unknown>('workshop', {}),
       save.getJSON<unknown>('assist', {}),
-      save.getJSON<unknown>('startTier', 'none'),
-      save.getJSON<unknown>('medals', []),
+      save.getJSON<unknown>('stages', null),
       save.getJSON<unknown>('missions', null),
       save.getJSON<unknown>('control', 'drag'),
       save.getJSON<unknown>('boosts', null),
       save.getJSON<unknown>('onboarding', null),
-    ]).then(([sid, rawWs, rawAssist, rawTier, rawMedals, rawMissions, rawControl, rawBoosts, rawOnboarding]) => {
+    ]).then(([sid, rawWs, rawAssist, rawStages, rawMissions, rawControl, rawBoosts, rawOnboarding]) => {
       if (id !== this.runId || !this.sys.isActive()) return;
       if (rawControl === 'tilt') {
         this.useTilt = true;
         this.tilt.start();
       }
       this.skin = SKINS.find((s) => s.id === sid) ?? SKINS[0]!;
-      const tier = sanitizeStartTier(rawTier, mergeMedals(rawMedals, []));
+      const stageSave = sanitizeStageSave(rawStages);
+      this.stage = stageByNumber(stageSave.selected);
       const ws = sanitizeWorkshop(rawWs);
       const boosts = sanitizeBoosts(rawBoosts, shieldCapacity(ws.shieldStack));
       if (boosts.shields > 0 || boosts.shrink || boosts.chomp) {
         void save.setJSON('boosts', emptyBoosts());
       }
-      const cfg = buildRunConfig({ workshop: ws, assist: sanitizeAssist(rawAssist), tier, rng: this.rng, boosts });
+      const cfg = buildRunConfig({ workshop: ws, assist: sanitizeAssist(rawAssist), stage: this.stage, rng: this.rng, boosts, bossAid: bossAid(stageSave, this.stage.n) });
       this.cfg = cfg;
       this.missionState = sanitizeMissions(rawMissions, this.rng);
       // Persist the drawn missions so results (and later runs) see exactly what in-run toasts referred to.
       if (rawMissions === null || JSON.stringify(rawMissions) !== JSON.stringify(this.missionState)) {
         void save.setJSON('missions', this.missionState);
       }
-      this.scheduler = new SpawnScheduler(this.rng, W, true, { speedMul: cfg.speedMul, intervalMul: cfg.intervalMul, startT: cfg.startT });
+      this.scheduler = new SpawnScheduler(this.rng, W, true, { speedMul: cfg.speedMul, intervalMul: cfg.intervalMul, startT: cfg.startT, stage: this.stage });
       this.t = cfg.startT;
       this.runStartT = cfg.startT;
       this.rushIdx = cfg.rushIdx;
@@ -391,7 +402,7 @@ export class PlayScene extends Phaser.Scene {
       this.nextStar = cfg.startT + starInterval(cfg.luckLevel, this.rng());
       this.shieldHits = cfg.startShieldHits;
       this.chompArmed = cfg.chompArmed;
-      if (cfg.grace > 0) this.graceBanner.setText(this.kit.t(`tierStart.${cfg.tier}`));
+      this.graceBanner.setText(this.kit.t('stageBanner').replace('{n}', String(this.stage.n)) + '\n' + this.kit.t('stage.' + this.stage.n + '.name'));
       this.buildPlayer();
       this.syncShieldHud();
       this.onboarding = sanitizeOnboarding(rawOnboarding);
@@ -665,7 +676,6 @@ export class PlayScene extends Phaser.Scene {
     this.updateBackdrop(dt);
     this.updateSpeedFx(dt);
     if (!this.dead) {
-      const prev = this.t;
       this.t += dt;
       this.movePlayer(dt, drag);
       this.updateCamp(dt);
@@ -683,9 +693,9 @@ export class PlayScene extends Phaser.Scene {
         this.syncGhostBlocks();
       }
       this.chompBanner.setVisible(this.t < this.chompBannerUntil);
-      this.updateMedals(prev, this.t);
       this.stats.seconds = Math.floor(this.t - this.runStartT);
       this.checkMissions(dt);
+      this.updateStage();
     }
     this.graceBanner.setVisible(this.graceBannerVisible() && !this.dead);
     this.updateChevrons(dt);
@@ -1317,21 +1327,49 @@ export class PlayScene extends Phaser.Scene {
       b.img.setVisible(false);
       return;
     }
+    if (this.won) { b.active = false; b.img.setVisible(false); return; } // the stage is won: nothing can hurt the plane
     if (this.dead) return;
     this.dead = true;
     void this.die();
   }
 
-  // ----------------------------------------------------------------- medals
+  // ------------------------------------------------------------------ stage
 
-  private updateMedals(prev: number, now: number): void {
-    for (const id of medalsReached(prev, now)) {
-      this.earned.push(id);
-      this.kit.audio.sfx('medal');
-      this.fx.burst(W / 2, 170, { color: MEDALS.find((m) => m.id === id)!.color, count: 30, speed: 420, lifespanMs: 700 });
-      this.showMedalToast(id);
-      void this.kit.save.getJSON<unknown>('medals', []).then((saved) => this.kit.save.setJSON('medals', mergeMedals(saved, [id])));
+  /** Boss entry, phase changes and the win, from the difficulty clock. */
+  private updateStage(): void {
+    if (this.won) return;
+    const p = phaseAt(this.stage, this.t);
+    if (p.kind === 'boss' && !this.bossSeen) {
+      this.bossSeen = true;
+      this.stats.bossReached = 1;
+      this.kit.audio.sfx('rush');
     }
+    if (p.kind === 'boss' && p.phase !== this.bossPhaseShown) {
+      this.bossPhaseShown = p.phase;
+      if (p.phase > 0) this.kit.audio.sfx('rush');
+    }
+    if (p.kind === 'clear') this.winStage();
+  }
+
+  /** The boss script ran to its end while alive: blocks dissolve, plane is safe, results open after 2 s. */
+  private winStage(): void {
+    if (this.won || this.dead) return;
+    this.won = true;
+    this.stats.bossCleared = 1;
+    this.invuln = 99;
+    this.pending = [];
+    this.kit.audio.sfx('medal');
+    for (const b of this.blocks) {
+      if (!b.active) continue;
+      b.active = false;
+      b.img.setVisible(false);
+      this.fx.burst(b.x, b.y, { color: BLOCK_PINK, count: 10, speed: 300, lifespanMs: 400 });
+    }
+    this.time.delayedCall(2000, () => {
+      if (!this.sys.isActive() || this.dead) return;
+      this.dead = true; // freezes the clock and the scheduler like a death does
+      void this.die(false, 'clear');
+    });
   }
 
   private trackToast(c: Phaser.GameObjects.Container): void {
@@ -1341,25 +1379,6 @@ export class PlayScene extends Phaser.Scene {
   private dropToast(c: Phaser.GameObjects.Container): void {
     this.toastObjs.delete(c);
     c.destroy();
-  }
-
-  private showMedalToast(id: MedalId): void {
-    const m = MEDALS.find((q) => q.id === id)!;
-    const c = this.add.container(W / 2, -60).setDepth(110);
-    const g = this.add.graphics();
-    g.fillStyle(0x1a1033, 0.85);
-    g.fillRoundedRect(-170, -38, 340, 76, 38);
-    g.lineStyle(4, m.color, 1);
-    g.strokeRoundedRect(-170, -38, 340, 76, 38);
-    g.fillStyle(m.color, 1);
-    g.fillCircle(-126, 0, 24);
-    g.fillStyle(0xffffff, 0.5);
-    g.fillCircle(-133, -7, 8);
-    const label = this.add.text(-84, 0, this.kit.t(`medal.${id}`), this.textStyleFor('field', 36, m.color)).setOrigin(0, 0.5);
-    this.trackToast(c);
-    c.add([g, label]);
-    this.tweens.add({ targets: c, y: 170, duration: 250, ease: 'Back.easeOut' });
-    this.tweens.add({ targets: c, y: -80, delay: 1750, duration: 250, onComplete: () => this.dropToast(c) });
   }
 
   private checkMissions(dt: number): void {
@@ -1395,10 +1414,11 @@ export class PlayScene extends Phaser.Scene {
   // ----------------------------------------------------------------- death
 
   /** Ends the run. `quit`: chosen from the pause menu, so no death effects and no revive offer. */
-  private async die(quit = false): Promise<void> {
+  private async die(quit = false, outcome: 'clear' | 'fail' = 'fail'): Promise<void> {
     const id = this.runId;
     const col = this.skinColor();
-    if (!quit) {
+    const effects = !quit && outcome === 'fail'; // a clear has no death effects and keeps the plane on screen
+    if (effects) {
       await this.fx.hitStop(80);
       if (id !== this.runId) return;
       this.fx.shake(0.8);
@@ -1417,7 +1437,7 @@ export class PlayScene extends Phaser.Scene {
       this.tweens.killTweensOf(c);
       this.dropToast(c);
     }
-    this.player.setVisible(false);
+    this.player.setVisible(outcome === 'clear');
     this.ring.setVisible(false);
     this.chompRing.setVisible(false);
     this.chompBanner.setVisible(false);
@@ -1426,7 +1446,7 @@ export class PlayScene extends Phaser.Scene {
     this.trail = null;
     this.kit.audio.music.stop();
     this.kit.audio.music.setRate(1); // title and results music plays at its own tempo
-    if (!quit) {
+    if (effects) {
       this.kit.audio.sfx('death');
       await this.fx.timeScale(0.3, 500);
       if (id !== this.runId) return;
@@ -1434,15 +1454,13 @@ export class PlayScene extends Phaser.Scene {
     this.fx.clearPops();
     const clock = Math.floor(this.t);
     const state: RunState = {
-      clock,
+      stage: this.stage.n, outcome, clock,
       seconds: Math.floor(this.t - this.runStartT),
       stars: this.stars,
-      medals: [...this.earned],
-      startTier: this.cfg.tier,
       stats: { ...this.stats, runs: 1 },
     };
     this.registry.set(RUN_STATE_KEY, state);
-    void this.kit.gameOver(clock, quit ? undefined : { revive: () => this.revive() });
+    void this.kit.gameOver(progressScore(this.stage, outcome, this.t), quit || outcome === 'clear' ? undefined : { revive: () => this.revive() });
   }
 
   // ----------------------------------------------------------------- pause
@@ -1555,32 +1573,26 @@ export class PlayScene extends Phaser.Scene {
 
   // -------------------------------------------------------------------- hud
 
-  /**
-   * Next-medal label (seconds LEFT, not the medal's clock time: owner read "Neon · 120 s" after a Gold start as 120 s
-   * more) + progress bar; redraws only when the label or a 1 % bar step changes. */
+  /** Ramp: "Boss in N s" with a filling bar; boss: boss name + seconds left with a draining bar. */
   private updateGoal(): void {
-    const g = nextGoal(this.t, this.kit.session.best);
-    this.goalState = g;
-    if (g.kind === 'none') {
-      if (this.goalText.visible) { this.goalText.setVisible(false); this.goalBar.clear(); this.lastGoalKey = ''; }
-      return;
-    }
-    const pct = Math.round(g.frac * 100);
-    const label = g.kind === 'medal'
-      ? this.kit.t('goal.medal').replace('{medal}', this.kit.t(`medal.${g.id}`)).replace('{n}', String(g.remainingSec))
-      : this.kit.t('goal.best').replace('{n}', String(g.percent));
-    const key = `${label}|${pct}`;
+    const b = barState(this.stage, this.t);
+    const label = b.mode === 'ramp'
+      ? this.kit.t('goal.boss').replace('{n}', String(b.seconds))
+      : b.mode === 'boss'
+        ? this.kit.t('goal.bossLeft').replace('{boss}', this.kit.t('boss.' + this.stage.boss.id)).replace('{n}', String(b.seconds))
+        : '';
+    const key = `${label}|${Math.round(b.frac * 100)}`;
     if (key === this.lastGoalKey) return;
     this.lastGoalKey = key;
-    this.goalText.setText(label).setVisible(true);
+    this.goalText.setText(label).setVisible(label !== '');
     const landscape = this.frame.mode === 'landscape';
     const bw = landscape ? 380 : 220;
     const bh = landscape ? 14 : 6;
     const by = this.anchors.goal.y + (landscape ? 52 : 38);
-    const color = g.kind === 'medal' ? (MEDALS.find((m) => m.id === g.id)?.color ?? this.kit.theme.accent) : this.kit.theme.accent;
+    const color = b.mode === 'boss' ? this.kit.theme.danger : this.kit.theme.accent;
     this.goalBar.clear();
     this.goalBar.fillStyle(0x3a2f66, 0.85).fillRoundedRect(this.anchors.goal.x, by, bw, bh, bh / 2);
-    if (g.frac > 0) this.goalBar.fillStyle(color, 1).fillRoundedRect(this.anchors.goal.x, by, Math.max(bh, bw * g.frac), bh, bh / 2);
+    if (b.frac > 0) this.goalBar.fillStyle(color, 1).fillRoundedRect(this.anchors.goal.x, by, Math.max(bh, bw * b.frac), bh, bh / 2);
   }
 
   private updateHud(dt: number): void {

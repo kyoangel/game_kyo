@@ -43,3 +43,54 @@ test('neon-rush-stages: boots to the title and starts a run without errors', asy
   await page.waitForFunction(() => ((window as unknown as NW).__dd?.stats?.().t ?? 0) > 0.5);
   expect(errors).toEqual([]);
 });
+
+const stats = (page: Page) => page.evaluate(() => (window as unknown as NW).__dd!.stats());
+const warp = (page: Page, s: number) => page.evaluate((x) => (window as unknown as NW).__dd!.warp(x), s);
+const results = (page: Page) => page.evaluate(() => (window as unknown as NW).__dd!.results);
+const waitOver = async (page: Page) => {
+  await page.waitForFunction(() => (window as unknown as NW).__gk!.activeScenes.includes('GKGameOver'), undefined, { timeout: 10_000 });
+  await page.waitForFunction(() => (window as unknown as NW).__dd?.results !== undefined);
+};
+
+test('stage 1: ramp, three boss phases, clear; results unlock stage 2 and pay the first-clear coins', async ({ page }) => {
+  const errors = watch(page);
+  await skipOnboarding(page, SLUG);
+  await seed(page, { coins: '0' }, true); // god mode: hits are harmless, the test drives the clock with warp
+  await startRun(page);
+  await page.waitForFunction(() => (window as unknown as NW).__dd?.stats?.().stage === 1);
+  expect(await stats(page)).toMatchObject({ stage: 1, phase: 'ramp', won: false });
+  await warp(page, 56); // ramp is 55 s
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().phase === 'boss');
+  expect(await stats(page)).toMatchObject({ phase: 'boss', bossPhase: 0, bossReached: 1 });
+  await warp(page, 11);
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().bossPhase === 1);
+  await warp(page, 10);
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().bossPhase === 2);
+  await warp(page, 10); // past the 30 s boss
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().won === true);
+  await waitOver(page);
+  const r = await results(page);
+  expect(r).toMatchObject({ stage: 1, outcome: 'clear', firstClear: true, unlockedNext: 2 });
+  expect(r.stageCoins).toBeGreaterThanOrEqual(30);
+  await expect.poll(async () => JSON.parse((await ls(page, 'stages')) ?? '{}')).toMatchObject({ unlocked: 2, selected: 2 });
+  expect(errors).toEqual([]);
+});
+
+test('dying keeps the stage selected; Play again restarts it from the stage start, free', async ({ page }) => {
+  const errors = watch(page);
+  await skipOnboarding(page, SLUG);
+  await seed(page, { stages: JSON.stringify({ v: 1, unlocked: 2, selected: 2, medals: { 1: 3 }, fails: {} }) });
+  await startRun(page);
+  await page.waitForFunction(() => (window as unknown as NW).__dd?.stats?.().stage === 2);
+  expect(await stats(page)).toMatchObject({ stage: 2, phase: 'ramp' });
+  expect((await stats(page)).t).toBeGreaterThanOrEqual(76);
+  await page.evaluate(() => (window as unknown as NW).__dd!.kill());
+  await waitOver(page);
+  expect(await results(page)).toMatchObject({ stage: 2, outcome: 'fail', stageCoins: 0 });
+  await expect.poll(async () => JSON.parse((await ls(page, 'stages')) ?? '{}')).toMatchObject({ unlocked: 2, selected: 2, fails: { 2: 1 } });
+  await page.waitForTimeout(600); // the kit ignores taps for 400 ms after the overlay opens
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => (window as unknown as NW).__gk!.state === 'playing' && (window as unknown as NW).__dd?.stats?.().stage === 2);
+  expect((await stats(page)).t).toBeLessThan(80); // back at the stage-2 start clock (76), not at 0 and not at stage 1
+  expect(errors).toEqual([]);
+});
