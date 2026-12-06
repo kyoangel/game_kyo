@@ -1,12 +1,18 @@
 import { OVERDRIVE_T, isSurge, spawnInterval } from './difficulty.ts';
 
 export type WaveKind = 'rain' | 'wall' | 'stairs' | 'zigzag' | 'rainHeavy';
+/** Sideways sway of a cloud while it falls: x = baseX + amp * sin(2 * PI * hz * age + phase). */
+export interface Drift { amp: number; hz: number; phase: number }
 export interface Spawn {
   at: number;
   x: number;
   w: number;
   h: number;
   speedMul: number;
+  /** Stage cloud type: swaying cloud (the fairness validator widens its footprint by `amp`). */
+  drift?: Drift;
+  /** Stage cloud type: narrow tall thunder column. */
+  bolt?: true;
 }
 
 export const PLAYER_HITBOX_W = 44.8;
