@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  availableTiers, DEFAULT_ASSIST, nextLossStreak, runCoins,
-  rushesBefore, rushStartAt, sanitizeAssist, sanitizeStartTier, START_TIERS, tierSeconds, updateAssist, type AssistState,
+  DEFAULT_ASSIST, LOSS_SECONDS, nextLossStreak, runCoins,
+  rushesBefore, rushStartAt, sanitizeAssist, updateAssist, type AssistState,
 } from './progression.ts';
 
 describe('loss streak', () => {
@@ -33,7 +33,7 @@ describe('runCoins', () => {
 
 describe('assist state machine', () => {
   // First arg kept from the score era for readability of the cases below; only seconds matter now.
-  const run = (_score: number, seconds: number, bronzeOwned = false) => ({ seconds, bronzeOwned });
+  const run = (_score: number, seconds: number, stage1Cleared = false) => ({ seconds, stage1Cleared });
   it('starts inactive', () => {
     expect(DEFAULT_ASSIST).toEqual({ zeroStreak: 0, noBronzeStreak: 0, active: false, retired: false });
   });
@@ -83,20 +83,9 @@ describe('assist state machine', () => {
   });
 });
 
-describe('start tiers', () => {
-  it('Bronze 0:15, Silver 0:30, Gold 1:00 (max start is Gold), matching the medal times', () => {
-    expect(START_TIERS.map((t) => [t.id, t.seconds])).toEqual([['none', 0], ['bronze', 15], ['silver', 30], ['gold', 60]]);
-    expect(tierSeconds('gold')).toBe(60);
-  });
-  it('only earned medals are available; neon/diamond/legend are not start points', () => {
-    expect(availableTiers([])).toEqual(['none']);
-    expect(availableTiers(['bronze', 'silver', 'neon', 'legend', 'bogus'])).toEqual(['none', 'bronze', 'silver']);
-    expect(availableTiers(['diamond', 'neon'])).toEqual(['none']);
-  });
-  it('sanitizeStartTier falls back to none when not earned or invalid', () => {
-    expect(sanitizeStartTier('silver', ['bronze', 'silver'])).toBe('silver');
-    expect(sanitizeStartTier('gold', ['bronze'])).toBe('none');
-    expect(sanitizeStartTier(42, ['bronze'])).toBe('none');
+describe('loss threshold', () => {
+  it('is 15 s on its own (the medal table is gone)', () => {
+    expect(LOSS_SECONDS).toBe(15);
   });
 });
 

@@ -1,9 +1,8 @@
 import { SURGE_EVERY, SURGE_LEN, SURGE_T } from './difficulty.ts';
 import { coinsForRun } from './economy.ts';
-import { medalSeconds } from './medals.ts';
 
-/** A run that ends before Bronze counts as a loss (coin floor, assist). */
-export const LOSS_SECONDS = medalSeconds('bronze');
+/** A try that ends before this many seconds counts as a loss (coin floor, assist). Was the Bronze medal time. */
+export const LOSS_SECONDS = 15;
 /** A run shorter than this counts toward the assist's zero streak. */
 export const ZERO_RUN_SECONDS = 5;
 export const ASSIST_SPEED_MUL = 0.85;
@@ -44,9 +43,9 @@ export function sanitizeAssist(raw: unknown): AssistState {
 
 export function updateAssist(
   prev: AssistState,
-  run: { seconds: number; bronzeOwned: boolean },
+  run: { seconds: number; stage1Cleared: boolean },
 ): AssistState {
-  if (prev.retired || run.bronzeOwned) return { zeroStreak: 0, noBronzeStreak: 0, active: false, retired: true };
+  if (prev.retired || run.stage1Cleared) return { zeroStreak: 0, noBronzeStreak: 0, active: false, retired: true };
   // "Zero" run: over almost at once (the score era counted 0-point runs, i.e. died before any block passed).
   const zeroStreak = run.seconds < ZERO_RUN_SECONDS ? prev.zeroStreak + 1 : 0;
   const noBronzeStreak = run.seconds < LOSS_SECONDS ? prev.noBronzeStreak + 1 : 0;
@@ -56,26 +55,6 @@ export function updateAssist(
     active: prev.active || zeroStreak >= 2 || noBronzeStreak >= 3,
     retired: false,
   };
-}
-
-export type StartTier = 'none' | 'bronze' | 'silver' | 'gold';
-export const START_TIERS: readonly { id: StartTier; seconds: number }[] = [
-  { id: 'none', seconds: 0 },
-  { id: 'bronze', seconds: medalSeconds('bronze') },
-  { id: 'silver', seconds: medalSeconds('silver') },
-  { id: 'gold', seconds: medalSeconds('gold') },
-];
-
-export function tierSeconds(t: StartTier): number {
-  return START_TIERS.find((x) => x.id === t)?.seconds ?? 0;
-}
-
-export function availableTiers(medals: readonly string[]): StartTier[] {
-  return START_TIERS.filter((t) => t.id === 'none' || medals.includes(t.id)).map((t) => t.id);
-}
-
-export function sanitizeStartTier(raw: unknown, medals: readonly string[]): StartTier {
-  return availableTiers(medals).find((t) => t === raw) ?? 'none';
 }
 
 /** Start time of the i-th rush (0-based): 45 s, 90 s, then a surge every 30 s from 180 s. */
