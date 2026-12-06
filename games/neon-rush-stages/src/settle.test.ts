@@ -3,6 +3,7 @@ import { DEFAULT_ASSIST } from './progression.ts';
 import { emptyStats, type MissionState } from './missions.ts';
 import { emptyWorkshop, type Workshop } from './workshop.ts';
 import type { RunState } from './runState.ts';
+import { defaultStageSave } from './stageSave.ts';
 import { nearGoal, settleRun, type Saved } from './settle.ts';
 
 const rng = () => 0.5;
@@ -16,11 +17,11 @@ const ms = (o: Partial<MissionState> = {}): MissionState => ({
   stars: 0, rank: 1, completedCount: 0, ...o,
 });
 const saved = (o: Partial<Saved> = {}): Saved => ({
-  coins: 20, lossStreak: 0, assist: { ...DEFAULT_ASSIST }, startTier: 'none', medals: [],
+  coins: 20, lossStreak: 0, assist: { ...DEFAULT_ASSIST }, stages: defaultStageSave(),
   missions: ms(), workshop: emptyWorkshop(), ownedSkins: ['cyan'], ...o,
 });
 const run = (o: Partial<RunState> = {}, st: Partial<RunState['stats']> = {}): RunState => ({
-  clock: 0, seconds: 0, stars: 0, medals: [], startTier: 'none',
+  stage: 1, outcome: 'fail', clock: 0, seconds: 0, stars: 0,
   stats: { ...emptyStats(), runs: 1, ...st }, ...o,
 });
 
@@ -42,40 +43,40 @@ describe('nearGoal', () => {
 });
 
 describe('settleRun', () => {
-  it('first short run: floor loses to base', () => {
+  it('first short death: floor loses to base, stage stays selected, no stage coins', () => {
     const s = settleRun(run({ clock: 12, seconds: 12, stars: 3 }), saved(), rng);
     expect(s.lossStreak).toBe(1);
     expect(s.coin.coins).toBe(5);
-    expect(s.coin.floorApplied).toBe(false);
+    expect(s.stageCoins).toBe(0);
     expect(s.coinsAfter).toBe(25);
     expect(s.assist.active).toBe(false);
+    expect(s.stages.save).toMatchObject({ unlocked: 1, selected: 1, fails: { 1: 1 } });
   });
-  it('second near-instant run activates assist and applies floor', () => {
+  it('second near-instant death activates the assist and applies the coin floor', () => {
     const s = settleRun(run({ clock: 3, seconds: 3 }), saved({
       lossStreak: 1, assist: { zeroStreak: 1, noBronzeStreak: 1, active: false, retired: false },
     }), rng);
     expect(s.assist.active).toBe(true);
-    expect(s.lossStreak).toBe(2);
-    expect(s.coin.coins).toBe(4);
-    expect(s.coin.floorApplied).toBe(true);
+    expect(s.coin).toMatchObject({ coins: 4, floorApplied: true });
   });
-  it('bronze run resets streak, retires assist, keeps the chosen start tier (default 0:00)', () => {
-    const s = settleRun(run({ clock: 31, seconds: 31, medals: ['bronze'] }), saved({ lossStreak: 3, medals: ['neon'] }), rng);
-    expect(s.lossStreak).toBe(0);
-    expect(s.assist.retired).toBe(true);
-    expect(s.startTier).toBe('none');
-    expect(s.medals).toEqual(expect.arrayContaining(['bronze', 'neon']));
+  it('clearing stage 1 pays the first-clear bonus, unlocks stage 2 and retires the assist for good', () => {
+    const s = settleRun(
+      run({ outcome: 'clear', clock: 85, seconds: 85, stars: 2 }, { shieldBlocks: 0, bossReached: 1, bossCleared: 1 }),
+      saved({ assist: { zeroStreak: 0, noBronzeStreak: 2, active: true, retired: false } }), rng,
+    );
+    expect(s.stages).toMatchObject({ firstClear: true, unlockedNext: 2, tier: 3 });
+    expect(s.stageCoins).toBe(50);
+    expect(s.coin.base).toBe(2 + 17);
+    expect(s.assist).toMatchObject({ retired: true, active: false });
+    expect(s.coinsAfter).toBe(20 + s.coin.coins + 50 + s.missionCoins);
   });
-  it('tier-start run: coins come from seconds actually survived (not the start clock), tier stays, assist ignored', () => {
-    const s = settleRun(run({ clock: 70, seconds: 40, startTier: 'silver' }), saved({
-      startTier: 'silver', medals: ['bronze', 'silver'],
-    }), rng);
-    expect(s.coin.base).toBe(8);
-    expect(s.startTier).toBe('silver');
-    expect(s.assist.retired).toBe(true);
-    expect(s.assist.active).toBe(false);
+  it('a replay clear pays the small replay amount', () => {
+    const st = { ...defaultStageSave(), unlocked: 2, selected: 1, medals: { 1: 3 as const } };
+    const s = settleRun(run({ outcome: 'clear', clock: 85, seconds: 85 }, { shieldBlocks: 3 }), saved({ stages: st }), rng);
+    expect(s.stageCoins).toBe(8);
+    expect(s.stages.firstClear).toBe(false);
   });
-  it('mission completion flows through; multiplier uses pre-run rank', () => {
+  it('mission completion flows through; the multiplier uses the pre-run rank', () => {
     const st = ms({ stars: 4, rank: 1, active: [
       { id: 'starsRun', tier: 2, progress: 0 },
       { id: 'chompEat', tier: 3, progress: 0 },
@@ -86,7 +87,15 @@ describe('settleRun', () => {
     expect(s.missions.rankAfter).toBe(2);
     expect(s.coin.multiplier).toBe(1);
     expect(s.missionCoins).toBe(40);
-    expect(s.coinsAfter).toBe(20 + s.coin.coins + 40);
+  });
+  it('a boss mission completes from the run stats', () => {
+    const st = ms({ active: [
+      { id: 'bossReach', tier: 1, progress: 1 },
+      { id: 'bossClear', tier: 1, progress: 0 },
+      { id: 'runs', tier: 3, progress: 0 },
+    ] });
+    const s = settleRun(run({ outcome: 'clear', clock: 85, seconds: 85 }, { bossReached: 1, bossCleared: 1 }), saved({ missions: st }), rng);
+    expect(s.missions.completed.map((m) => m.id).sort()).toEqual(['bossClear', 'bossReach']);
   });
   it('goal bar balances', () => {
     const s = settleRun(run({ clock: 15, seconds: 15, stars: 3 }), saved({ coins: 10 }), rng);
