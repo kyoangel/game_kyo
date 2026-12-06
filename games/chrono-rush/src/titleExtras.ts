@@ -26,6 +26,7 @@ export const TITLE_META_EVENT = 'chrono:titleMetaChanged';
 
 function isLocalDebugEnv(): boolean {
   if (typeof window === 'undefined') return false;
+  if (window.location.search.includes('clean=1')) return false;
   const host = window.location.hostname;
   return import.meta.env.DEV || host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
 }

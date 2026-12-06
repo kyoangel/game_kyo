@@ -98,6 +98,10 @@ export const CHAPTERS: readonly ChapterDef[] = [
     roadPoints: [
       [185, 480], [480, 480], [750, 270], [1040, 480], [1260, 710], [1480, 480], [1680, 480],
     ],
+    pois: [
+      { kind: 'timeCrystal', x: 590, y: 205 },
+      { kind: 'powerShrine', x: 1365, y: 205 },
+    ],
     obstacles: [
       { x: 120, y: 210, kind: 'tree-green', radius: 26 },
       { x: 350, y: 210, kind: 'tree-green', radius: 26 },
@@ -354,23 +358,28 @@ export function getCycleForLoop(loop: number): number {
   return Math.floor((safeLoop - 1) / (CHAPTERS.length * EPISODES_PER_CHAPTER));
 }
 
-/** Resolves a (cycle, chapterOffset 0..4, episodeIndex 1..5) grid cell in Camp back to its 1-based loop number. */
+/**
+ * Resolves a (cycle, chapterOffset 0..4, episodeIndex 1..5) grid cell in Camp back to its 1-based loop number.
+ * Interleaved across worlds so Loops 1..5 showcase all 5 distinct worlds/bosses (Evo I),
+ * Loops 6..10 showcase Evo II (1/6/11/16/21 = Ch.1, 2/7/12/17/22 = Ch.2, etc.).
+ */
 export function getLoopForCycleCell(cycle: number, chapterOffset: number, episodeIndex: number): number {
   const safeCycle = Math.max(0, Math.floor(cycle));
-  return safeCycle * CHAPTERS.length * EPISODES_PER_CHAPTER + chapterOffset * EPISODES_PER_CHAPTER + episodeIndex;
+  return safeCycle * STAGES_PER_CYCLE + (episodeIndex - 1) * CHAPTERS.length + chapterOffset + 1;
 }
 
 /** Resolves any positive loop number into its Chapter, I..V Roman numeral, True Mode flag, and Finale flag. */
 export function getChapterForLoop(loop: number): ChapterStageInfo {
   const safeLoop = Math.max(1, Math.floor(loop));
   const zeroBased = safeLoop - 1;
-  const chapterIdx = Math.floor(zeroBased / EPISODES_PER_CHAPTER);
-  const episodeIndex = (zeroBased % EPISODES_PER_CHAPTER) + 1;
-  const cycleIndex = Math.floor(chapterIdx / CHAPTERS.length);
-  const chapter = CHAPTERS[chapterIdx % CHAPTERS.length];
+  const cycleIndex = Math.floor(zeroBased / STAGES_PER_CYCLE);
+  const inCycle = zeroBased % STAGES_PER_CYCLE;
+  const chapterOffset = inCycle % CHAPTERS.length;
+  const episodeIndex = Math.floor(inCycle / CHAPTERS.length) + 1;
+  const chapter = CHAPTERS[chapterOffset];
   return {
     chapter,
-    chapterNumber: chapterIdx + 1,
+    chapterNumber: cycleIndex * CHAPTERS.length + chapterOffset + 1,
     cycleIndex,
     isTrueMode: cycleIndex >= 1,
     episodeIndex,

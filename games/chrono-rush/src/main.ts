@@ -1,5 +1,7 @@
 import { defineGame } from '@gf/game-kit';
 import manifest from '../game.json';
+import { preloadArt } from './art.ts';
+import { AUDIO_MANIFEST } from './audioManifest.ts';
 import { heroTitleBackdrop } from './backdrop.ts';
 import { CampScene } from './CampScene.ts';
 import { PlayScene } from './PlayScene.ts';
@@ -13,10 +15,13 @@ void defineGame({
   height: 720,
   backgroundColor: '#13092b',
   strings,
+  preload: preloadArt,
+  audioManifest: AUDIO_MANIFEST,
   playScene: PlayScene,
   scenes: [CampScene],
   titleMenu: [{ labelKey: 'camp', scene: 'Camp' }],
   titleBackdrop: heroTitleBackdrop,
+  titleLogo: 'cr-logo',
   titleExtras: heroTitleExtras,
   results: heroResults,
   theme: {

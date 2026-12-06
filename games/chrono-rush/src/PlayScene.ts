@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { addButton, ensureTextures, getKit, type Fx, type GameInput, type Kit } from '@gf/game-kit';
+import { ensureBiomeTile, ensureExtraArt } from './art.ts';
 import { BALANCE, diagnoseDefeat, FEATURES, medalForTimeLeft } from './balance.ts';
 import { createBossEvoRig, formatBossName, getBossEvo, type BossEvoRig, type BossEvoSpec } from './bossEvo.ts';
 import { formatChapterTitle, getBossRushStage, getChapterForLoop, resolveObstacleCollision, type ChapterStageInfo, type MapPoiDef, type VillagePlacement } from './chapters.ts';
@@ -158,6 +159,7 @@ export class PlayScene extends Phaser.Scene {
   private dashHitEnemies = new Set<EnemyEntity>();
   private onboardVillageTipShown = false;
   private onboardTipBanner?: Phaser.GameObjects.Container;
+  private visualControlsOverlay?: Phaser.GameObjects.Container;
   private invulnLeft = 0;
   private villageReentryCooldown = 0;
   private villageOpenedAt = 0;
@@ -208,6 +210,7 @@ export class PlayScene extends Phaser.Scene {
     }
     ensureTextures(this, this.kit.theme);
     ensurePixelArt(this);
+    ensureExtraArt(this);
     this.fx = this.kit.fx(this);
     this.inputCtrl = this.kit.input(this, { joystick: true, joystickRadius: 68 });
 
@@ -238,6 +241,7 @@ export class PlayScene extends Phaser.Scene {
     this.dashHitEnemies.clear();
     this.onboardVillageTipShown = false;
     this.onboardTipBanner = undefined;
+    this.visualControlsOverlay = undefined;
     this.invulnLeft = 0;
     this.villageReentryCooldown = 0;
     this.lastMusicState = '';
@@ -349,6 +353,7 @@ export class PlayScene extends Phaser.Scene {
       } else {
         this.showEpisodeTitleCard();
         if (this.meta.loop === 1) {
+          this.showVisualControlsGuide();
           this.showOnboardingTip(this.kit.t('onboard.loop1'));
         } else if (this.meta.loop === 2) {
           this.showOnboardingTip(this.kit.t('onboard.loop2'));
@@ -409,28 +414,37 @@ export class PlayScene extends Phaser.Scene {
 
   private buildWorld(): void {
     const ch = this.stage.chapter;
-    const g = this.add.graphics().setDepth(0);
 
-    // 4 Chapter Biome Zones
-    g.fillStyle(ch.zoneColors[0], 1);
-    g.fillRect(0, 0, 620, WORLD_H);
-    g.fillStyle(ch.zoneColors[1], 1);
-    g.fillRect(620, 0, 500, WORLD_H);
-    g.fillStyle(ch.zoneColors[2], 1);
-    g.fillRect(1120, 0, 370, WORLD_H);
-    g.fillStyle(ch.zoneColors[3], 1);
-    g.fillRect(1490, 0, WORLD_W - 1490, WORLD_H);
+    // 4 Chapter Biome Zones rendered with rich 16-bit procedural pixel ground tiles
+    const zoneSpecs: ReadonlyArray<{ x: number; w: number; idx: number }> = [
+      { x: 0, w: 620, idx: 0 },
+      { x: 620, w: 500, idx: 1 },
+      { x: 1120, w: 370, idx: 2 },
+      { x: 1490, w: WORLD_W - 1490, idx: 3 },
+    ];
+    for (const z of zoneSpecs) {
+      const tileKey = ensureBiomeTile(this, ch.id, z.idx, ch.zoneColors[z.idx]);
+      this.add.tileSprite(z.x, 0, z.w, WORLD_H, tileKey).setOrigin(0, 0).setDepth(0);
+    }
 
-    for (let x = 0; x < WORLD_W; x += 64) {
-      for (let y = 0; y < WORLD_H; y += 64) {
-        if ((x / 64 + y / 64) % 2 === 0) {
-          g.fillStyle(0xffffff, 0.035);
-          g.fillRect(x, y, 64, 64);
-        }
+    const g = this.add.graphics().setDepth(1);
+    // Feathered 16-bit pixel-dithered biome transition edges so zone borders look organic
+    const borders: ReadonlyArray<[number, number, number]> = [
+      [620, ch.zoneColors[0], ch.zoneColors[1]],
+      [1120, ch.zoneColors[1], ch.zoneColors[2]],
+      [1490, ch.zoneColors[2], ch.zoneColors[3]],
+    ];
+    for (const [bx, leftCol, rightCol] of borders) {
+      for (let by = 0; by < WORLD_H; by += 16) {
+        const jitter = ((by / 16) * 7) % 3;
+        g.fillStyle(leftCol, 0.85);
+        g.fillRect(bx, by, 8 + jitter * 8, 12);
+        g.fillStyle(rightCol, 0.85);
+        g.fillRect(bx - (8 + ((jitter + 1) % 3) * 8), by + 4, 12, 12);
       }
     }
 
-    // Chapter road(s) connecting villages -> Boss Castle
+    // Layered cobblestone chapter road(s) connecting villages -> Boss Castle
     const drawRoad = (pts: readonly [number, number][], w: number, color: number, alpha: number) => {
       g.lineStyle(w, color, alpha);
       g.beginPath();
@@ -439,12 +453,46 @@ export class PlayScene extends Phaser.Scene {
         else g.lineTo(rx, ry);
       });
       g.strokePath();
+      for (const [rx, ry] of pts) {
+        g.fillStyle(color, alpha);
+        g.fillCircle(rx, ry, w / 2);
+      }
     };
-    drawRoad(ch.roadPoints, 54, ch.roadOuter, 0.85);
-    drawRoad(ch.roadPoints, 34, ch.roadInner, 0.65);
+    drawRoad(ch.roadPoints, 62, 0x09050f, 0.42);
+    drawRoad(ch.roadPoints, 54, ch.roadOuter, 0.92);
+    drawRoad(ch.roadPoints, 34, ch.roadInner, 0.78);
     if (ch.secondaryRoadPoints) {
-      drawRoad(ch.secondaryRoadPoints, 46, ch.roadOuter, 0.72);
-      drawRoad(ch.secondaryRoadPoints, 28, ch.roadInner, 0.55);
+      drawRoad(ch.secondaryRoadPoints, 52, 0x09050f, 0.36);
+      drawRoad(ch.secondaryRoadPoints, 46, ch.roadOuter, 0.84);
+      drawRoad(ch.secondaryRoadPoints, 28, ch.roadInner, 0.68);
+    }
+
+    // Ambient drifting world particles (fireflies / snow / embers / neon sparks / starlight)
+    const moteColor =
+      ch.id === 'frost-chronicle'
+        ? 0xe0f2fe
+        : ch.id === 'inferno-saga'
+          ? 0xf97316
+          : ch.id === 'cyber-neon'
+            ? 0x22d3ee
+            : ch.id === 'celestial-fall'
+              ? 0xfde047
+              : 0xfef08a;
+    for (let i = 0; i < 24; i++) {
+      const mx = 110 + ((i * 157) % (WORLD_W - 220));
+      const my = 120 + ((i * 113) % (WORLD_H - 220));
+      const mote = this.add.circle(mx, my, i % 3 === 0 ? 3.5 : 2, moteColor, 0.55).setDepth(14);
+      this.tweens.add({
+        targets: mote,
+        x: mx + (i % 2 === 0 ? 34 : -34),
+        y: my - 24 - (i % 3) * 12,
+        alpha: 0.12,
+        duration: 2000 + (i % 5) * 450,
+        delay: i * 110,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
     }
 
     // Route Signposts (Chapter 2+ dual-branch paths)
@@ -466,19 +514,17 @@ export class PlayScene extends Phaser.Scene {
       }
     }
 
-    // Interactive Map POIs (Chapter 3+: Time Crystal, Power Shrine, Shortcut Portal)
+    // Interactive Map POIs (Pixel-art Time Crystal, Power Shrine, Shortcut Portal)
     if (FEATURES.mapPois && ch.pois) {
       for (const p of ch.pois) {
         const color = p.kind === 'timeCrystal' ? 0x38bdf8 : p.kind === 'powerShrine' ? 0xfacc15 : 0xc084fc;
-        const ring = this.add.circle(p.x, p.y, 32, color, 0.28).setStrokeStyle(3, color).setDepth(6);
-        this.tweens.add({ targets: ring, scale: 1.15, alpha: 0.55, duration: 520, yoyo: true, repeat: -1 });
-        const emoji = p.kind === 'timeCrystal' ? '⏱' : p.kind === 'powerShrine' ? '🔥' : '🌀';
-        const icon = this.add
-          .text(p.x, p.y, emoji, { fontSize: '28px' })
-          .setOrigin(0.5)
-          .setDepth(8);
+        const ring = this.add.circle(p.x, p.y, 34, color, 0.24).setStrokeStyle(3, color).setDepth(6);
+        this.tweens.add({ targets: ring, scale: 1.18, alpha: 0.58, duration: 520, yoyo: true, repeat: -1 });
+        const texKey = p.kind === 'timeCrystal' ? 'px-poi-time' : p.kind === 'powerShrine' ? 'px-poi-shrine' : 'px-poi-portal';
+        const icon = this.add.image(p.x, p.y - 2, texKey).setScale(1.05).setDepth(8);
+        this.tweens.add({ targets: icon, y: p.y - 9, duration: 680, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
         const label = this.add
-          .text(p.x, p.y - 44, this.kit.t(`poi.${p.kind}`), {
+          .text(p.x, p.y - 46, this.kit.t(`poi.${p.kind}`), {
             fontFamily: this.kit.theme.font,
             fontSize: '15px',
             fontStyle: 'bold',
@@ -584,14 +630,145 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private mobVisualId(id: OverworldMobId): OverworldMobId {
-    return this.meta.loop <= 5 ? 'slime' : id;
+    return id;
   }
 
-  private mobBaseTint(id: OverworldMobId): number | null {
-    if (this.meta.loop > 5) return null;
-    if (id === 'goblin') return 0x7dd3fc; // Zone 2 Rich Cyan Slime
-    if (id === 'skeleton') return 0xfde047; // Zone 3 Royal Golden Slime
+  private mobBaseTint(_id: OverworldMobId): number | null {
     return null;
+  }
+
+  private showVisualControlsGuide(): void {
+    if (this.visualControlsOverlay?.active) this.visualControlsOverlay.destroy();
+    const { width, height } = this.scale;
+    const font = this.kit.theme.font;
+    const items: Phaser.GameObjects.GameObject[] = [];
+    const panelW = this.isMobile ? 420 : 520;
+    const panelH = 104;
+    const bg = this.add.rectangle(0, 0, panelW, panelH, 0x09050f, 0.88).setStrokeStyle(3, 0xfacc15);
+    items.push(bg);
+
+    const makeKey = (kx: number, ky: number, label: string, kw = 36, kh = 32, accent = 0x38bdf8): void => {
+      items.push(this.add.rectangle(kx, ky + 3, kw, kh, 0x0f172a, 1).setStrokeStyle(2, accent));
+      items.push(this.add.rectangle(kx, ky, kw, kh - 4, 0x1e293b, 1).setStrokeStyle(2, accent));
+      items.push(
+        this.add
+          .text(kx, ky - 1, label, {
+            fontFamily: font,
+            fontSize: '14px',
+            fontStyle: 'bold',
+            color: '#fef9c3',
+          })
+          .setOrigin(0.5),
+      );
+    };
+
+    if (this.isMobile) {
+      items.push(this.add.circle(-126, 0, 28, 0x38bdf8, 0.18).setStrokeStyle(3, 0x38bdf8));
+      items.push(this.add.circle(-114, -4, 12, 0xfacc15, 0.9));
+      items.push(
+        this.add
+          .text(-46, 0, 'DRAG\nMOVE', { fontFamily: font, fontSize: '15px', fontStyle: 'bold', color: '#e2e8f0', align: 'center' })
+          .setOrigin(0.5),
+      );
+      items.push(this.add.circle(68, 0, 26, 0xd97706, 0.92).setStrokeStyle(3, 0xfef08a));
+      items.push(
+        this.add
+          .text(68, 0, 'DASH', { fontFamily: font, fontSize: '13px', fontStyle: 'bold', color: '#ffffff' })
+          .setOrigin(0.5),
+      );
+      items.push(
+        this.add
+          .text(146, 0, 'SLAY ▶', { fontFamily: font, fontSize: '18px', fontStyle: 'bold', color: '#facc15' })
+          .setOrigin(0.5),
+      );
+    } else {
+      // Tactile WASD keycap cluster + SPACE dash keycap + directional rush chevron
+      makeKey(-168, -18, 'W');
+      makeKey(-208, 18, 'A');
+      makeKey(-168, 18, 'S');
+      makeKey(-128, 18, 'D');
+      items.push(
+        this.add
+          .text(-168, 42, 'MOVE', { fontFamily: font, fontSize: '12px', fontStyle: 'bold', color: '#94a3b8' })
+          .setOrigin(0.5),
+      );
+      makeKey(-6, 8, 'SPACE', 110, 34, 0xfacc15);
+      items.push(
+        this.add
+          .text(-6, 40, 'DASH-SLASH', { fontFamily: font, fontSize: '12px', fontStyle: 'bold', color: '#facc15' })
+          .setOrigin(0.5),
+      );
+      items.push(
+        this.add
+          .text(158, 4, 'SLAY ▶ VILLAGE ▶ BOSS', {
+            fontFamily: font,
+            fontSize: '15px',
+            fontStyle: 'bold',
+            color: '#fef08a',
+            stroke: '#09050f',
+            strokeThickness: 3,
+          })
+          .setOrigin(0.5),
+      );
+    }
+
+    const box = this.add.container(width / 2, height - 118, items).setScrollFactor(0).setDepth(106).setAlpha(0);
+    this.visualControlsOverlay = box;
+    this.tweens.add({ targets: box, alpha: 1, y: height - 126, duration: 280, ease: 'Back.easeOut' });
+    this.time.delayedCall(6500, () => this.dismissVisualControlsGuide());
+  }
+
+  private dismissVisualControlsGuide(): void {
+    const box = this.visualControlsOverlay;
+    if (!box || !box.active) return;
+    this.visualControlsOverlay = undefined;
+    this.tweens.add({ targets: box, alpha: 0, duration: 260, onComplete: () => box.destroy() });
+  }
+
+  private spawnSlashArc(x: number, y: number, angleRad: number, scale = 1.2, tint = 0xfef08a, isArena = false): void {
+    if (!this.textures.exists('px-slash-arc')) return;
+    const arc = this.add
+      .image(x, y, 'px-slash-arc')
+      .setRotation(angleRad)
+      .setScale(scale * 0.7)
+      .setTint(tint)
+      .setDepth(isArena ? 75 : 28);
+    if (isArena) arc.setScrollFactor(0);
+    this.tweens.add({
+      targets: arc,
+      scale: scale * 1.45,
+      alpha: 0,
+      angle: arc.angle + 28,
+      duration: 170,
+      ease: 'Cubic.easeOut',
+      onComplete: () => arc.destroy(),
+    });
+  }
+
+  private spawnLevelUpPillar(): void {
+    const pillar = this.add
+      .rectangle(this.heroSprite.x, this.heroSprite.y - 60, 44, 240, 0xfef08a, 0.45)
+      .setDepth(24);
+    const ring = this.add
+      .circle(this.heroSprite.x, this.heroSprite.y + 8, 18, 0xfacc15, 0.25)
+      .setStrokeStyle(4, 0xfef08a)
+      .setDepth(24);
+    this.tweens.add({
+      targets: pillar,
+      scaleX: 0.1,
+      alpha: 0,
+      duration: 420,
+      ease: 'Cubic.easeOut',
+      onComplete: () => pillar.destroy(),
+    });
+    this.tweens.add({
+      targets: ring,
+      scale: 3.2,
+      alpha: 0,
+      duration: 420,
+      ease: 'Cubic.easeOut',
+      onComplete: () => ring.destroy(),
+    });
   }
 
   private showOnboardingTip(msg: string): void {
@@ -806,15 +983,22 @@ export class PlayScene extends Phaser.Scene {
 
   private syncMusicIntensity(): void {
     const isBoss = this.mode === 'boss';
+    const inVillage = this.activeVillage !== null;
+    const chapterTheme = this.stage?.chapter.id ?? 'chrono-quest';
     const track = isBoss ? 1 : 0;
-    const mode = isBoss ? 'overdrive' : this.timeLeft <= 10 ? 'rush' : 'normal';
+    const mode = isBoss ? 'overdrive' : inVillage ? 'chomp' : this.timeLeft <= 10 ? 'rush' : 'normal';
     const layers: 2 | 3 | 4 = isBoss || this.timeLeft <= 10 ? 4 : this.heroSprite && this.heroSprite.x >= 620 ? 3 : 2;
-    const sig = `${track}:${mode}:${layers}`;
+    // Dynamically accelerate the final 10-second Hurry-Up tempo (1.00x -> 1.12x) for unmistakable ticking-clock tension!
+    const urgentRate = mode === 'rush' ? 1 + Math.min(1, Math.max(0, (10 - this.timeLeft) / 10)) * 0.12 : 1;
+    const rateBucket = Math.round(urgentRate * 25) / 25;
+    const sig = `${chapterTheme}:${track}:${mode}:${layers}:${rateBucket}`;
     if (sig === this.lastMusicState) return;
     this.lastMusicState = sig;
+    this.kit.audio.music.setTheme(chapterTheme);
     this.kit.audio.music.setTrack(track);
     this.kit.audio.music.setMode(mode);
     this.kit.audio.music.setLayers(layers);
+    this.kit.audio.music.setRate(rateBucket);
   }
 
   update(_time: number, delta: number): void {
@@ -862,7 +1046,10 @@ export class PlayScene extends Phaser.Scene {
     const vec = this.inputCtrl.vector();
     let vx = vec.x;
     let vy = vec.y;
-    if (Math.hypot(vx, vy) > 0.1) this.dashDir = { x: vx, y: vy };
+    if (Math.hypot(vx, vy) > 0.1) {
+      this.dashDir = { x: vx, y: vy };
+      this.dismissVisualControlsGuide();
+    }
     if (this.dashTimeLeft > 0) {
       vx = this.dashDir.x;
       vy = this.dashDir.y;
@@ -997,35 +1184,83 @@ export class PlayScene extends Phaser.Scene {
     this.arenaBossVolleyCount = 0;
     const bossName = this.currentBossDisplayName();
     const bg = addA(this.add.graphics(), 40);
-    bg.fillStyle(0x0b0614, 1);
+    bg.fillStyle(0x09050f, 1);
     bg.fillRect(0, 0, width, height);
     bg.fillStyle(ch.arenaWall, 1);
     bg.fillRect(0, 84, width, ARENA_GROUND_Y - 84);
-    bg.fillStyle(ch.arenaWindow, 0.55);
+
+    // 16-bit stone masonry brick pattern on throne room wall
+    for (let row = 0; row * 36 + 84 < ARENA_GROUND_Y; row++) {
+      const y = 84 + row * 36;
+      const offset = (row % 2) * 36;
+      bg.lineStyle(2, 0x09050f, 0.28);
+      bg.lineBetween(0, y, width, y);
+      for (let x = offset; x < width; x += 72) {
+        bg.lineBetween(x, y, x, Math.min(y + 36, ARENA_GROUND_Y));
+        if ((x + row * 17) % 144 === 0) {
+          bg.fillStyle(0xffffff, 0.035);
+          bg.fillRect(x + 3, y + 3, 66, 30);
+        }
+      }
+    }
+
+    // Gothic stained-glass window with volumetric light shaft
+    bg.fillStyle(ch.arenaAccent, 0.09);
+    bg.fillTriangle(ARENA_BOSS_X - 90, 175, ARENA_BOSS_X + 90, 175, ARENA_BOSS_X - 240, ARENA_GROUND_Y);
+    bg.fillTriangle(ARENA_BOSS_X + 90, 175, ARENA_BOSS_X - 240, ARENA_GROUND_Y, ARENA_BOSS_X + 20, ARENA_GROUND_Y);
+    bg.fillStyle(ch.arenaWindow, 0.65);
     bg.fillRoundedRect(ARENA_BOSS_X - 95, 160, 190, 320, { tl: 95, tr: 95, bl: 0, br: 0 });
-    bg.lineStyle(6, ch.arenaAccent, 0.85);
+    bg.lineStyle(4, 0x09050f, 0.45);
+    bg.lineBetween(ARENA_BOSS_X, 162, ARENA_BOSS_X, 480);
+    bg.lineBetween(ARENA_BOSS_X - 92, 310, ARENA_BOSS_X + 92, 310);
+    bg.lineStyle(6, ch.arenaAccent, 0.9);
     bg.strokeRoundedRect(ARENA_BOSS_X - 95, 160, 190, 320, { tl: 95, tr: 95, bl: 0, br: 0 });
 
+    // Carved stone pillars with base plinths and crown trim
     for (const px of [200, 480, 760, 1180]) {
-      bg.fillStyle(0x000000, 0.25);
-      bg.fillRect(px - 22, 84, 44, ARENA_GROUND_Y - 84);
-      bg.fillStyle(ch.arenaAccent, 0.35);
-      bg.fillRect(px - 26, ARENA_GROUND_Y - 22, 52, 22);
+      bg.fillStyle(0x09050f, 0.42);
+      bg.fillRect(px - 26, 84, 52, ARENA_GROUND_Y - 84);
+      bg.fillStyle(0xffffff, 0.07);
+      bg.fillRect(px - 18, 84, 10, ARENA_GROUND_Y - 84);
+      bg.fillStyle(ch.arenaAccent, 0.48);
+      bg.fillRect(px - 30, ARENA_GROUND_Y - 24, 60, 24);
+      bg.fillRect(px - 30, 84, 60, 16);
     }
 
+    // Ornate checkered marble throne floor + glowing rune border
     bg.fillStyle(ch.arenaFloor, 1);
     bg.fillRect(0, ARENA_GROUND_Y, width, height - ARENA_GROUND_Y);
-    bg.fillStyle(ch.arenaAccent, 0.75);
+    bg.fillStyle(0x09050f, 0.6);
+    bg.fillRect(0, ARENA_GROUND_Y - 3, width, 12);
+    bg.fillStyle(ch.arenaAccent, 0.9);
     bg.fillRect(0, ARENA_GROUND_Y, width, 6);
     for (let x = 0; x < width; x += 64) {
-      bg.fillStyle(0xffffff, 0.04);
-      bg.fillRect(x, ARENA_GROUND_Y + 6, 32, 32);
-      bg.fillRect(x + 32, ARENA_GROUND_Y + 38, 32, 32);
+      bg.fillStyle(0xffffff, 0.055);
+      bg.fillRect(x, ARENA_GROUND_Y + 8, 32, 30);
+      bg.fillRect(x + 32, ARENA_GROUND_Y + 38, 32, 30);
     }
 
+    // Pixel-art wall torches with flickering warm halo
     for (const tx of [200, 480, 760]) {
-      const flame = addA(this.add.circle(tx, 260, 12, ch.arenaAccent, 0.9), 42);
-      this.tweens.add({ targets: flame, scale: 1.35, alpha: 0.65, duration: 220, yoyo: true, repeat: -1 });
+      const halo = addA(this.add.circle(tx, 252, 46, ch.arenaAccent, 0.16), 41);
+      addA(this.add.image(tx, 266, 'px-torch').setScale(1.15), 42);
+      this.tweens.add({ targets: halo, scale: 1.24, alpha: 0.28, duration: 240, yoyo: true, repeat: -1 });
+    }
+
+    // Drifting throne-room embers
+    for (let i = 0; i < 12; i++) {
+      const ex = 120 + ((i * 97) % (width - 200));
+      const ey = ARENA_GROUND_Y - 20 - ((i * 53) % 240);
+      const ember = addA(this.add.circle(ex, ey, i % 2 === 0 ? 3 : 2, ch.arenaAccent, 0.65), 43);
+      this.tweens.add({
+        targets: ember,
+        y: ey - 60,
+        x: ex + (i % 2 === 0 ? 22 : -22),
+        alpha: 0.08,
+        duration: 1400 + (i % 4) * 320,
+        delay: i * 110,
+        repeat: -1,
+      });
     }
 
     if (!this.isBossRush) {
@@ -1518,6 +1753,7 @@ export class PlayScene extends Phaser.Scene {
     this.tweens.add({ targets: this.arenaBoss, x: ARENA_BOSS_X + 26, duration: 75, yoyo: true });
 
     this.fx.shake(isDashing ? 0.55 : 0.35);
+    this.spawnSlashArc(ARENA_BOSS_X - 34, ARENA_BOSS_Y - 12, -0.15, isDashing ? 1.85 : 1.35, isDashing ? 0xfacc15 : 0x38bdf8, true);
     void this.fx.hitStop(isDashing ? 75 : 45);
     const multTag = hitMult > 1.01 ? ` (${hitMult.toFixed(1)}x!)` : '';
     this.popArenaText(
@@ -1734,6 +1970,8 @@ export class PlayScene extends Phaser.Scene {
 
     const midX = (this.heroSprite.x + e.sprite.x) / 2;
     const midY = (this.heroSprite.y + e.sprite.y) / 2;
+    const slashAngle = Phaser.Math.Angle.Between(this.heroSprite.x, this.heroSprite.y, e.sprite.x, e.sprite.y);
+    this.spawnSlashArc(midX, midY, slashAngle, isDashing || res.critTriggered ? 1.35 : 1.05, res.critTriggered || isDashing ? 0xfacc15 : 0x38bdf8, false);
 
     this.fx.burst(midX, midY, { color: res.critTriggered || isDashing || res.oneShot ? 0xfacc15 : 0xf43f5e, count: isDashing ? 18 : 14, speed: 320, lifespanMs: 360 });
     const dmgLabel = res.critTriggered
@@ -1833,6 +2071,7 @@ export class PlayScene extends Phaser.Scene {
 
       if (levelsGained > 0) {
         this.kit.audio.sfx('medal');
+        this.spawnLevelUpPillar();
         this.fx.flash(0xfacc15, 130);
         this.fx.burst(this.heroSprite.x, this.heroSprite.y, { color: 0xfacc15, count: 22, speed: 340, lifespanMs: 500 });
         this.fx.popText(this.heroSprite.x, this.heroSprite.y - 54, `${this.kit.t('levelUp')} LV ${this.hero.level}`, {

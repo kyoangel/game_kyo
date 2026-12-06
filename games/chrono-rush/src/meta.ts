@@ -577,7 +577,7 @@ export function computeCrystalReward(
     params.kills * BALANCE.crystalPerKill +
     Math.round(bossDamagePct * BALANCE.crystalBossDamageMax) +
     clearBonus;
-  return Math.max(5, Math.round(base * greedMult));
+  return Math.max(3, Math.round(base * greedMult));
 }
 
 export function computeScore(params: { level: number; kills: number; bossHpRatio: number; bossSlain: boolean; loop: number; timeLeft: number }): number {

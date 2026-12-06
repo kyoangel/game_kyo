@@ -41,6 +41,8 @@ export interface GameAudio {
     stop(): void;
     setLayers(n: 1 | 2 | 3 | 4): void;
     setMode(mode: MusicMode): void;
+    /** Optional theme suffix (e.g. chapter id) so `music-<mode>-<theme>` plays when present, falling back to `music-<mode>`. */
+    setTheme(theme: string | null): void;
     /** Playback rate of the sampled music loop (tempo and pitch together), clamped to 0.5..2; kept across loops. */
     setRate(rate: number): void;
     nextTrack(): void;
@@ -99,6 +101,7 @@ export function createGameAudio(save: SaveData, ctxFactory: () => AudioContext |
   const layerGains: GainNode[] = [];
   let layers = 1;
   let mode: MusicMode = 'normal';
+  let theme: string | null = null;
   let rate = 1;
   let trackIdx = 0;
   let timer: ReturnType<typeof setInterval> | null = null;
@@ -278,7 +281,9 @@ export function createGameAudio(save: SaveData, ctxFactory: () => AudioContext |
   function syncMusic(): void {
     if (!ctx || !unlocked || !wantMusic) return;
     try {
-      const name = `music-${mode}`;
+      const themedName = theme ? `music-${mode}-${theme}` : null;
+      const baseName = `music-${mode}`;
+      const name = themedName && bank?.get(themedName) ? themedName : baseName;
       const buf = bank?.get(name);
       if (buf) {
         stopTimer();
@@ -343,6 +348,11 @@ export function createGameAudio(save: SaveData, ctxFactory: () => AudioContext |
         mode = next;
         if (chompBoundary) stepIdx = 0;
         applyLayerGains(true);
+        syncMusic();
+      },
+      setTheme(next) {
+        if (next === theme) return;
+        theme = next;
         syncMusic();
       },
       nextTrack() {

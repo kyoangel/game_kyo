@@ -35,17 +35,25 @@ describe('chrono-rush 3 chapters (Loop 1..15) balance & structure', () => {
   const weapons = WEAPON_CATALOG.map((w) => w.id);
   const armors = ARMOR_CATALOG.map((a) => a.id);
 
-  it('maps loops 1..25 into 5 distinct chapters and uses True Mode prefix with I..V numerals on cycle 2+', () => {
+  it('interleaves all 5 distinct worlds across Loops 1..25 (1/6/11/16/21 = Ch.1, 2/7/12/17/22 = Ch.2...) and uses True Mode on cycle 2+', () => {
+    // Loops 1..5 showcase all 5 distinct worlds & bosses immediately (Evo I)
     expect(getChapterForLoop(1)).toMatchObject({ chapter: { id: 'chrono-quest' }, roman: 'I', isTrueMode: false, isFinale: false });
-    expect(getChapterForLoop(5)).toMatchObject({ chapter: { id: 'chrono-quest' }, roman: 'V', isTrueMode: false, isFinale: true });
-    expect(getChapterForLoop(6)).toMatchObject({ chapter: { id: 'frost-chronicle' }, roman: 'I', isTrueMode: false, isFinale: false });
-    expect(getChapterForLoop(11)).toMatchObject({ chapter: { id: 'inferno-saga' }, roman: 'I', isTrueMode: false, isFinale: false });
-    expect(getChapterForLoop(16)).toMatchObject({ chapter: { id: 'cyber-neon' }, roman: 'I', isTrueMode: false, isFinale: false });
-    expect(getChapterForLoop(21)).toMatchObject({ chapter: { id: 'celestial-fall' }, roman: 'I', isTrueMode: false, isFinale: false });
+    expect(getChapterForLoop(2)).toMatchObject({ chapter: { id: 'frost-chronicle' }, roman: 'I', isTrueMode: false, isFinale: false });
+    expect(getChapterForLoop(3)).toMatchObject({ chapter: { id: 'inferno-saga' }, roman: 'I', isTrueMode: false, isFinale: false });
+    expect(getChapterForLoop(4)).toMatchObject({ chapter: { id: 'cyber-neon' }, roman: 'I', isTrueMode: false, isFinale: false });
+    expect(getChapterForLoop(5)).toMatchObject({ chapter: { id: 'celestial-fall' }, roman: 'I', isTrueMode: false, isFinale: false });
+    // Every +5 loops escalates the same world/boss to Evo II..V
+    expect(getChapterForLoop(6)).toMatchObject({ chapter: { id: 'chrono-quest' }, roman: 'II', isTrueMode: false, isFinale: false });
+    expect(getChapterForLoop(7)).toMatchObject({ chapter: { id: 'frost-chronicle' }, roman: 'II', isTrueMode: false, isFinale: false });
+    expect(getChapterForLoop(11)).toMatchObject({ chapter: { id: 'chrono-quest' }, roman: 'III', isTrueMode: false, isFinale: false });
+    expect(getChapterForLoop(16)).toMatchObject({ chapter: { id: 'chrono-quest' }, roman: 'IV', isTrueMode: false, isFinale: false });
+    expect(getChapterForLoop(21)).toMatchObject({ chapter: { id: 'chrono-quest' }, roman: 'V', isTrueMode: false, isFinale: true });
+    expect(getChapterForLoop(22)).toMatchObject({ chapter: { id: 'frost-chronicle' }, roman: 'V', isTrueMode: false, isFinale: true });
     expect(getChapterForLoop(25)).toMatchObject({ chapter: { id: 'celestial-fall' }, roman: 'V', isTrueMode: false, isFinale: true });
     // Cycle 2+ (Hard / True Mode) prefixes chapter with "真・" / "TRUE " and resets Roman numerals to I..V!
     expect(getChapterForLoop(26)).toMatchObject({ chapter: { id: 'chrono-quest' }, chapterNumber: 6, roman: 'I', isTrueMode: true, isFinale: false });
-    expect(getChapterForLoop(30)).toMatchObject({ chapter: { id: 'chrono-quest' }, chapterNumber: 6, roman: 'V', isTrueMode: true, isFinale: true });
+    expect(getChapterForLoop(27)).toMatchObject({ chapter: { id: 'frost-chronicle' }, chapterNumber: 7, roman: 'I', isTrueMode: true, isFinale: false });
+    expect(getChapterForLoop(46)).toMatchObject({ chapter: { id: 'chrono-quest' }, chapterNumber: 6, roman: 'V', isTrueMode: true, isFinale: true });
     expect(getChapterForLoop(50)).toMatchObject({ chapter: { id: 'celestial-fall' }, chapterNumber: 10, roman: 'V', isTrueMode: true, isFinale: true });
     expect(getChapterForLoop(51)).toMatchObject({ chapter: { id: 'chrono-quest' }, chapterNumber: 11, roman: 'I', isTrueMode: true, isFinale: false });
     expect(formatChapterTitle('時光勇者傳', false, '真・')).toBe('時光勇者傳');
@@ -68,6 +76,9 @@ describe('chrono-rush 3 chapters (Loop 1..15) balance & structure', () => {
     expect(getCycleForLoop(50)).toBe(1);
     expect(getCycleForLoop(51)).toBe(2);
     expect(getLoopForCycleCell(0, 0, 1)).toBe(1);
+    expect(getLoopForCycleCell(0, 0, 2)).toBe(6);
+    expect(getLoopForCycleCell(0, 1, 1)).toBe(2);
+    expect(getLoopForCycleCell(0, 1, 2)).toBe(7);
     expect(getLoopForCycleCell(0, 4, 5)).toBe(25);
     expect(getLoopForCycleCell(1, 0, 1)).toBe(26);
     expect(getLoopForCycleCell(1, 4, 5)).toBe(50);
@@ -240,14 +251,14 @@ describe('chrono-rush 3 chapters (Loop 1..15) balance & structure', () => {
       { level: 18, kills: 15, bossHpRatio: 0, bossSlain: true, loop: 7 },
       { ...defaultMeta().ranks, gold: 2 },
     );
-    expect(loop7).toBeGreaterThanOrEqual(80);
-    expect(loop7).toBeLessThanOrEqual(160);
+    expect(loop7).toBeGreaterThanOrEqual(40);
+    expect(loop7).toBeLessThanOrEqual(80);
 
     const loop15MaxGreed = computeCrystalReward(
       { level: 26, kills: 20, bossHpRatio: 0, bossSlain: true, loop: 15 },
       { ...defaultMeta().ranks, gold: 8 },
     );
-    expect(loop15MaxGreed).toBeLessThanOrEqual(280);
+    expect(loop15MaxGreed).toBeLessThanOrEqual(140);
   });
 
   it('provides specific actionable coaching hints on defeat or timeout', () => {

@@ -107,11 +107,11 @@ export const BALANCE = {
   },
   mobRewardScale: (loop: number): number => 1 + (loop - 1) * 0.28,
 
-  // Crystal economy (sqrt curve prevents runaway inflation at Loop 15+)
-  crystalPerLevel: 1.0,
-  crystalPerKill: 0.6,
-  crystalBossDamageMax: 14,
-  crystalBossClear: (loop: number): number => 16 + Math.round(Math.sqrt(Math.max(1, loop)) * 16),
+  // Crystal economy (sqrt curve prevents runaway inflation; paced for meaningful long-term camp progression)
+  crystalPerLevel: 0.5,
+  crystalPerKill: 0.3,
+  crystalBossDamageMax: 7,
+  crystalBossClear: (loop: number): number => 8 + Math.round(Math.sqrt(Math.max(1, loop)) * 8),
   greedBonusPerRank: 0.12,
 } as const;
 
