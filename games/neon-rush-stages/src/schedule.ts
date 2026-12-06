@@ -1,6 +1,9 @@
 import { fallSpeed, speedBoost } from './difficulty.ts';
 import { firstDeadEnd, PLAYER_Y, type Scheduled } from './fairness.ts';
-import { planWave, SPAWN_Y, waveKindAt, type WaveKind } from './waves.ts';
+import { patternFor, phaseIndexAt, planPattern } from './bossScript.ts';
+import { applyStageClouds } from './stageClouds.ts';
+import { bossStartClock, stageEndClock, type StageDef } from './stages.ts';
+import { planWave, SPAWN_Y, waveKindAt, type Plan, type WaveKind } from './waves.ts';
 
 export type { Scheduled };
 
@@ -11,6 +14,8 @@ export interface DifficultyOptions {
   speedMul?: number;
   intervalMul?: number;
   startT?: number;
+  /** Stage mode: waves stop at the boss, the boss script runs, then nothing more is planned. */
+  stage?: StageDef;
 }
 /** Waves are planned this far beyond `untilT`; those spawns stay removable until emitted. */
 const LOOKAHEAD = 5;
@@ -30,6 +35,8 @@ export class SpawnScheduler {
   private gapX: number | undefined;
   private committed: Scheduled[] = [];
   private buffer: Entry[] = [];
+  private bossPhase = -1;
+  private bossStep = 0;
 
   private readonly rng: () => number;
   private readonly width: number;
@@ -54,7 +61,12 @@ export class SpawnScheduler {
     const out: Scheduled[] = [];
     const keep: Entry[] = [];
     for (const e of this.buffer) {
-      if (e.at < untilT) out.push({ at: e.at, x: e.x, w: e.w, h: e.h, speedMul: e.speedMul });
+      if (e.at < untilT) {
+        out.push({
+          at: e.at, x: e.x, w: e.w, h: e.h, speedMul: e.speedMul,
+          ...(e.drift ? { drift: e.drift } : {}), ...(e.bolt ? { bolt: true as const } : {}),
+        });
+      }
       else keep.push(e);
     }
     this.buffer = keep;
@@ -80,14 +92,45 @@ export class SpawnScheduler {
   }
 
   private planOne(): void {
-    let kind: WaveKind = this.fillerNext ? 'rain' : waveKindAt(this.planEnd);
-    if (this.fillerNext) this.fillerNext = false;
-    else if (kind !== 'rain' && kind !== 'rainHeavy') this.fillerNext = true;
-    const plan = planWave(kind, this.planEnd, this.rng, this.width, this.gapX, this.opts.intervalMul ?? 1);
+    const stage = this.opts.stage;
+    let plan: Plan;
+    let isWall: boolean;
+    let limit = Infinity;
+    if (stage && this.planEnd >= stageEndClock(stage)) {
+      this.planEnd = Infinity; // stage over: nothing more is planned
+      return;
+    }
+    if (stage && this.planEnd >= bossStartClock(stage)) {
+      const bossT = this.planEnd - bossStartClock(stage);
+      const pi = phaseIndexAt(stage.boss, bossT);
+      if (pi !== this.bossPhase) {
+        this.bossPhase = pi;
+        this.bossStep = 0;
+        const rest = stage.boss.phases[pi]!.rest;
+        if (rest > 0) {
+          this.planEnd += rest;
+          return;
+        }
+      }
+      const id = patternFor(stage.boss, pi, this.bossStep++);
+      const bp = planPattern(id, this.planEnd, this.rng, this.width, this.gapX, this.opts.intervalMul ?? 1);
+      plan = { ...bp, spawns: bp.spawns.map((sp) => ({ ...sp, speedMul: sp.speedMul * stage.boss.speedMul })) };
+      isWall = bp.wall;
+      limit = stageEndClock(stage);
+    } else {
+      let kind: WaveKind = this.fillerNext ? 'rain' : waveKindAt(this.planEnd);
+      if (this.fillerNext) this.fillerNext = false;
+      else if (kind !== 'rain' && kind !== 'rainHeavy') this.fillerNext = true;
+      plan = planWave(kind, this.planEnd, this.rng, this.width, this.gapX, this.opts.intervalMul ?? 1);
+      isWall = kind === 'wall';
+      if (stage) limit = bossStartClock(stage);
+    }
     if (plan.gapX !== undefined) this.gapX = plan.gapX;
-    const isWall = kind === 'wall';
-    const fresh: Entry[] = plan.spawns.map((sp) => ({ ...sp, at: this.planEnd + sp.at, wall: isWall }));
-    this.planEnd += plan.duration;
+    const start = this.planEnd;
+    const abs = plan.spawns.map((sp) => ({ ...sp, at: start + sp.at })).filter((sp) => sp.at < limit);
+    const shaped = stage ? applyStageClouds(abs, isWall, stage.clouds) : abs;
+    const fresh: Entry[] = shaped.map((sp) => ({ ...sp, wall: isWall }));
+    this.planEnd = Math.min(start + plan.duration, limit);
     this.buffer.push(...fresh);
     if (this.validate && fresh.length > 0) this.prune(fresh);
   }
