@@ -64,7 +64,8 @@ export function firstDeadEnd(
     const ks = Math.ceil(s.at / DT);
     if (ks > kEnd) continue;
     const reach = (PLAYER_HITBOX_W + s.h * HIT_SCALE) / 2;
-    const half = (s.w * HIT_SCALE) / 2 + PLAYER_HITBOX_W / 2 + SAFETY;
+    // A swaying cloud sweeps +-amp sideways; widening by the full amplitude over-covers (screen clamping only shrinks it), so it is conservative.
+    const half = (s.w * HIT_SCALE) / 2 + PLAYER_HITBOX_W / 2 + SAFETY + (s.drift?.amp ?? 0);
     // y(k) = SPAWN_Y + speedMul * (D[k] - D[ks]); monotonic in k, find the band [first, last].
     const yAt = (k: number): number => SPAWN_Y + s.speedMul * sm * (D[k]! - D[ks]!);
     let a = ks;
