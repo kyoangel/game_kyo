@@ -3,28 +3,17 @@ import { artImage, usedArtKeys } from './art.ts';
 import { addButton, cssColor, getKit, landscapeFont, markButtonTap, textResolution, type Kit, type TitleExtrasContext } from '@gf/game-kit';
 import { renderBoostBar } from './boostBar.ts';
 import { emptyBoosts, toggleBoost, sanitizeBoosts, type RunBoosts } from './boosts.ts';
-import { mergeMedals } from './medals.ts';
 import { missionLabel } from './missionLabel.ts';
 import { missionReward, missionTarget, rankProgress, sanitizeMissions, swapCost, swapMission, type MissionState } from './missions.ts';
 import { drawCurrencyIcon, ensureUiTextures } from './playArt.ts';
 import { browserTiltEnv, detectTilt, requestTilt } from './tiltSensor.ts';
-import { availableTiers, sanitizeStartTier, type StartTier } from './progression.ts';
 import { migrateWorkshop, sanitizeWorkshop, shieldCapacity } from './workshop.ts';
 
-const TIERS: Array<{ id: StartTier; key: string }> = [
-  { id: 'none', key: 'tier.none' },
-  { id: 'bronze', key: 'tierChip.bronze' },
-  { id: 'silver', key: 'tierChip.silver' },
-  { id: 'gold', key: 'tierChip.gold' },
-];
-
-/** Title extras: start-tier chips and the three active missions with skip buttons. */
+/** Title extras: the boost strip and the three active missions with skip buttons. */
 export function ddTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): void {
   const kit = getKit(scene);
   const { theme } = kit;
   let objs: Phaser.GameObjects.GameObject[] = [];
-  let medals: string[] = [];
-  let tier: StartTier = 'none';
   let missions: MissionState | null = null;
   let coins = 0;
   let boosts: RunBoosts = emptyBoosts();
@@ -62,7 +51,6 @@ export function ddTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): voi
     for (const o of objs) o.destroy();
     objs = [];
     const ms = missions;
-    const enabled = availableTiers(medals);
 
     // Top-center star coin balance: clear of the site's top-left back icon and the top-right icon buttons.
     const balTxt = txt(0, 60, String(coins), 32, 0xffe14d, 0);
@@ -100,40 +88,6 @@ export function ddTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): voi
       },
     });
     objs.push(...barObjs);
-
-    // Start chips
-    // Landscape: 2x2 grid under the boost buttons in the left column.
-    const chipCx = (i: number): number => (land ? leftCx + (i % 2 === 0 ? -106 : 106) : ctx.width / 2 + (i - 1.5) * 162);
-    const chipCy = (i: number): number => (land ? ctx.extrasTop + 76 + 3 * 72 + 56 + Math.floor(i / 2) * 76 : ctx.below + 24);
-    TIERS.forEach((tr, i) => {
-      const on = enabled.includes(tr.id);
-      const sel = on && tier === tr.id;
-      const btn = addButton(scene, chipCx(i), chipCy(i), kit.t(tr.key), {
-        width: land ? 204 : 150, height: land ? 62 : 46, fontSize: fs(21),
-        fill: sel ? theme.accent : on ? theme.primary : theme.muted,
-        textColor: sel ? 0x1a1033 : 0xffffff,
-        // a dark stroke on dark text smears into a blurry blob: selected chips have no stroke
-        strokeThickness: sel ? 0 : 4,
-        onClick: () => {
-          if (!on) {
-            toast(kit.t(`tierLocked.${tr.id}`));
-            return;
-          }
-          if (tier === tr.id) return;
-          tier = tr.id;
-          const v = tr.id;
-          persist(() => kit.save.setJSON('startTier', v));
-          render();
-        },
-      });
-      // Long labels (e.g. "Silver start" on wide fallback fonts) step the font down so they stay inside the chip.
-      const label = btn.list[1] as Phaser.GameObjects.Text;
-      const maxW = (land ? 204 : 150) - 14;
-      for (let size = fs(21); label.width > maxW && size > 15; size--) label.setFontSize(size - 1);
-      if (!on) btn.setAlpha(0.4);
-      objs.push(btn);
-      if (!on) objs.push(drawLock(scene, chipCx(i) + (land ? 86 : 62), chipCy(i) - (land ? 20 : 14)));
-    });
 
     // Tilt on/off icon next to mute/fullscreen: only on devices that can really deliver tilt readings.
     if (__GK_TEST_HOOKS__) (window as unknown as { __ddTitle?: object }).__ddTitle = { tiltToggle: tiltAvail, control };
@@ -248,8 +202,6 @@ export function ddTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): voi
 
   void load(kit).then((s) => {
     if (!scene.sys.isActive()) return;
-    medals = s.medals;
-    tier = s.tier;
     missions = s.missions;
     coins = s.coins;
     boosts = s.boosts;
@@ -265,20 +217,6 @@ export function ddTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): voi
   });
 }
 
-/** Small drawn padlock (no emoji/font dependency) for locked start chips. */
-function drawLock(scene: Phaser.Scene, x: number, y: number): Phaser.GameObjects.Graphics {
-  const g = scene.add.graphics({ x, y });
-  g.fillStyle(0x1a1033, 0.9);
-  g.fillCircle(0, 0, 13);
-  g.lineStyle(3, 0xffffff, 1);
-  g.beginPath();
-  g.arc(0, -2, 5, Math.PI, 0, false);
-  g.strokePath();
-  g.fillStyle(0xffffff, 1);
-  g.fillRoundedRect(-6, -2, 12, 9, 2);
-  return g;
-}
-
 /** One-time refund of star coins spent on upgrades removed in v3.8.0 (Daredevil, Longer Chomp). */
 async function refundRetiredUpgrades(kit: Kit): Promise<void> {
   const m = migrateWorkshop(await kit.save.getJSON<unknown>('workshop', {}));
@@ -288,25 +226,20 @@ async function refundRetiredUpgrades(kit: Kit): Promise<void> {
 }
 
 async function load(kit: Kit): Promise<{
-  medals: string[]; tier: StartTier; missions: MissionState; coins: number;
+  missions: MissionState; coins: number;
   boosts: RunBoosts; shieldCap: number; fresh: boolean; control: 'drag' | 'tilt';
 }> {
   await refundRetiredUpgrades(kit);
-  const [rawMedals, rawTier, rawMissions, coins, rawControl, rawWs, rawBoosts] = await Promise.all([
-    kit.save.getJSON<unknown>('medals', []),
-    kit.save.getJSON<unknown>('startTier', 'none'),
+  const [rawMissions, coins, rawControl, rawWs, rawBoosts] = await Promise.all([
     kit.save.getJSON<unknown>('missions', null),
     kit.save.getNumber('coins', 0),
     kit.save.getJSON<unknown>('control', 'drag'),
     kit.save.getJSON<unknown>('workshop', {}),
     kit.save.getJSON<unknown>('boosts', null),
   ]);
-  const medals = mergeMedals(rawMedals, []);
   const shieldCap = shieldCapacity(sanitizeWorkshop(rawWs).shieldStack);
   const missions = sanitizeMissions(rawMissions, Math.random);
   return {
-    medals,
-    tier: sanitizeStartTier(rawTier, medals),
     missions,
     coins: Math.max(0, Math.floor(coins)),
     boosts: sanitizeBoosts(rawBoosts, shieldCap),

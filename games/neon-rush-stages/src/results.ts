@@ -2,17 +2,16 @@ import Phaser from 'phaser';
 import { addButton, cssColor, getKit, type Kit, type ResultsContext } from '@gf/game-kit';
 import { renderBoostBar } from './boostBar.ts';
 import { sanitizeBoosts, toggleBoost, type RunBoosts } from './boosts.ts';
-import { formatTime, sanitizeOwned } from './format.ts';
-import { mergeMedals } from './medals.ts';
+import { sanitizeOwned } from './format.ts';
 import { drawCurrencyIcon } from './playArt.ts';
 import { emptyStats, sanitizeMissions } from './missions.ts';
-import { sanitizeAssist, sanitizeStartTier } from './progression.ts';
+import { sanitizeAssist } from './progression.ts';
 import { RUN_STATE_KEY, type RunState } from './runState.ts';
+import { sanitizeStageSave } from './stageSave.ts';
 import { settleRun, type Goal, type Saved, type Settled } from './settle.ts';
 import { sanitizeWorkshop, shieldCapacity } from './workshop.ts';
-import { nextGoal } from './goalBar.ts';
 
-const EMPTY: RunState = { clock: 0, seconds: 0, stars: 0, medals: [], startTier: 'none', stats: emptyStats() };
+const EMPTY: RunState = { stage: 1, outcome: 'fail', clock: 0, seconds: 0, stars: 0, stats: emptyStats() };
 const BAR_W = 440;
 const BAR_H = 14;
 
@@ -62,11 +61,9 @@ export function ddResults(scene: Phaser.Scene, ctx: ResultsContext): void {
     });
   };
 
-  // Immediate: how close the next medal was (the kit already shows the run time); past the top medal, plain survived time.
-  const next = nextGoal(run.clock, 0);
-  const headline = next.kind === 'medal'
-    ? kit.t('resultNext').replace('{n}', String(next.remainingSec)).replace('{medal}', kit.t(`medal.${next.id}`))
-    : `${kit.t('survived')} ${formatTime(run.clock)}`;
+  // Immediate: which stage this try was, or the clear banner.
+  const stageName = kit.t('stageBanner').replace('{n}', String(run.stage)) + ' - ' + kit.t('stage.' + run.stage + '.name');
+  const headline = run.outcome === 'clear' ? kit.t('stageClear') : stageName;
   scene.add.text(cx, top + 20, headline, style(kit, 32, theme.text)).setOrigin(0.5);
 
   const save = kit.save;
@@ -74,22 +71,19 @@ export function ddResults(scene: Phaser.Scene, ctx: ResultsContext): void {
     save.getNumber('coins', 0),
     save.getNumber('lossStreak', 0),
     save.getJSON<unknown>('assist', {}),
-    save.getJSON<unknown>('startTier', 'none'),
-    save.getJSON<unknown>('medals', []),
+    save.getJSON<unknown>('stages', null),
     save.getJSON<unknown>('missions', null),
     save.getJSON<unknown>('workshop', {}),
     save.getJSON<unknown>('skins', []),
     save.getJSON<unknown>('boosts', null),
-  ]).then(([coins, streak, rawAssist, rawTier, rawMedals, rawMissions, rawWs, rawSkins, rawBoosts]) => {
-    const savedMedals = mergeMedals(rawMedals, []);
+  ]).then(([coins, streak, rawAssist, rawStages, rawMissions, rawWs, rawSkins, rawBoosts]) => {
     const workshop = sanitizeWorkshop(rawWs);
     const shieldCap = shieldCapacity(workshop.shieldStack);
     const saved: Saved = {
       coins: Math.max(0, Math.floor(coins)),
       lossStreak: Math.max(0, Math.floor(streak)),
       assist: sanitizeAssist(rawAssist),
-      startTier: sanitizeStartTier(rawTier, savedMedals),
-      medals: savedMedals,
+      stages: sanitizeStageSave(rawStages),
       missions: sanitizeMissions(rawMissions, Math.random),
       workshop,
       ownedSkins: sanitizeOwned(rawSkins),
@@ -97,12 +91,12 @@ export function ddResults(scene: Phaser.Scene, ctx: ResultsContext): void {
     const settled = settleRun(run, saved, Math.random);
     const initialBoosts = sanitizeBoosts(rawBoosts, shieldCap);
 
-    // Persist settled progress (coins via credit; medals already saved by PlayScene).
-    credit(settled.coin.coins + settled.missionCoins);
+    // Persist settled progress (coins via credit, stage save, assist, missions).
+    credit(settled.coin.coins + settled.stageCoins + settled.missionCoins);
     chain = chain.then(async () => {
       await save.setNumber('lossStreak', settled.lossStreak);
       await save.setJSON('assist', settled.assist);
-      await save.setJSON('startTier', settled.startTier);
+      await save.setJSON('stages', settled.stages.save);
       await save.setJSON('missions', settled.missions.state);
     });
 
@@ -117,7 +111,12 @@ export function ddResults(scene: Phaser.Scene, ctx: ResultsContext): void {
         completed: settled.missions.completed.map((m) => m.id),
         lossStreak: settled.lossStreak,
         assist: settled.assist,
-        startTier: settled.startTier,
+        stage: run.stage,
+        outcome: run.outcome,
+        stages: settled.stages.save,
+        stageCoins: settled.stageCoins,
+        firstClear: settled.stages.firstClear,
+        unlockedNext: settled.stages.unlockedNext,
       };
     }
 
@@ -127,7 +126,7 @@ export function ddResults(scene: Phaser.Scene, ctx: ResultsContext): void {
   function render(s: Settled, initialBoosts: RunBoosts, shieldCap: number): void {
     const coin = s.coin;
     const mCoins = s.missionCoins;
-    let earnedTotal = coin.coins + mCoins;
+    let earnedTotal = coin.coins + mCoins + s.stageCoins;
     let liveCoins = s.coinsAfter;
     let liveBoosts = initialBoosts;
 
@@ -253,7 +252,7 @@ export function ddResults(scene: Phaser.Scene, ctx: ResultsContext): void {
             used = true;
             credit(coin.coins);
             if (!scene.sys.isActive()) return;
-            earnedTotal = coin.coins * 2 + mCoins;
+            earnedTotal = coin.coins * 2 + mCoins + s.stageCoins;
             liveCoins += coin.coins;
             paintBalancePill();
             bonusHook?.(coin.coins);
