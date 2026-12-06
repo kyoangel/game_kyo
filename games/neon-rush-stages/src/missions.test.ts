@@ -14,7 +14,7 @@ const stats = (o: Partial<RunStats> = {}): RunStats => ({ ...emptyStats(), ...o 
 const state = (active: Mission[], stars = 0): MissionState => ({ active, stars, rank: rankFromStars(stars), completedCount: 0 });
 
 describe('pool', () => {
-  it('has the 8 templates with the spec targets and scopes', () => {
+  it('has the 10 templates with the spec targets and scopes', () => {
     expect(MISSION_POOL.map((d) => [d.id, ...d.targets, d.scope])).toEqual([
       ['nearMiss', 10, 25, 50, 'total'],
       ['survive', 20, 45, 75, 'run'],
@@ -24,6 +24,8 @@ describe('pool', () => {
       ['chompEat', 5, 12, 20, 'run'],
       ['rush', 1, 2, 4, 'total'],
       ['runs', 3, 6, 10, 'total'],
+      ['bossReach', 2, 4, 8, 'total'],
+      ['bossClear', 1, 2, 4, 'total'],
     ]);
   });
   it('missionTarget reads the tier column', () => {
@@ -68,7 +70,7 @@ describe('drawMission / initialMissions', () => {
   });
   it('picks uniformly among remaining templates (pool order)', () => {
     expect(drawMission([], 1, () => 0).id).toBe('nearMiss');
-    expect(drawMission([], 1, () => 0.9999).id).toBe('runs');
+    expect(drawMission([], 1, () => 0.9999).id).toBe('bossClear');
   });
   it('initial state: 3 distinct tier-1 missions, rank 1, no stars', () => {
     const s = initialMissions(seq(0.1, 0.5, 0.9));
@@ -233,7 +235,7 @@ describe('sanitizeMissions', () => {
     const s = sanitizeMissions({
       active: [{ id: 'shieldBreak', tier: 1, progress: 2, done: true }, { id: 'chompEat', tier: 2, progress: 50 }, { id: 'runs', tier: 1, progress: 1 }],
       stars: 12, completedCount: 4, day: '2020-01-01', swapsUsed: 3,
-    }, seq(0.5));
+    }, seq(0.3));
     expect(Object.keys(s).sort()).toEqual(['active', 'completedCount', 'rank', 'stars']);
     expect(s.active).toHaveLength(3);
     expect(s.active.map((m) => m.id)).not.toContain('shieldBreak');
@@ -241,5 +243,17 @@ describe('sanitizeMissions', () => {
     expect(s.active[1]).toEqual({ id: 'runs', tier: 1, progress: 1 });
     expect(s.active.every((m) => !('done' in m))).toBe(true);
     expect([s.stars, s.rank, s.completedCount]).toEqual([12, 3, 4]);
+  });
+});
+
+describe('boss missions', () => {
+  it('bossReach and bossClear read the boss flags of a try', () => {
+    const s = stats({ bossReached: 1, bossCleared: 0 });
+    expect([runValue('bossReach', s), runValue('bossClear', s)]).toEqual([1, 0]);
+  });
+  it('are total-scope and complete at their tier target', () => {
+    expect(isComplete({ id: 'bossReach', tier: 1, progress: 1 }, stats({ bossReached: 1 }))).toBe(true);
+    expect(isComplete({ id: 'bossClear', tier: 1, progress: 0 }, stats({ bossCleared: 1 }))).toBe(true);
+    expect(isComplete({ id: 'bossReach', tier: 1, progress: 0 }, stats({ bossReached: 1 }))).toBe(false);
   });
 });

@@ -1,5 +1,6 @@
 export type MissionId =
-  | 'nearMiss' | 'survive' | 'starsTotal' | 'starsRun' | 'shieldBreak' | 'chompEat' | 'rush' | 'runs';
+  | 'nearMiss' | 'survive' | 'starsTotal' | 'starsRun' | 'shieldBreak' | 'chompEat' | 'rush' | 'runs'
+  | 'bossReach' | 'bossClear';
 export type Tier = 1 | 2 | 3;
 export interface MissionDef { id: MissionId; targets: readonly [number, number, number]; scope: 'run' | 'total' }
 
@@ -12,14 +13,17 @@ export const MISSION_POOL: readonly MissionDef[] = [
   { id: 'chompEat', targets: [5, 12, 20], scope: 'run' },
   { id: 'rush', targets: [1, 2, 4], scope: 'total' },
   { id: 'runs', targets: [3, 6, 10], scope: 'total' },
+  { id: 'bossReach', targets: [2, 4, 8], scope: 'total' },
+  { id: 'bossClear', targets: [1, 2, 4], scope: 'total' },
 ];
 
 export interface RunStats {
   nearMisses: number; seconds: number; stars: number;
   shieldBlocks: number; /** Blocks eaten in Chomp mode. */ chompEats: number; rushes: number; runs: number;
+  /** 1 when this try reached the boss. */ bossReached: number; /** 1 when this try cleared the boss. */ bossCleared: number;
 }
 export function emptyStats(): RunStats {
-  return { nearMisses: 0, seconds: 0, stars: 0, shieldBlocks: 0, chompEats: 0, rushes: 0, runs: 0 };
+  return { nearMisses: 0, seconds: 0, stars: 0, shieldBlocks: 0, chompEats: 0, rushes: 0, runs: 0, bossReached: 0, bossCleared: 0 };
 }
 
 export interface Mission { id: MissionId; tier: Tier; progress: number }
@@ -82,6 +86,8 @@ export function runValue(id: MissionId, s: RunStats): number {
     case 'chompEat': return s.chompEats;
     case 'rush': return s.rushes;
     case 'runs': return s.runs;
+    case 'bossReach': return s.bossReached;
+    case 'bossClear': return s.bossCleared;
   }
 }
 
