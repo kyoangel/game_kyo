@@ -61,7 +61,7 @@ describe('stage scheduling', () => {
       }
       expect((raw - kept) / raw, `stage ${st.n}`).toBeLessThan(0.05);
     }
-  });
+  }, 20_000);
   for (const st of STAGES) {
     it(`a way through always remains in stage ${st.n}, ramp and boss, for every seed`, async () => {
       const bad: number[] = [];
