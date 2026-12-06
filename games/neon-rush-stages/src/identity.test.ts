@@ -35,7 +35,7 @@ describe('neon-rush-stages identity', () => {
     expect(await theirs.getNumber('coins', 0)).toBe(99);
   });
   it('the best-score keys differ per game and per format', () => {
-    expect(bestKeyFor('neon-rush-stages', 'progress' as never)).not.toBe(bestKeyFor('dodge-drop', 'time'));
+    expect(bestKeyFor('neon-rush-stages', 'progress')).not.toBe(bestKeyFor('dodge-drop', 'time'));
     expect(bestKeyFor('neon-rush-stages', 'points')).toBe('neon-rush-stages:best');
   });
 });

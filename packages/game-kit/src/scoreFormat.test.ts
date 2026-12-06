@@ -21,3 +21,14 @@ describe('bestKeyFor', () => {
     expect(bestKeyFor('dodge-drop', 'time')).toBe('dodge-drop:bestTime');
   });
 });
+
+describe('progress format', () => {
+  it('shows a plain integer (the game supplies the real text through resultsText)', () => {
+    expect(formatScore(163, 'progress')).toBe('163');
+  });
+  it('has its own best key, so a time or points best is never read as progress', () => {
+    expect(bestKeyFor('neon-rush-stages', 'progress')).toBe('neon-rush-stages:bestProgress');
+    expect(bestKeyFor('dodge-drop', 'time')).toBe('dodge-drop:bestTime');
+    expect(bestKeyFor('dodge-drop', undefined)).toBe('dodge-drop:best');
+  });
+});
