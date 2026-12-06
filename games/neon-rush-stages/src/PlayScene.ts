@@ -28,7 +28,8 @@ import { SpawnScheduler } from './schedule.ts';
 import { dragToDx, PLAYER_Y, STRIP_BOTTOM, STRIP_TOP } from './layout.ts';
 import { FIELD_H, FIELD_W, type Frame } from './frame.ts';
 import { bannerAt } from './stageBanners.ts';
-import { BOSS_LOOKS, BossView } from './bossArt.ts';
+import { BOSS_LOOKS, BossLurk, BossView, prefersReducedMotion, THROW_LEAD } from './bossArt.ts';
+import { nextCue, type CueOut } from './bossThrow.ts';
 import { getFrame } from './frameAccess.ts';
 import { fieldFont, hudAnchors, MIN_PANEL_FONT, MISSION_PANEL_FONT, GOAL_PANEL_FONT, type HudAnchors } from './hudLayout.ts';
 import { missionPanelText } from './missionLabel.ts';
@@ -43,6 +44,8 @@ const W = 720;
 const H = 1280;
 /** Big centre banners (tier start, RUSH, OVERDRIVE) share one slot, below the medal (170) and mission (250) toasts; chomp sits under it. */
 const BANNER_Y = 380;
+/** Boss resting y (field px). */
+const BOSS_REST_Y = 215;
 const CHOMP_BANNER_Y = 520;
 const PLAYER_HALF = 28;
 const KEY_ACCEL = 5000;
@@ -130,6 +133,8 @@ export class PlayScene extends Phaser.Scene {
   private won = false;
   private bossSeen = false;
   private boss: BossView | null = null;
+  private lurk: BossLurk | null = null;
+  private readonly cueOut: CueOut = { at: 0, x: 0 };
   private bossPhaseShown = -1;
 
   private skin: Skin = SKINS[0]!;
@@ -257,6 +262,7 @@ export class PlayScene extends Phaser.Scene {
     this.won = false;
     this.bossSeen = false;
     this.boss = null;
+    this.lurk = null;
     this.bossPhaseShown = -1;
     this.stage = STAGES[0]!;
     this.vel = 0;
@@ -359,6 +365,8 @@ export class PlayScene extends Phaser.Scene {
         textures: () => Object.keys(this.textures.list),
         /** Test hook: art keys actually drawn by this scene. */
         art: () => usedArtKeys(this),
+        /** Test hook: boss throw state (screenshots). */
+        throwInfo: () => ({ trail: this.boss?.trailActive() ?? false, boss: this.boss !== null, lurk: this.lurk !== null }),
         /** Test hook: first-run tutorial state. */
         tutorial: () => ({ visible: this.tutorialOn, kind: this.tutorialKind }),
       } as { god: boolean };
@@ -409,6 +417,7 @@ export class PlayScene extends Phaser.Scene {
       this.nextStar = cfg.startT + starInterval(cfg.luckLevel, this.rng());
       this.shieldHits = cfg.startShieldHits;
       this.chompArmed = cfg.chompArmed;
+      this.lurk = new BossLurk(this, BOSS_LOOKS[this.stage.boss.id], W / 2, prefersReducedMotion());
       this.graceBanner.setText(this.kit.t('stageBanner').replace('{n}', String(this.stage.n)) + '\n' + this.kit.t('stage.' + this.stage.n + '.name'));
       this.buildPlayer();
       this.syncShieldHud();
@@ -720,8 +729,11 @@ export class PlayScene extends Phaser.Scene {
     this.updateChevrons(dt);
     this.updateBlocks(dt);
     if (this.boss) {
-      const open = this.pending.some((q) => q.at >= this.t && q.at - this.t < 0.35);
-      this.boss.update(dt, this.player.x, open);
+      const cue = !this.dead && !this.won && nextCue(this.pending, this.t, THROW_LEAD, this.cueOut);
+      this.boss.setCue(cue, this.cueOut.at, this.cueOut.x);
+      this.boss.update(dt, this.player.x, this.t);
+    } else if (this.lurk && !this.dead) {
+      this.lurk.update(dt, barState(this.stage, this.t).frac, this.t - this.stage.clockStart);
     }
     this.updatePickups(dt);
     if (!this.dead) this.updatePlayerVisual(dt);
@@ -880,6 +892,7 @@ export class PlayScene extends Phaser.Scene {
       if (p.chev === null && t >= p.at - TELEGRAPH) this.acquireChev(p);
       if (t >= p.at) {
         this.spawnBlock(p, t - p.at);
+        this.boss?.release(p.at, p.x);
         if (p.chev) p.chev.active = false;
         if (p.chev) p.chev.img.setVisible(false);
         this.pending[i] = this.pending[this.pending.length - 1]!;
@@ -1365,7 +1378,10 @@ export class PlayScene extends Phaser.Scene {
     if (p.kind === 'boss' && !this.bossSeen) {
       this.bossSeen = true;
       this.stats.bossReached = 1;
-      this.boss = new BossView(this, BOSS_LOOKS[this.stage.boss.id], W / 2);
+      this.lurk?.destroy();
+      this.lurk = null;
+      this.boss = new BossView(this, BOSS_LOOKS[this.stage.boss.id], W / 2, BOSS_REST_Y);
+      this.boss.setPuffBurst((x, y) => this.fx.burst(x, y, { color: 0xffffff, count: 6, speed: 220, lifespanMs: 300 }));
       this.kit.audio.sfx('rush');
     }
     if (p.kind === 'boss' && p.phase !== this.bossPhaseShown) {

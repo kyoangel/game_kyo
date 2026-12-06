@@ -1,6 +1,7 @@
 // games/neon-rush-stages/src/bossArt.ts  (NEW) - original procedural bosses, Phaser Graphics only
 import Phaser from 'phaser';
 import type { BossId } from './bossScript.ts';
+import { entranceY, leanOffset, lurkAlpha, lurkPeek, lurkScale, releasePulse, trailProgress, type Pulse } from './bossThrow.ts';
 
 export interface BossLook {
   id: BossId;
@@ -57,54 +58,254 @@ export function ensureBossTexture(scene: Phaser.Scene, look: BossLook): string {
   return key;
 }
 
-/** Boss on screen: body image + eyes that follow the plane + a mouth that opens before an attack. */
+/** Seconds a throw is telegraphed by the boss (mouth opens, boss leans, streak flies). Matches the old mouth lookahead. */
+export const THROW_LEAD = 0.35;
+const TRAIL_SLOTS = 3;
+const PUFF_SLOTS = 4;
+const PUFF_LIFE = 0.3;
+const TRAIL_FADE = 0.12;
+const MAX_LEAN = 70;
+const ENTRANCE_S = 0.9;
+/** Y where a throw streak ends: just inside the top edge, where the block enters the field. */
+const ENTRY_Y = 10;
+
+export function prefersReducedMotion(): boolean {
+  try {
+    return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+}
+
+interface TrailSlot { active: boolean; at: number; toX: number }
+interface PuffSlot { age: number; x: number; y: number }
+
+/**
+ * Boss on screen: body image + eyes that follow the plane + a mouth that opens before an attack.
+ * Throw cue (cosmetic only): leans toward the next wave's column, opens its mouth, recoils on release and flings a glowing
+ * streak from its mouth to the block's entry point, ending exactly when the block appears (with a puff there).
+ */
 export class BossView {
-  private readonly body: Phaser.GameObjects.Image;
-  private readonly face: Phaser.GameObjects.Graphics;
   private readonly scene: Phaser.Scene;
   private readonly look: BossLook;
   private readonly x: number;
+  private readonly restY: number;
+  private readonly reduced: boolean;
+  private readonly body: Phaser.GameObjects.Image;
+  private readonly face: Phaser.GameObjects.Graphics;
+  private readonly trailG: Phaser.GameObjects.Graphics;
+  private readonly puffG: Phaser.GameObjects.Graphics;
+  private readonly trails: TrailSlot[] = [];
+  private readonly puffs: PuffSlot[] = [];
+  private readonly pulse: Pulse = { sx: 1, sy: 1, dy: 0 };
   private t = 0;
   private flashUntil = 0;
+  private lean = 0;
+  private leanTarget = 0;
+  private leanHoldUntil = 0;
+  private cueActive = false;
+  private mouth = 0;
+  private lastRelease = -10;
+  private sinceRelease = 99;
+  private mouthX = 0;
+  private mouthY = 0;
+  private anyTrail = false;
+  private anyPuff = false;
+  private onPuff: ((x: number, y: number) => void) | null = null;
 
-  constructor(scene: Phaser.Scene, look: BossLook, x: number) {
+  constructor(scene: Phaser.Scene, look: BossLook, x: number, restY: number = BOSS_Y, reduced: boolean = prefersReducedMotion()) {
     this.scene = scene;
     this.look = look;
     this.x = x;
+    this.restY = restY;
+    this.reduced = reduced;
     const key = ensureBossTexture(scene, look);
     this.body = scene.add.image(x, -200, key).setDepth(3);
-    this.face = scene.add.graphics().setDepth(3);
-    scene.tweens.add({ targets: this.body, y: BOSS_Y, duration: 900, ease: 'Back.Out' });
+    this.face = scene.add.graphics().setDepth(3.05);
+    this.trailG = scene.add.graphics().setDepth(3.5);
+    this.puffG = scene.add.graphics().setDepth(6);
+    for (let i = 0; i < TRAIL_SLOTS; i++) this.trails.push({ active: false, at: 0, toX: 0 });
+    for (let i = 0; i < PUFF_SLOTS; i++) this.puffs.push({ age: -1, x: 0, y: 0 });
+    this.mouthX = x;
+    this.mouthY = restY;
   }
+
+  /** Optional hook for a particle burst at the puff points (kit fx). */
+  setPuffBurst(fn: (x: number, y: number) => void): void { this.onPuff = fn; }
+
+  /** Test hook: a throw streak is in flight. */
+  trailActive(): boolean { return this.trails.some((s) => s.active); }
 
   flash(): void { this.flashUntil = this.t + 0.35; }
 
-  /** `mouthOpen`: a wave spawns within 0.35 s. `lookX`: the plane's x. */
-  update(dt: number, lookX: number, mouthOpen: boolean): void {
+  /** Called every frame with the next throw cue (or none). */
+  setCue(active: boolean, at: number, colX: number): void {
+    this.cueActive = active;
+    if (!active) return;
+    const bounds = { halfW: this.look.w / 2 + 6, fieldW: 720 };
+    this.leanTarget = leanOffset(this.x, colX, MAX_LEAN, bounds);
+    this.leanHoldUntil = this.t + 0.25;
+    for (const s of this.trails) if (s.active && Math.abs(s.at - at) < 0.06) { s.toX = colX; return; }
+    const free = this.trails.find((s) => !s.active);
+    if (free) { free.active = true; free.at = at; free.toX = colX; }
+  }
+
+  /** A block of the wave spawned now: recoil, puff at its entry point. One release per wave. */
+  release(at: number, colX: number): void {
+    if (Math.abs(at - this.lastRelease) < 0.06) return;
+    this.lastRelease = at;
+    this.sinceRelease = 0;
+    this.mouth = 1;
+    const p = this.puffs.find((q) => q.age < 0) ?? this.puffs[0]!;
+    p.age = 0;
+    p.x = colX;
+    p.y = ENTRY_Y;
+    this.anyPuff = true;
+    this.onPuff?.(colX, ENTRY_Y);
+    this.onPuff?.(this.mouthX, this.mouthY);
+  }
+  /** `now` is the game clock the cue times refer to. `lookX`: the plane's x. */
+  update(dt: number, lookX: number, now: number): void {
     this.t += dt;
-    const bob = Math.sin(this.t * 1.6) * 6;
-    const y = this.body.y + (this.body.y === BOSS_Y ? bob : 0);
-    this.body.setTint(this.flashUntil > this.t ? 0xffffff : 0xffffff).setAlpha(this.flashUntil > this.t ? 0.75 : 1);
-    const g = this.face.clear();
-    const ex = Math.max(-1, Math.min(1, (lookX - this.x) / 360)) * 6;
-    const blink = Math.sin(this.t * 0.9) > 0.985 ? 0.15 : 1;
-    for (const s of [-1, 1]) {
-      const px = this.x + s * this.look.w * 0.17;
-      const py = y - this.look.h * 0.05;
-      g.fillStyle(this.look.eye, 1).fillEllipse(px, py, 46, 52 * blink);
-      g.fillStyle(0x1a1033, 1).fillCircle(px + ex, py + 4, 11 * blink + 1);
+    this.sinceRelease += dt;
+    const entering = this.t < ENTRANCE_S;
+    const baseY = this.reduced ? this.restY : entranceY(this.t, ENTRANCE_S, -this.look.h, this.restY);
+    const bob = this.reduced || entering ? 0 : Math.sin(this.t * 1.6) * 6;
+    // lean eases toward the cue column, then back home
+    if (!this.reduced) {
+      if (!this.cueActive && this.t > this.leanHoldUntil) this.leanTarget = 0;
+      this.lean += (this.leanTarget - this.lean) * (1 - Math.exp(-dt * 10));
     }
-    const my = y + this.look.h * 0.2;
+    const pulse = this.reduced ? this.pulse : releasePulse(this.sinceRelease, this.pulse);
+    const bx = this.x + this.lean;
+    const y = baseY + bob + pulse.dy;
+    const flashing = this.flashUntil > this.t;
+    const fadeIn = this.reduced ? Math.min(1, this.t / 0.5) : 1;
+    this.body.setPosition(bx, y).setScale(pulse.sx, pulse.sy).setAlpha((flashing ? 0.75 : 1) * fadeIn);
+
+    this.mouth += ((this.cueActive ? 1 : 0) - this.mouth) * Math.min(1, dt * 18);
+    const m = this.mouth;
+    const g = this.face.clear().setAlpha(fadeIn);
+    const ex = Math.max(-1, Math.min(1, (lookX - bx) / 360)) * 6;
+    const blink = Math.sin(this.t * 0.9) > 0.985 ? 0.15 : 1;
+    const sx = pulse.sx;
+    const sy = pulse.sy;
+    for (const s of [-1, 1]) {
+      const px = bx + s * this.look.w * 0.17 * sx;
+      const py = y - this.look.h * 0.05 * sy;
+      g.fillStyle(this.look.eye, 1).fillEllipse(px, py, 46 * sx, 52 * blink * sy);
+      g.fillStyle(0x1a1033, 1).fillCircle(px + ex, py + 4 * sy, 11 * blink + 1);
+    }
+    const my = y + this.look.h * 0.2 * sy;
     g.fillStyle(0x1a1033, 1);
-    if (mouthOpen) g.fillEllipse(this.x, my + 8, 58, 40);
-    else g.fillEllipse(this.x, my, 44, 8);
+    g.fillEllipse(bx, my + 8 * m * sy, (44 + 14 * m) * sx, (8 + 32 * m) * sy);
+    this.mouthX = bx;
+    this.mouthY = my + 8 * m * sy;
+
+    this.drawTrails(now);
+    this.drawPuffs(dt);
+  }
+
+  private drawTrails(now: number): void {
+    const g = this.trailG;
+    if (this.anyTrail) { g.clear(); this.anyTrail = false; }
+    for (const s of this.trails) {
+      if (!s.active) continue;
+      const p = trailProgress(now, s.at, THROW_LEAD);
+      if (now - s.at > TRAIL_FADE) { s.active = false; continue; }
+      if (this.reduced) continue;
+      this.anyTrail = true;
+      const fade = p < 1 ? 1 : Math.max(0, 1 - (now - s.at) / TRAIL_FADE);
+      // quadratic curve mouth -> control -> entry point; the head is at p, the comet tail 0.4 behind it
+      const sxp = this.mouthX;
+      const syp = this.mouthY;
+      const cx = sxp + (s.toX - sxp) * 0.2;
+      const cy = ENTRY_Y + (syp - ENTRY_Y) * 0.35;
+      const tail = Math.max(0, p - 0.4);
+      const N = 7;
+      let px = 0;
+      let py = 0;
+      for (let i = 0; i <= N; i++) {
+        const u = tail + ((p - tail) * i) / N;
+        const o = 1 - u;
+        const qx = o * o * sxp + 2 * o * u * cx + u * u * s.toX;
+        const qy = o * o * syp + 2 * o * u * cy + u * u * ENTRY_Y;
+        if (i > 0) {
+          const k = i / N;
+          g.lineStyle(10 + 22 * k, 0x3ff0ff, 0.34 * k * fade).lineBetween(px, py, qx, qy);
+          g.lineStyle(4 + 9 * k, 0xffffff, 0.95 * k * fade).lineBetween(px, py, qx, qy);
+        }
+        px = qx;
+        py = qy;
+      }
+      g.fillStyle(0x3ff0ff, 0.45 * fade).fillCircle(px, py, 20);
+      g.fillStyle(0xffffff, fade).fillCircle(px, py, 11);
+    }
+  }
+
+  private drawPuffs(dt: number): void {
+    const g = this.puffG;
+    if (!this.anyPuff) return;
+    g.clear();
+    let any = false;
+    for (const p of this.puffs) {
+      if (p.age < 0) continue;
+      p.age += dt;
+      if (p.age >= PUFF_LIFE) { p.age = -1; continue; }
+      any = true;
+      const u = p.age / PUFF_LIFE;
+      g.lineStyle(5 * (1 - u) + 1, 0xffffff, 0.9 * (1 - u)).strokeCircle(p.x, p.y, 10 + 54 * u);
+      g.fillStyle(0x3ff0ff, 0.5 * (1 - u)).fillCircle(p.x, p.y, 8 + 22 * u);
+    }
+    if (!any) { g.clear(); this.anyPuff = false; }
   }
 
   /** Win: the boss pops into the caller's burst effect and disappears. */
   defeat(burst: (x: number, y: number) => void): void {
-    burst(this.x, this.body.y);
+    burst(this.x + this.lean, this.body.y);
+    this.trailG.clear();
+    this.puffG.clear();
     this.scene.tweens.add({ targets: [this.body, this.face], alpha: 0, scale: 1.3, duration: 500, onComplete: () => this.destroy() });
   }
 
-  destroy(): void { this.body.destroy(); this.face.destroy(); }
+  destroy(): void { this.body.destroy(); this.face.destroy(); this.trailG.destroy(); this.puffG.destroy(); }
+}
+
+/** The boss lurking at the top edge during the ramp: dim silhouette that grows with the "Boss in N s" bar. */
+export class BossLurk {
+  private readonly look: BossLook;
+  private readonly x: number;
+  private readonly reduced: boolean;
+  private readonly img: Phaser.GameObjects.Image;
+  private readonly eyes: Phaser.GameObjects.Graphics;
+  private t = 0;
+
+  constructor(scene: Phaser.Scene, look: BossLook, x: number, reduced: boolean = prefersReducedMotion()) {
+    this.look = look;
+    this.x = x;
+    this.reduced = reduced;
+    this.img = scene.add.image(x, -300, ensureBossTexture(scene, look)).setDepth(2).setTint(0x14102e).setVisible(false);
+    this.eyes = scene.add.graphics().setDepth(2.05);
+  }
+
+  /** `rampProgress`: ramp bar fill 0..1. `localT`: seconds since the stage started. */
+  update(dt: number, rampProgress: number, localT: number): void {
+    this.t += dt;
+    const a = lurkAlpha(rampProgress, localT);
+    const sc = lurkScale(rampProgress, localT);
+    const peek = lurkPeek(rampProgress, localT);
+    const show = a > 0.001;
+    this.img.setVisible(show);
+    if (!show) { this.eyes.clear(); return; }
+    const sway = this.reduced ? 0 : Math.sin(this.t * 0.6) * 16;
+    const hh = this.img.height * sc;
+    this.img.setScale(sc).setAlpha(a).setPosition(this.x + sway, peek - hh / 2);
+    const g = this.eyes.clear();
+    if (rampProgress > 0.4) {
+      const ea = Math.min(1, (rampProgress - 0.4) / 0.3) * a * 1.6;
+      for (const s of [-1, 1]) g.fillStyle(0xff5a7a, Math.min(0.9, ea)).fillEllipse(this.x + sway + s * this.look.w * 0.17 * sc, peek - 12 * sc - 4, 22 * sc + 6, 12 * sc + 4);
+    }
+  }
+
+  destroy(): void { this.img.destroy(); this.eyes.destroy(); }
 }

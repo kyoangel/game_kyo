@@ -10,7 +10,7 @@
 **Architecture:** Copy the needed dodge-drop modules into `games/neon-rush-stages` (shares only `packages/game-kit`). A stage is a window on the existing difficulty clock (`StageDef`), so `SpawnScheduler` + `firstDeadEnd` keep guaranteeing "a way through always remains"; the scheduler gets an opt-in stage mode (ramp, then an authored 3-phase boss script, then stop). Pure, vitest-tested modules (`stages`, `bossScript`, `stageClouds`, `stageSave`, `stageProgress`, `almostThere`, `stageBanners`) feed thin Phaser rendering code.
 **Tech Stack:** TypeScript, Phaser 3, vitest (colocated `*.test.ts`), Playwright e2e (`e2e/`), npm workspaces, `packages/game-kit`.
 **Complexity Path:** `E2E path` (see Recommended Delivery Path).
-**Status:** In progress (Phase 3 Tasks 12-21 done 2026-12-06; next: Task 22). Approved 2026-12-04. Owner decisions: name "Neon Rush: Storm Bosses" / slug `neon-rush-stages` confirmed; all PROPOSED EXCEPTION tasks (1, 4, 19, 20, 22, 23, 24, 27, 28, 35, 36, 37) approved under the exception contract; stage 3 keeps the 150-250 s clock (tune after playtest); every other open question uses its default (spec section 9).
+**Status:** In progress (Tasks 12-21 done 2026-12-06; Tasks 22-24b done 2026-12-06; next: Task 25). Approved 2026-12-04. Owner decisions: name "Neon Rush: Storm Bosses" / slug `neon-rush-stages` confirmed; all PROPOSED EXCEPTION tasks (1, 4, 19, 20, 22, 23, 24, 27, 28, 35, 36, 37) approved under the exception contract; stage 3 keeps the 150-250 s clock (tune after playtest); every other open question uses its default (spec section 9).
 
 Spec (the design): `docs/specs/neon-rush-stages/stages-boss.md`. Research: `docs/specs/game-design/research-boss-stages.md` (section 8 = owner decisions). Superseded: Phases B-D of `docs/plans/2026-11-28-dodge-drop-pre-resubmit-zones-hooks-planes.md` (their results-hook, zone and release ideas are re-used below as Tasks 31 and 34 (results hooks), 25-29 (zone content as stage content) and 36-39 (release prep)).
 
@@ -3360,6 +3360,28 @@ Confirm:
 Run:
 `git add games/neon-rush-stages/src/PlayScene.ts && git commit -m "feat(neon-rush-stages): ✨ stage, boss, phase and clear banners" -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"`
 
+#### Task 24b: Boss throws the attacks (owner addition after the stage 1 playtest, visual only)
+**Exception Type:** Pure helpers test-first (`bossThrow.ts`) + rendering-only wiring (PlayScene, bossArt)
+**User Approval:** Owner request 2026-12-06 ("I never saw the boss; make me feel the clouds/attacks are thrown by the boss").
+**Dispatch:** executing agents must not call Agent/Workflow/Task; return BLOCKED instead of delegating.
+
+**Files:**
+- Create: `games/neon-rush-stages/src/bossThrow.ts`, `games/neon-rush-stages/src/bossThrow.test.ts`
+- Modify: `games/neon-rush-stages/src/bossArt.ts`, `games/neon-rush-stages/src/PlayScene.ts`
+- Must NOT change: `schedule.ts`, `waves.ts`, `bossScript.ts`, `fairness.ts`, `stages.ts` logic (no spawn position, time, speed or hitbox changes).
+
+**Implementation**
+1. Pure helpers (RED then GREEN): `leanOffset(bossX, targetX, maxLean, bounds?)` (eased lean target, clamped, optionally kept on screen), `trailProgress(now, spawnAt, lead)` in [0,1], `lurkAlpha/lurkScale/lurkPeek(rampProgress, localT)` (monotonic, 0 in the first 3 s of a stage), `nextCue(items, now, lead, out)` (one cue per wave: the wave's block nearest the wave's centre), `releasePulse(since)` (recoil + squash), `entranceY(t, dur, from, to)`.
+2. Throw cue: while a wave is within 0.35 s of spawning the boss leans toward its cue column and opens its mouth; at release it recoils and squashes; a glowing streak flies from the mouth to the block's entry point and ends exactly at spawn time, where a small puff shows. Telegraph chevrons are unchanged. Depth: boss 3, trail 3.5, chevrons 4, blocks 5, puff 6.
+3. Lurk: during the ramp a dim silhouette peeks at the top edge; size, alpha and peek depth grow with the "Boss in N s" fill; none in the first 3 s; hidden when the boss enters.
+4. `prefers-reduced-motion`: no lean, bob, squash or streak (mouth and puff only). No per-frame allocations (slot arrays and one reused cue object).
+
+**Verification**
+`npx vitest run games/neon-rush-stages/src/bossThrow.test.ts && npm run typecheck && npm run build:local && npx playwright test e2e/neon-rush-stages.spec.ts`; screenshots (scratchpad) of lurk, entrance and a throw with the trail in portrait and landscape.
+
+**COMMIT**
+`git add games/neon-rush-stages/src/bossThrow.ts games/neon-rush-stages/src/bossThrow.test.ts games/neon-rush-stages/src/bossArt.ts games/neon-rush-stages/src/PlayScene.ts docs/plans/2026-12-02-neon-rush-stages-boss.md && git commit -m "feat(neon-rush-stages): ✨ boss throws the attacks: lean, trail, puff and a lurking boss during the ramp" -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"`
+
 ### Phase 4: Stages 2 and 3 (swaying clouds, thunder columns, looks, Gloom Whale, Thunder Titan, music)
 
 Goal of the phase: all three stages are playable end to end with their own clouds, look, boss art and music, and verified at nightly strength by a fresh agent. Re-uses the zone content of the superseded plan (tint, banner, drifting clouds, thunder columns, music lift) as stage content.
@@ -4594,3 +4616,8 @@ Run:
   - Verification: each task RED confirmed then GREEN. After T21: `npm run typecheck` clean (0 errors, first time since T13), `npx vitest run games/neon-rush-stages` 44 files / 361 tests, `npx vitest run games/dodge-drop packages/game-kit` 55 files / 427 tests, `npx playwright test e2e/neon-rush-stages.spec.ts` 3 passed (boots; stage 1 ramp -> 3 boss phases -> clear -> stage 2 unlocked; death keeps stage 2 and Play again restarts at clock >= 76). `git diff --stat c41266b HEAD -- games/dodge-drop` empty. `npm run test:smoke`: 56 passed, 2 failed, both `chrono-rush` (404 console errors from that game's own uncommitted WIP assets; unrelated to this batch).
   - Deviations: (1) T12/T16/T17/T19 impl and test files were extracted from the plan code blocks by script. (2) T12 RED was an empty module file (extraction slip), so the 15 tests failed on missing exports instead of a missing module; same cause. (3) T19: its `typecheck | grep -v PlayScene.ts` check still listed errors in `results.ts` and `titleExtras.ts` (retired `sanitizeStartTier` etc.), expected until T20 fixed them; kit/package files had none. (4) T19 `e2e/results.spec.ts` ran against the freshly built dodge-drop (the full `build:local` fails until T21, because of the copied PlayScene); dodge-drop and neon-rush-stages passed, `chrono-rush` failed on 404s as above. (5) T20 verification grep for `medals` also lists `stageSave.ts`, `settle.ts` and their tests (the per-stage medal save, intended) besides `PlayScene.ts`. (6) T21 REFACTOR: leftover comments mentioning tier/medal at `PlayScene.ts:42,606,995` were not reworded (sed attempt failed); the `sfx('medal')` calls are the sound name. (7) Under full-suite parallel load `scheduleStage.test.ts` "boss script barely needs the fairness pruner" once exceeded vitest's 5 s timeout (5053 ms); it passes alone and on rerun. Candidate for an explicit timeout in a later task.
   - Play locally: `npm run dev -w games/neon-rush-stages`.
+
+- **2026-12-06, Batch 4 = Tasks 22, 23, 24, 24b (boss on screen, owner addition) - done.**
+  - Commits: `515d9dc` (T22 boss bar notches + heating colours), `5351b2f` (T23 `bossArt.ts` Stormling), `d23a49a` (T24 banners), then a separate `test(...)` commit giving the pruner property test a 20 s timeout, then T24b (`bossThrow.ts` + test, `bossArt.ts` throw cue / lurk, PlayScene wiring). Local only, not pushed.
+  - Verification: typecheck clean; `npx vitest run games/neon-rush-stages games/dodge-drop packages/game-kit` all green (bossThrow 13 tests RED then GREEN); `npx playwright test e2e/neon-rush-stages.spec.ts` 3 passed; screenshots (lurk, entrance, throw with trail; 720x1280 and 1920x1080) in the scratchpad `boss-shots/`; `git diff --stat d1fc137 HEAD -- games/dodge-drop` empty.
+  - Deviations: (1) T22 the whole bar fill takes the phase colour (not only the current third), notches at 1/3 and 2/3. (2) T23 `BossView` constructor no longer uses parameter properties (`erasableSyntaxOnly`); entrance uses `entranceY` (Back.Out maths) instead of a tween so the boss can lean/bob; boss rest y is 215 (not 150) in both layouts so the body clears the portrait HUD goal bar; depth 3 body, 3.05 face. (3) T24 phase flash only from phase 2. (4) T24b: no existing reduced-motion setting, so `prefers-reduced-motion` is read via `matchMedia` (no lean, bob, squash or streak; mouth and puff only). Added test hook `__dd.throwInfo`.
