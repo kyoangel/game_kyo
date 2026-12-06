@@ -57,6 +57,8 @@ const INVULN_REVIVE = 2;
 const HINT_SECONDS = 4;
 const INVULN_SHIELD = 0.5;
 const PRISM_STEPS = 72;
+/** Boss bar fill by phase: the boss heats up. */
+const BOSS_HEAT = [0xff5a7a, 0xff7a4d, 0xffe14d];
 
 interface Pending {
   at: number;
@@ -1581,18 +1583,23 @@ export class PlayScene extends Phaser.Scene {
       : b.mode === 'boss'
         ? this.kit.t('goal.bossLeft').replace('{boss}', this.kit.t('boss.' + this.stage.boss.id)).replace('{n}', String(b.seconds))
         : '';
-    const key = `${label}|${Math.round(b.frac * 100)}`;
+    const phaseMark = b.mode === 'boss' && this.frame.mode !== 'landscape' ? ` ${'I'.repeat(b.phase + 1)}` : '';
+    const shown = label === '' ? '' : label + phaseMark;
+    const key = `${shown}|${Math.round(b.frac * 100)}|${b.phase}`;
     if (key === this.lastGoalKey) return;
     this.lastGoalKey = key;
-    this.goalText.setText(label).setVisible(label !== '');
+    this.goalText.setText(shown).setVisible(shown !== '');
     const landscape = this.frame.mode === 'landscape';
-    const bw = landscape ? 380 : 220;
-    const bh = landscape ? 14 : 6;
+    const inBoss = b.mode === 'boss';
+    const bw = inBoss ? (landscape ? 440 : 300) : landscape ? 380 : 220;
+    const bh = inBoss ? (landscape ? 18 : 12) : landscape ? 14 : 6;
     const by = this.anchors.goal.y + (landscape ? 52 : 38);
-    const color = b.mode === 'boss' ? this.kit.theme.danger : this.kit.theme.accent;
+    const x0 = this.anchors.goal.x;
+    const color = inBoss ? BOSS_HEAT[Math.min(2, Math.max(0, b.phase))]! : this.kit.theme.accent;
     this.goalBar.clear();
-    this.goalBar.fillStyle(0x3a2f66, 0.85).fillRoundedRect(this.anchors.goal.x, by, bw, bh, bh / 2);
-    if (b.frac > 0) this.goalBar.fillStyle(color, 1).fillRoundedRect(this.anchors.goal.x, by, Math.max(bh, bw * b.frac), bh, bh / 2);
+    this.goalBar.fillStyle(0x3a2f66, 0.85).fillRoundedRect(x0, by, bw, bh, bh / 2);
+    if (b.frac > 0) this.goalBar.fillStyle(color, 1).fillRoundedRect(x0, by, Math.max(bh, bw * b.frac), bh, bh / 2);
+    for (const tick of b.ticks) this.goalBar.fillStyle(0x1a1033, 1).fillRect(x0 + bw * tick - 1.5, by, 3, bh);
   }
 
   private updateHud(dt: number): void {
