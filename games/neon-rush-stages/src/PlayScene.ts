@@ -27,6 +27,7 @@ import { playDeath, playNearMiss, startSkinTrail, type SkinTrail } from './skinF
 import { SpawnScheduler } from './schedule.ts';
 import { dragToDx, PLAYER_Y, STRIP_BOTTOM, STRIP_TOP } from './layout.ts';
 import { FIELD_H, FIELD_W, type Frame } from './frame.ts';
+import { BOSS_LOOKS, BossView } from './bossArt.ts';
 import { getFrame } from './frameAccess.ts';
 import { fieldFont, hudAnchors, MIN_PANEL_FONT, MISSION_PANEL_FONT, GOAL_PANEL_FONT, type HudAnchors } from './hudLayout.ts';
 import { missionPanelText } from './missionLabel.ts';
@@ -127,6 +128,7 @@ export class PlayScene extends Phaser.Scene {
   private stage: StageDef = STAGES[0]!;
   private won = false;
   private bossSeen = false;
+  private boss: BossView | null = null;
   private bossPhaseShown = -1;
 
   private skin: Skin = SKINS[0]!;
@@ -252,6 +254,7 @@ export class PlayScene extends Phaser.Scene {
     this.aimedTotal = 0;
     this.won = false;
     this.bossSeen = false;
+    this.boss = null;
     this.bossPhaseShown = -1;
     this.stage = STAGES[0]!;
     this.vel = 0;
@@ -702,6 +705,10 @@ export class PlayScene extends Phaser.Scene {
     this.graceBanner.setVisible(this.graceBannerVisible() && !this.dead);
     this.updateChevrons(dt);
     this.updateBlocks(dt);
+    if (this.boss) {
+      const open = this.pending.some((q) => q.at >= this.t && q.at - this.t < 0.35);
+      this.boss.update(dt, this.player.x, open);
+    }
     this.updatePickups(dt);
     if (!this.dead) this.updatePlayerVisual(dt);
     else this.flame.setVisible(false);
@@ -1344,11 +1351,13 @@ export class PlayScene extends Phaser.Scene {
     if (p.kind === 'boss' && !this.bossSeen) {
       this.bossSeen = true;
       this.stats.bossReached = 1;
+      this.boss = new BossView(this, BOSS_LOOKS[this.stage.boss.id], W / 2);
       this.kit.audio.sfx('rush');
     }
     if (p.kind === 'boss' && p.phase !== this.bossPhaseShown) {
       this.bossPhaseShown = p.phase;
       if (p.phase > 0) this.kit.audio.sfx('rush');
+      this.boss?.flash();
     }
     if (p.kind === 'clear') this.winStage();
   }
@@ -1361,6 +1370,11 @@ export class PlayScene extends Phaser.Scene {
     this.invuln = 99;
     this.pending = [];
     this.kit.audio.sfx('medal');
+    this.boss?.defeat((x, y) => {
+      this.fx.burst(x, y, { color: 0xffe14d, count: 40, speed: 520, lifespanMs: 700 });
+      this.fx.burst(x, y, { color: 0x3ff0ff, count: 24, speed: 380, lifespanMs: 600 });
+    });
+    this.boss = null;
     for (const b of this.blocks) {
       if (!b.active) continue;
       b.active = false;
