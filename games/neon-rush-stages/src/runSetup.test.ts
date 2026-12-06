@@ -1,25 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import { buildRunConfig } from './runSetup.ts';
 import { DEFAULT_ASSIST } from './progression.ts';
+import { STAGES } from './stages.ts';
 import { emptyWorkshop } from './workshop.ts';
 
 const ws = (o: Partial<ReturnType<typeof emptyWorkshop>> = {}) => ({ ...emptyWorkshop(), ...o });
-const base = { workshop: ws(), assist: DEFAULT_ASSIST, tier: 'none' as const, rng: () => 0.5 };
+const base = { workshop: ws(), assist: DEFAULT_ASSIST, stage: STAGES[0]!, rng: () => 0.5 };
 
 describe('buildRunConfig', () => {
-  it('defaults: clock 0, no grace, no multipliers, no start shield', () => {
+  it('defaults: stage 1, clock 0, 2 s stage banner, no multipliers, no start shield', () => {
     expect(buildRunConfig(base)).toMatchObject({
-      tier: 'none', startT: 0, grace: 0, assisted: false, speedMul: 1, intervalMul: 1,
+      stage: 1, startT: 0, grace: 2, assisted: false, speedMul: 1, intervalMul: 1,
       shieldLevel: 0, shieldCapacity: 1, startShieldHits: 0, firstShieldAt: 25, magnetRadius: 0,
       luckLevel: 0, rushIdx: 0,
     });
   });
-  it('silver start: clock 30, 2 s grace, shield timing relative to start, no rush passed yet', () => {
-    const c = buildRunConfig({ ...base, tier: 'silver', workshop: ws({ shield: 2 }) });
-    expect(c).toMatchObject({ startT: 30, grace: 2, firstShieldAt: 30 + 19, rushIdx: 0 });
+  it('stage 2 starts at clock 76 with the stage banner, shield timing relative to it, and the 45 s rush already passed', () => {
+    const c = buildRunConfig({ ...base, stage: STAGES[1]!, workshop: ws({ shield: 2 }) });
+    expect(c).toMatchObject({ stage: 2, startT: 76, grace: 2, firstShieldAt: 76 + 19, rushIdx: 1 });
   });
-  it('gold start: clock 60, past the 45 s rush', () => {
-    expect(buildRunConfig({ ...base, tier: 'gold' })).toMatchObject({ startT: 60, rushIdx: 1 });
+  it('stage 3 starts at clock 150: both early rushes passed, the first surge (180 s) is next', () => {
+    expect(buildRunConfig({ ...base, stage: STAGES[2]! })).toMatchObject({ stage: 3, startT: 150, rushIdx: 2 });
+  });
+  it('Boss Aid grants one free shield, without stacking on the assist or a start-shield roll', () => {
+    expect(buildRunConfig({ ...base, bossAid: true }).startShieldHits).toBe(1);
+    expect(buildRunConfig({ ...base, bossAid: true, assist: { ...DEFAULT_ASSIST, active: true } }).startShieldHits).toBe(1);
+    expect(buildRunConfig({ ...base, bossAid: false }).startShieldHits).toBe(0);
   });
   it('workshop levels feed the getters; capacity comes from Shield Stack only', () => {
     const c = buildRunConfig({ ...base, workshop: ws({ shield: 5, magnet: 3, luck: 1 }) });
