@@ -27,6 +27,7 @@ import { playDeath, playNearMiss, startSkinTrail, type SkinTrail } from './skinF
 import { SpawnScheduler } from './schedule.ts';
 import { dragToDx, PLAYER_Y, STRIP_BOTTOM, STRIP_TOP } from './layout.ts';
 import { FIELD_H, FIELD_W, type Frame } from './frame.ts';
+import { bannerAt } from './stageBanners.ts';
 import { BOSS_LOOKS, BossView } from './bossArt.ts';
 import { getFrame } from './frameAccess.ts';
 import { fieldFont, hudAnchors, MIN_PANEL_FONT, MISSION_PANEL_FONT, GOAL_PANEL_FONT, type HudAnchors } from './hudLayout.ts';
@@ -169,6 +170,7 @@ export class PlayScene extends Phaser.Scene {
   private lastNearPopT = -1;
   private toastCheck = 0;
   private graceBanner!: Phaser.GameObjects.Text;
+  private stageBannerText!: Phaser.GameObjects.Text;
 
   private rushIdx = 0;
   private rushWarned = false;
@@ -542,6 +544,7 @@ export class PlayScene extends Phaser.Scene {
     add('rush', this.rushBanner, true);
     add('overdrive', this.odBanner, true);
     add('grace', this.graceBanner, true);
+    add('stage', this.stageBannerText, true);
     add('chomp', this.chompBanner, true);
     return out;
   }
@@ -661,6 +664,11 @@ export class PlayScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(100)
       .setVisible(false);
+    this.stageBannerText = this.add
+      .text(W / 2, BANNER_Y, '', { ...this.textStyleFor('field', 84, theme.accent), strokeThickness: 10 })
+      .setOrigin(0.5)
+      .setDepth(100)
+      .setVisible(false);
     this.chompBanner = this.add
       .text(W / 2, CHOMP_BANNER_Y, this.kit.t('chompBanner'), { ...this.textStyleFor('field', 82, 0x3ff0ff), strokeThickness: 10 })
       .setOrigin(0.5)
@@ -701,6 +709,12 @@ export class PlayScene extends Phaser.Scene {
       this.stats.seconds = Math.floor(this.t - this.runStartT);
       this.checkMissions(dt);
       this.updateStage();
+      const sb = bannerAt(this.stage, this.t);
+      const text = !sb || sb.kind === 'stage' ? '' : sb.kind === 'boss'
+        ? this.kit.t('bossBanner').replace('{boss}', this.kit.t('boss.' + this.stage.boss.id))
+        : sb.kind === 'phase' ? this.kit.t('bossPhase').replace('{n}', String(sb.phase + 1)) : this.kit.t('stageClear');
+      this.stageBannerText.setVisible(text !== '' && !this.paused);
+      if (text) { this.setBannerText(this.stageBannerText, text); this.pulseBanner(this.stageBannerText); }
     }
     this.graceBanner.setVisible(this.graceBannerVisible() && !this.dead);
     this.updateChevrons(dt);
@@ -1358,6 +1372,7 @@ export class PlayScene extends Phaser.Scene {
       this.bossPhaseShown = p.phase;
       if (p.phase > 0) this.kit.audio.sfx('rush');
       this.boss?.flash();
+      if (p.phase > 0) this.inPanel(() => this.fx.flash(0xffffff, 80));
     }
     if (p.kind === 'clear') this.winStage();
   }
@@ -1457,6 +1472,7 @@ export class PlayScene extends Phaser.Scene {
     this.ring.setVisible(false);
     this.chompRing.setVisible(false);
     this.chompBanner.setVisible(false);
+    this.stageBannerText.setVisible(false);
     this.syncShieldHud();
     this.trail?.stop();
     this.trail = null;
