@@ -74,11 +74,6 @@ async function run() {
     await page.screenshot({ path: rawTitle });
     upscaleTo(rawTitle, join(SHOT_DIR, '01-title.png'), 1920, 1080);
 
-    // Also render full-bleed Store Covers from real upgraded 16-bit Title Screen (zero black/solid bars!)
-    upscaleTo(rawTitle, join(STORE_DIR, 'landscape-1920x1080.png'), 1920, 1080, true);
-    upscaleTo(rawTitle, join(STORE_DIR, 'square-800x800.png'), 800, 800, true);
-    upscaleTo(rawTitle, join(STORE_DIR, 'portrait-800x1200.png'), 800, 1200, true);
-
     // Visit Camp screen for screenshot 05
     await page.mouse.click(640, 425); // CAMP button on Title screen
     await page.waitForTimeout(900);
