@@ -8,17 +8,11 @@ export interface ArtFile {
 
 /**
  * Optional authored PNG overrides in `public/assets/art/<file>`.
- * Any shipped PNG wins automatically; missing files cleanly fall back to the
- * high-craft 16-bit procedural pixel art generators below.
+ * Keep this list strictly in sync with files actually shipped in `public/assets/art/`
+ * so CrazyGames QA never sees 404 Missing Resource warnings; any omitted key uses
+ * the 16-bit procedural pixel art generators below.
  */
-export const ART_FILES: readonly ArtFile[] = [
-  { key: 'cr-logo', file: 'logo.png' },
-  { key: 'px-village', file: 'village.png' },
-  { key: 'px-castle', file: 'castle.png' },
-  { key: 'px-poi-time', file: 'poi-time.png' },
-  { key: 'px-poi-shrine', file: 'poi-shrine.png' },
-  { key: 'px-poi-portal', file: 'poi-portal.png' },
-];
+export const ART_FILES: readonly ArtFile[] = [];
 
 export const artUrl = (f: ArtFile): string => `assets/art/${f.file}`;
 
