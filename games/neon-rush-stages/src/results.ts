@@ -142,6 +142,10 @@ export function ddResults(scene: Phaser.Scene, ctx: ResultsContext): void {
         stageCoins: settled.stageCoins,
         firstClear: settled.stages.firstClear,
         unlockedNext: settled.stages.unlockedNext,
+        movesSurvived: run.movesSurvived,
+        movesTotal: run.movesTotal,
+        hpLeft: run.hpLeft,
+        runStats: run.stats,
       };
     }
 

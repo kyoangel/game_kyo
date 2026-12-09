@@ -203,3 +203,73 @@ test('a clear shows one headline and a Next stage button', async ({ page }) => {
   expect(lay.button?.label).toBe('Next stage');
   expect(errors).toEqual([]);
 });
+
+test('each survived move breaks one HP segment; the fifth move wins the stage and unlocks stage 2', async ({ page }) => {
+  const errors = watch(page);
+  await skipOnboarding(page, SLUG);
+  await seed(page, { coins: '0' }, true);
+  await startRun(page);
+  await page.waitForFunction(() => (window as unknown as NW).__dd?.stats?.().stage === 1);
+  const p = await plan(page);
+  expect(await stats(page)).toMatchObject({ hp: 5, hpMax: 5, movesSurvived: 0 });
+  await warpTo(page, p.moves[0].clearAt + 0.05);
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().movesSurvived === 1);
+  expect(await stats(page)).toMatchObject({ hp: 4, won: false });
+  await warpTo(page, p.moves[2].clearAt + 0.05); // moves 1 and 2 pass in the same frame
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().movesSurvived === 3);
+  expect(await stats(page)).toMatchObject({ hp: 2, won: false });
+  await warpTo(page, p.moves[4].clearAt + 0.05);
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().won === true);
+  expect(await stats(page)).toMatchObject({ hp: 0, movesSurvived: 5 });
+  await waitOver(page);
+  const r = await results(page);
+  expect(r).toMatchObject({ stage: 1, outcome: 'clear', firstClear: true, unlockedNext: 2, movesSurvived: 5, movesTotal: 5, hpLeft: 0 });
+  expect(r.runStats).toMatchObject({ bossCleared: 1, flawless: 1, movesSurvived: 5 });
+  await expect.poll(async () => JSON.parse((await ls(page, 'stages')) ?? '{}')).toMatchObject({ unlocked: 2, selected: 2 });
+  // the always-present button: tap "Next stage" -> stage 2 starts with its own collect phase and 6 HP
+  await page.waitForTimeout(700);
+  const lay = await resultsLayout(page);
+  expect(lay.button?.label).toBe('Next stage');
+  const box = (await page.locator('canvas').boundingBox())!;
+  await page.mouse.click(box.x + (lay.button!.x / lay.canvas.w) * box.width, box.y + (lay.button!.y / lay.canvas.h) * box.height);
+  await page.waitForFunction(() => (window as unknown as NW).__gk!.state === 'playing' && (window as unknown as NW).__dd?.stats?.().stage === 2);
+  expect(await stats(page)).toMatchObject({ hpMax: 6, phase: 'collect' });
+  expect(errors).toEqual([]);
+});
+
+test('death mid-fight: results show the moves survived, HP left, the single headline and Play again', async ({ page }) => {
+  const errors = watch(page);
+  await skipOnboarding(page, SLUG);
+  await seed(page, { coins: '0' }, true);
+  await startRun(page);
+  await page.waitForFunction(() => (window as unknown as NW).__dd?.stats?.().stage === 1);
+  const p = await plan(page);
+  await warpTo(page, p.moves[1].clearAt + 0.05);
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().movesSurvived === 2);
+  await page.evaluate(() => (window as unknown as NW).__dd!.kill());
+  await waitOver(page);
+  await page.waitForTimeout(700);
+  expect(await results(page)).toMatchObject({ stage: 1, outcome: 'fail', movesSurvived: 2, movesTotal: 5, hpLeft: 3, stageCoins: 0 });
+  const lay = await resultsLayout(page);
+  const texts = lay.texts.map((t) => t.text);
+  expect(texts).toContain('Stage 1 - 2/5 moves');
+  expect(texts.some((t) => /Moves 2\/5/.test(t) && /Boss HP left 3/.test(t))).toBe(true);
+  expect(lay.button?.label).toBe('Play again');
+  await expect.poll(async () => JSON.parse((await ls(page, 'stages')) ?? '{}')).toMatchObject({ unlocked: 1, selected: 1, fails: { 1: 1 } });
+  expect(errors).toEqual([]);
+});
+
+test('Play again restarts the same stage from its start (free), not stage 2', async ({ page }) => {
+  await skipOnboarding(page, SLUG);
+  await seed(page, { stages: JSON.stringify({ v: 1, unlocked: 2, selected: 2, medals: { 1: 3 }, fails: {} }) });
+  await startRun(page);
+  await page.waitForFunction(() => (window as unknown as NW).__dd?.stats?.().stage === 2);
+  expect((await stats(page)).t).toBeLessThan(5);
+  await page.evaluate(() => (window as unknown as NW).__dd!.kill());
+  await waitOver(page);
+  expect(await results(page)).toMatchObject({ stage: 2, outcome: 'fail', stageCoins: 0 });
+  await page.waitForTimeout(600); // the kit ignores taps for 400 ms after the overlay opens
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => (window as unknown as NW).__gk!.state === 'playing' && (window as unknown as NW).__dd?.stats?.().stage === 2);
+  expect((await stats(page)).t).toBeLessThan(5);
+});

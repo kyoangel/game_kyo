@@ -7,7 +7,7 @@ import { musicRate } from './musicTempo.ts';
 import { countdownAt, WARN_LEAD } from './countdown.ts';
 import { horizontalGap, isNearMiss } from './combo.ts';
 import { addGraze, GRAZE_FULL } from './graze.ts';
-import { emptyStats, liveProgress, newlyCompleted, sanitizeMissions, type MissionId, type MissionState, type RunStats } from './missions.ts';
+import { emptyStats, isFlawless, liveProgress, newlyCompleted, sanitizeMissions, type MissionId, type MissionState, type RunStats } from './missions.ts';
 import { rushStartAt, sanitizeAssist, DEFAULT_ASSIST } from './progression.ts';
 import { buildRunConfig, GRACE_SECONDS, MAGNET_SPEED, type RunConfig } from './runSetup.ts';
 import { emptyWorkshop, magnetPulls, sanitizeWorkshop, shieldAfterPickup, shieldCapacity } from './workshop.ts';
@@ -25,12 +25,12 @@ import { skinTextureKey } from './skinArt.ts';
 import { playDeath, playNearMiss, startSkinTrail, type SkinTrail } from './skinFxRender.ts';
 import { dragToDx, PLAYER_Y, STRIP_BOTTOM, STRIP_TOP } from './layout.ts';
 import { FIELD_H, FIELD_W, type Frame } from './frame.ts';
-import { bannerAt, musicModeFor } from './stageBanners.ts';
+import { bannerAt, CLEAR_BANNER_SECONDS, musicModeFor } from './stageBanners.ts';
 import { BASE_SPEED, MOVE_NAME_KEYS, stageSpeed } from './moves.ts';
 import { buildStagePlan, clockAt, PlanCursor, stagePhaseAt, type StagePlan } from './stagePlan.ts';
 import { goalLabel, hpSegments, hudState, lootText } from './stageHud.ts';
 import { addSupport, noSupports, type Supports } from './supports.ts';
-import { BossFight } from './bossHp.ts';
+import { BossFight, dueClears } from './bossHp.ts';
 import { PICKUP_SPEED, type CollectItem, type CollectKind } from './collect.ts';
 import { BOSS_LOOKS, BossLurk, BossView, prefersReducedMotion, THROW_LEAD } from './bossArt.ts';
 import { nextCue, type CueOut } from './bossThrow.ts';
@@ -759,7 +759,7 @@ export class PlayScene extends Phaser.Scene {
       this.checkMissions(dt);
       this.updateStage();
       const sb = bannerAt(this.plan, this.t);
-      const text = !sb || sb.kind === 'stage' ? '' : sb.kind === 'boss'
+      const text = this.won ? this.kit.t('stageClear') : !sb || sb.kind === 'stage' ? '' : sb.kind === 'boss'
         ? this.kit.t('bossBanner').replace('{boss}', this.kit.t('boss.' + this.stage.boss.id))
         : this.kit.t(MOVE_NAME_KEYS[sb.pattern]);
       this.stageBannerText.setVisible(text !== '' && !this.paused);
@@ -1407,7 +1407,24 @@ export class PlayScene extends Phaser.Scene {
       this.boss.setPuffBurst((x, y) => this.fx.burst(x, y, { color: 0xffffff, count: 6, speed: 220, lifespanMs: 300 }));
       this.kit.audio.sfx('rush');
     }
-    if (p.kind === 'done') this.winStage();
+    for (const i of dueClears(this.plan, this.t)) {
+      if (this.fight.clear(i, this.damageFor(i))) this.onMoveSurvived(i);
+    }
+    if (this.fight.won) this.winStage();
+  }
+
+  /** HP the move takes off the boss (Task A17 makes the Counter Chomp move deal 2). */
+  private damageFor(_move: number): number {
+    return 1;
+  }
+
+  /** The move's last block has passed the plane: the boss flinches and one HP segment breaks. */
+  private onMoveSurvived(_move: number): void {
+    this.stats.movesSurvived = this.fight.survived;
+    this.boss?.flash();
+    this.kit.audio.sfx('medal');
+    this.fx.popText(W / 2, BOSS_REST_Y + 90, '-1', { color: 0xff5a7a, size: fieldFont(this.frame, 64) });
+    this.fx.burst(W / 2, BOSS_REST_Y, { color: 0xff5a7a, count: 14, speed: 320, lifespanMs: 420 });
   }
 
   /** The boss script ran to its end while alive: blocks dissolve, plane is safe, results open after 2 s. */
@@ -1415,6 +1432,8 @@ export class PlayScene extends Phaser.Scene {
     if (this.won || this.dead) return;
     this.won = true;
     this.stats.bossCleared = 1;
+    this.stats.flawless = isFlawless(true, this.stats.shieldBlocks);
+    this.items = [];
     this.invuln = 99;
     this.pending = [];
     this.kit.audio.sfx('medal');
@@ -1429,7 +1448,7 @@ export class PlayScene extends Phaser.Scene {
       b.img.setVisible(false);
       this.fx.burst(b.x, b.y, { color: BLOCK_PINK, count: 10, speed: 300, lifespanMs: 400 });
     }
-    this.time.delayedCall(2000, () => {
+    this.time.delayedCall(CLEAR_BANNER_SECONDS * 1000, () => {
       if (!this.sys.isActive() || this.dead) return;
       this.dead = true; // freezes the clock and the scheduler like a death does
       void this.die(false, 'clear');
