@@ -33,7 +33,8 @@ describe('planCollect', () => {
     expect(supportChance(5)).toBeCloseTo(0.6);
     expect(supportChance(99)).toBe(0.6);
     let two = 0;
-    for (const seed of SEEDS.slice(0, 200)) {
+    // Statistical: fixed sample, independent of PROPERTY_SEEDS (expected ~60% of 300 = 180).
+    for (let seed = 1; seed <= 300; seed++) {
       const p = planCollect(base(seed, { luck: 5 }));
       const n = count(p, 'bomb') + count(p, 'slow');
       expect(n).toBeGreaterThanOrEqual(1);
@@ -42,8 +43,8 @@ describe('planCollect', () => {
       expect(count(p, 'slow')).toBeLessThanOrEqual(1);
       if (n === 2) two++;
     }
-    expect(two).toBeGreaterThan(90);
-    expect(two).toBeLessThan(150);
+    expect(two).toBeGreaterThan(135);
+    expect(two).toBeLessThan(225);
   });
   it('items are sorted, inside the field, and none spawn in the last second', () => {
     const p = planCollect(base(11, { shieldDrops: 6, luck: 5 }));
