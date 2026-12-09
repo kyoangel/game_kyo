@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('phaser', () => ({ default: {} }));
 
-import { sceneList } from './sceneList.ts';
+import { sceneAfterPreload, sceneList } from './sceneList.ts';
 import { Kit } from './kit.ts';
 import { SaveData } from './save.ts';
 import { resolveTheme } from './theme.ts';
@@ -20,6 +20,16 @@ describe('sceneList', () => {
   });
   it('works without extra scenes', () => {
     expect(sceneList({ playScene: P } as never, { preload: A, title: B, gameOver: X })).toEqual([A, B, P, X]);
+  });
+});
+
+describe('sceneAfterPreload', () => {
+  it('goes to the title by default', () => {
+    expect(sceneAfterPreload({}, 'Play')).toBe('GKTitle');
+    expect(sceneAfterPreload({ skipTitle: false }, 'Play')).toBe('GKTitle');
+  });
+  it('goes straight to the play scene when the game skips the title', () => {
+    expect(sceneAfterPreload({ skipTitle: true }, 'Play')).toBe('Play');
   });
 });
 

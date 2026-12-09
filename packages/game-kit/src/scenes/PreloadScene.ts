@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { withTimeout } from '@gf/platform';
 import { getKit } from '../kit.ts';
+import { sceneAfterPreload } from '../sceneList.ts';
 
 /** Audio never holds the title hostage: after this the game starts and samples keep loading in the background. */
 export const AUDIO_LOAD_TIMEOUT_MS = 4000;
@@ -45,6 +46,6 @@ export class PreloadScene extends Phaser.Scene {
     const kit = getKit(this);
     await withTimeout(this.audioLoad, AUDIO_LOAD_TIMEOUT_MS, undefined);
     kit.platform.loadingDone();
-    this.scene.start('GKTitle');
+    this.scene.start(sceneAfterPreload(kit.def, kit.playKey));
   }
 }

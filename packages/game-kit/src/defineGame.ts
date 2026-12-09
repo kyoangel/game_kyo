@@ -49,6 +49,8 @@ export interface GameDefinition {
   onFrame?: (viewW: number, viewH: number) => unknown;
   /** What the score passed to kit.gameOver measures (default points). `time`: whole seconds, shown as m:ss. */
   scoreFormat?: ScoreFormat;
+  /** Open on the live play scene instead of the title (first-visit "no title screen" games). The play scene starts the session itself. */
+  skipTitle?: boolean;
 }
 
 export function sceneList(def: GameDefinition): Array<new () => Phaser.Scene> {

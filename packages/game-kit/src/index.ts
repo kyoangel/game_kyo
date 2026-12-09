@@ -11,6 +11,7 @@ export { SaveData } from './save.ts';
 export { addTrauma, decayTrauma, shakeOffset } from './juice/trauma.ts';
 export { PENTATONIC, pentatonic } from './audio/notes.ts';
 export { keyVector, joystickVector, type Vec } from './input/vector.ts';
+export { classifyTap, DEFAULT_TAP, TapTracker, type TapOptions } from './input/tap.ts';
 export { createGameAudio, MUSIC_BUS, SFX_BUS, type AudioManifest, type AudioState, type GameAudio, type MusicMode } from './audio/audio.ts';
 export { computeLoopPoints, sfxRate, type LoopPoints } from './audio/samples.ts';
 export { type SfxName } from './audio/sfx.ts';
