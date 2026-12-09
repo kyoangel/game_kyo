@@ -3,7 +3,6 @@ import { addBackground, addButton, cssColor, ensureTextures, getKit, markButtonT
 import { CHOMP_DURATION, CHOMP_EXIT_INVULN, emptyBoosts, sanitizeBoosts } from './boosts.ts';
 import { addParallax, type Parallax } from './backdrop.ts';
 import { artImage, artScale, styleArt, usedArtKeys } from './art.ts';
-import { CAMP_BLOCK_W, campBlockX, CampTracker } from './camp.ts';
 import { musicRate } from './musicTempo.ts';
 import { countdownAt, WARN_LEAD } from './countdown.ts';
 import { horizontalGap, isNearMiss } from './combo.ts';
@@ -11,23 +10,27 @@ import { addGraze, GRAZE_FULL } from './graze.ts';
 import { emptyStats, liveProgress, newlyCompleted, sanitizeMissions, type MissionId, type MissionState, type RunStats } from './missions.ts';
 import { rushStartAt, sanitizeAssist, DEFAULT_ASSIST } from './progression.ts';
 import { buildRunConfig, GRACE_SECONDS, MAGNET_SPEED, type RunConfig } from './runSetup.ts';
-import { emptyWorkshop, magnetPulls, sanitizeWorkshop, shieldAfterPickup, shieldCapacity, shieldInterval, starInterval } from './workshop.ts';
-import { fallSpeed, OVERDRIVE_T, overdrive, speedBoost } from './difficulty.ts';
+import { emptyWorkshop, magnetPulls, sanitizeWorkshop, shieldAfterPickup, shieldCapacity } from './workshop.ts';
+import { OVERDRIVE_T, overdrive } from './difficulty.ts';
 import { EDGE_W, MAX_STREAKS, streakAlpha, streakLen, streakSpawnRate, streakSpeed, streakTint, streakWidth, streakX, vignetteAlpha } from './speedFx.ts';
 import { SKINS, type Skin } from './economy.ts';
 import { formatTime } from './format.ts';
-import { barState, progressScore } from './stageProgress.ts';
+import { progressScore } from './stageProgress.ts';
 import { bossAid, sanitizeStageSave } from './stageSave.ts';
-import { STAGES, phaseAt, stageByNumber, type StageDef } from './stages.ts';
+import { STAGES, stageByNumber, type StageDef } from './stages.ts';
 import { BLOCK_ORANGE, BLOCK_PAD, BLOCK_PINK, blockTexture, boostIconKey, edibleBlockTexture, ensurePlayTextures, warnTexture, WARN_H } from './playArt.ts';
 import { mulberry32 } from './rng.ts';
 import { RUN_STATE_KEY, type RunState } from './runState.ts';
 import { skinTextureKey } from './skinArt.ts';
 import { playDeath, playNearMiss, startSkinTrail, type SkinTrail } from './skinFxRender.ts';
-import { SpawnScheduler } from './schedule.ts';
 import { dragToDx, PLAYER_Y, STRIP_BOTTOM, STRIP_TOP } from './layout.ts';
 import { FIELD_H, FIELD_W, type Frame } from './frame.ts';
-import { bannerAt } from './stageBanners.ts';
+import { bannerAt, musicModeFor } from './stageBanners.ts';
+import { BASE_SPEED, MOVE_NAME_KEYS, stageSpeed } from './moves.ts';
+import { buildStagePlan, clockAt, PlanCursor, stagePhaseAt, type StagePlan } from './stagePlan.ts';
+import { goalLabel, hpSegments, hudState } from './stageHud.ts';
+import { BossFight } from './bossHp.ts';
+import { PICKUP_SPEED } from './collect.ts';
 import { BOSS_LOOKS, BossLurk, BossView, prefersReducedMotion, THROW_LEAD } from './bossArt.ts';
 import { nextCue, type CueOut } from './bossThrow.ts';
 import { getFrame } from './frameAccess.ts';
@@ -38,7 +41,7 @@ import { createTutorialView, type TutorialView } from './tutorialView.ts';
 import { tiltToVelocity } from './tilt.ts';
 import { TiltReader } from './tiltSensor.ts';
 import { nextToastSlot, rushBannerUntil } from './toastSlot.ts';
-import { blockHeight, isRush, PLAYER_HITBOX_W, SPAWN_Y } from './waves.ts';
+import { blockHeight, PLAYER_HITBOX_W, SPAWN_Y } from './waves.ts';
 
 const W = 720;
 const H = 1280;
@@ -62,8 +65,7 @@ const INVULN_REVIVE = 2;
 const HINT_SECONDS = 4;
 const INVULN_SHIELD = 0.5;
 const PRISM_STEPS = 72;
-/** Boss bar fill by phase: the boss heats up. */
-const BOSS_HEAT = [0xff5a7a, 0xff7a4d, 0xffe14d];
+const BOSS_HP_COLOR = 0xff5a7a;
 
 interface Pending {
   at: number;
@@ -72,8 +74,8 @@ interface Pending {
   h: number;
   speedMul: number;
   rush: boolean;
-  /** Anti-camping block aimed at a player who stood still; its warning chevron is red. */
-  aimed?: boolean;
+  /** Move index, or -1 for a collect-phase trap. */
+  move: number;
   chev: Chev | null;
 }
 interface Chev {
@@ -91,6 +93,9 @@ interface Block {
   speedMul: number;
   rush: boolean;
   checked: boolean;
+  /** Fall speed (px/s): constant for the block's life. */
+  speed: number;
+  move: number;
 }
 interface Pickup {
   img: Phaser.GameObjects.Image;
@@ -126,16 +131,13 @@ export class PlayScene extends Phaser.Scene {
   private graze = 0;
   /** Length of the current Chomp, for the draining gauge. */
   private chompTotal = 0;
-  private camp = new CampTracker();
   private lastRate = 1;
-  private aimedTotal = 0;
   private stage: StageDef = STAGES[0]!;
   private won = false;
   private bossSeen = false;
   private boss: BossView | null = null;
   private lurk: BossLurk | null = null;
   private readonly cueOut: CueOut = { at: 0, x: 0 };
-  private bossPhaseShown = -1;
 
   private skin: Skin = SKINS[0]!;
   private player!: Phaser.GameObjects.Image;
@@ -160,9 +162,13 @@ export class PlayScene extends Phaser.Scene {
   private chevs: Chev[] = [];
   private pending: Pending[] = [];
   private pickups: Pickup[] = [];
-  private scheduler!: SpawnScheduler;
-  private nextStar = 7;
-  private nextShield = 25;
+  private plan!: StagePlan;
+  private cursor!: PlanCursor;
+  private fight = new BossFight(1);
+  /** Difficulty clock for speed-related cosmetics (flame, streaks, music): `clockAt(plan, t)`. */
+  private clock = 0;
+  /** Fall speed of pickups (px/s), fixed for the run. */
+  private pickupSpeed = 0;
   private cfg: RunConfig = buildRunConfig({ workshop: emptyWorkshop(), assist: DEFAULT_ASSIST, stage: STAGES[0]!, rng: () => 0.5 });
   private runStartT = 0;
   private stats: RunStats = emptyStats();
@@ -257,14 +263,17 @@ export class PlayScene extends Phaser.Scene {
     this.stars = 0;
     this.graze = 0;
     this.chompTotal = 0;
-    this.camp.reset();
-    this.aimedTotal = 0;
     this.won = false;
     this.bossSeen = false;
     this.boss = null;
     this.lurk = null;
-    this.bossPhaseShown = -1;
     this.stage = STAGES[0]!;
+    this.plan = buildStagePlan(STAGES[0]!, mulberry32(1));
+    this.cursor = new PlanCursor(this.plan);
+    this.fight = new BossFight(STAGES[0]!.moves.length);
+    this.clock = 0;
+    this.pickupSpeed = 0;
+    this.lastGoalKey = '';
     this.vel = 0;
     this.tiltN = 0;
     this.invuln = 0;
@@ -300,8 +309,6 @@ export class PlayScene extends Phaser.Scene {
     this.lastNearPopT = -1;
     this.fx?.clearPops();
     this.toastCheck = 0;
-    this.nextStar = 6 + this.rng() * 3;
-    this.nextShield = 25;
     this.rushIdx = 0;
     this.rushWarned = false;
     this.rushGo = false;
@@ -324,23 +331,25 @@ export class PlayScene extends Phaser.Scene {
         stats: () => ({
           t: this.t,
           graze: this.graze,
-          aimed: this.aimedTotal,
           chomping: this.chompTimer > 0,
           nearMisses: this.stats.nearMisses,
           dead: this.dead,
           stars: this.stars,
           shieldHeld: this.shieldHeld,
-          clock: this.t,
+          clock: this.clock,
           stage: this.stage.n,
-          phase: phaseAt(this.stage, this.t).kind,
-          bossPhase: ((): number => { const p = phaseAt(this.stage, this.t); return p.kind === 'boss' ? p.phase : -1; })(),
+          phase: stagePhaseAt(this.plan, this.t).kind,
+          moveIndex: ((): number => { const p = stagePhaseAt(this.plan, this.t); return p.kind === 'move' ? p.index : -1; })(),
+          blocks: this.blocks.filter((b) => b.active).length,
+          pending: this.pending.length,
+          hp: this.fight.hp,
+          hpMax: this.fight.max,
+          movesSurvived: this.fight.survived,
           won: this.won,
           bossReached: this.stats.bossReached,
           shieldHits: this.shieldHits,
           assisted: this.cfg.assisted,
-          rush: isRush(this.t) || this.t >= OVERDRIVE_T,
           layers: this.layerCount(),
-          overdrive: overdrive(this.t),
           streaks: this.streaks.filter((s) => s.active).length,
           paused: this.paused,
         }),
@@ -360,7 +369,15 @@ export class PlayScene extends Phaser.Scene {
         /** Test hook: HUD text objects with effective canvas position and font size. */
         hud: () => this.hudReport(),
         /** Test hook: current goal bar label and progress. */
-        stageBar: () => ({ text: this.goalText.text, ...barState(this.stage, this.t) }),
+        stageBar: () => ({ text: this.goalText.text, ...hudState(this.plan, this.fight, this.t) }),
+        /** Test hook: the run's timeline (times in stage seconds). */
+        plan: () => ({
+          collectEnd: this.plan.collectEnd,
+          end: this.plan.end,
+          moves: this.plan.moves.map((m) => ({ pattern: m.def.pattern, clock: m.def.clock, bannerAt: m.bannerAt, throwAt: m.throwAt, clearAt: m.clearAt })),
+        }),
+        /** Test hook: px/s of every active block. */
+        blockSpeeds: () => this.blocks.filter((b) => b.active).map((b) => b.speed),
         /** Test hook: every registered texture key. */
         textures: () => Object.keys(this.textures.list),
         /** Test hook: art keys actually drawn by this scene. */
@@ -409,12 +426,13 @@ export class PlayScene extends Phaser.Scene {
       if (rawMissions === null || JSON.stringify(rawMissions) !== JSON.stringify(this.missionState)) {
         void save.setJSON('missions', this.missionState);
       }
-      this.scheduler = new SpawnScheduler(this.rng, W, true, { speedMul: cfg.speedMul, intervalMul: cfg.intervalMul, startT: cfg.startT, stage: this.stage });
-      this.t = cfg.startT;
-      this.runStartT = cfg.startT;
-      this.rushIdx = cfg.rushIdx;
-      this.nextShield = cfg.firstShieldAt;
-      this.nextStar = cfg.startT + starInterval(cfg.luckLevel, this.rng());
+      this.plan = buildStagePlan(this.stage, this.rng, { speedMul: cfg.speedMul, intervalMul: cfg.intervalMul, luck: cfg.luckLevel, shieldDrops: cfg.shieldDrops });
+      this.cursor = new PlanCursor(this.plan);
+      this.fight = new BossFight(this.stage.moves.length);
+      this.pickupSpeed = stageSpeed(this.stage.collectClock) * PICKUP_SPEED;
+      this.t = 0;
+      this.runStartT = 0;
+      this.clock = clockAt(this.plan, 0);
       this.shieldHits = cfg.startShieldHits;
       this.chompArmed = cfg.chompArmed;
       this.lurk = new BossLurk(this, BOSS_LOOKS[this.stage.boss.id], W / 2, prefersReducedMotion());
@@ -471,7 +489,7 @@ export class PlayScene extends Phaser.Scene {
 
   private makeBlock(): Block {
     const { key } = blockTexture(this, 80, 40, false);
-    return { img: this.add.image(0, 0, key).setVisible(false).setDepth(5), active: false, x: 0, y: 0, w: 0, h: 0, speedMul: 1, rush: false, checked: false };
+    return { img: this.add.image(0, 0, key).setVisible(false).setDepth(5), active: false, x: 0, y: 0, w: 0, h: 0, speedMul: 1, rush: false, checked: false, speed: 0, move: -1 };
   }
 
   private buildPlayer(): void {
@@ -699,11 +717,9 @@ export class PlayScene extends Phaser.Scene {
     this.updateSpeedFx(dt);
     if (!this.dead) {
       this.t += dt;
+      this.clock = clockAt(this.plan, this.t);
       this.movePlayer(dt, drag);
-      this.updateCamp(dt);
       this.schedule();
-      this.updateRush();
-      this.updateOverdriveBanner();
       this.setLayers(false);
       if (this.invuln > 0) this.invuln = Math.max(0, this.invuln - dt);
       if (this.chompTimer > 0) {
@@ -718,10 +734,10 @@ export class PlayScene extends Phaser.Scene {
       this.stats.seconds = Math.floor(this.t - this.runStartT);
       this.checkMissions(dt);
       this.updateStage();
-      const sb = bannerAt(this.stage, this.t);
+      const sb = bannerAt(this.plan, this.t);
       const text = !sb || sb.kind === 'stage' ? '' : sb.kind === 'boss'
         ? this.kit.t('bossBanner').replace('{boss}', this.kit.t('boss.' + this.stage.boss.id))
-        : sb.kind === 'phase' ? this.kit.t('bossPhase').replace('{n}', String(sb.phase + 1)) : this.kit.t('stageClear');
+        : this.kit.t(MOVE_NAME_KEYS[sb.pattern]);
       this.stageBannerText.setVisible(text !== '' && !this.paused);
       if (text) { this.setBannerText(this.stageBannerText, text); this.pulseBanner(this.stageBannerText); }
     }
@@ -733,7 +749,8 @@ export class PlayScene extends Phaser.Scene {
       this.boss.setCue(cue, this.cueOut.at, this.cueOut.x);
       this.boss.update(dt, this.player.x, this.t);
     } else if (this.lurk && !this.dead) {
-      this.lurk.update(dt, barState(this.stage, this.t).frac, this.t - this.stage.clockStart);
+      const p = stagePhaseAt(this.plan, this.t);
+      this.lurk.update(dt, p.kind === 'collect' ? p.frac : 1, this.t);
     }
     this.updatePickups(dt);
     if (!this.dead) this.updatePlayerVisual(dt);
@@ -780,8 +797,8 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private updateBackdrop(dt: number): void {
-    const od = overdrive(this.t);
-    const speed = fallSpeed(this.t) * speedBoost(this.t) * (1 + od);
+    const od = overdrive(this.clock);
+    const speed = stageSpeed(this.clock) * (1 + od);
     this.gridPhase = (this.gridPhase + (dt * speed * 0.3) / 160) % 1;
     this.parallax?.update(dt, speed);
     const g = this.grid;
@@ -869,8 +886,8 @@ export class PlayScene extends Phaser.Scene {
     const f = this.flame;
     f.setVisible(!chomping && !this.dead);
     if (!f.visible) return;
-    const od = overdrive(this.t);
-    const boost = Math.min(1.8, (fallSpeed(this.t) * speedBoost(this.t) * (1 + od)) / fallSpeed(0));
+    const od = overdrive(this.clock);
+    const boost = Math.min(1.8, (stageSpeed(this.clock) * (1 + od)) / BASE_SPEED);
     const flicker = 0.85 + 0.3 * Math.abs(Math.sin(this.t * 37)) * (0.6 + 0.4 * Math.sin(this.t * 11));
     const a = this.player.rotation;
     // Hang under the tail, following the bank angle.
@@ -883,10 +900,9 @@ export class PlayScene extends Phaser.Scene {
 
   private schedule(): void {
     const t = this.t;
-    for (const sp of this.scheduler.planUntil(t + 2.5)) {
-      this.pending.push({ at: sp.at, x: sp.x, w: sp.w, h: sp.h, speedMul: sp.speedMul, rush: isRush(sp.at) || sp.at >= OVERDRIVE_T, chev: null });
+    for (const sp of this.cursor.drain(t + 2.5).spawns) {
+      this.pending.push({ at: sp.at, x: sp.x, w: sp.w, h: sp.h, speedMul: sp.speedMul, move: sp.move, rush: false, chev: null });
     }
-
     for (let i = this.pending.length - 1; i >= 0; i--) {
       const p = this.pending[i]!;
       if (p.chev === null && t >= p.at - TELEGRAPH) this.acquireChev(p);
@@ -899,33 +915,6 @@ export class PlayScene extends Phaser.Scene {
         this.pending.pop();
       }
     }
-
-    if (t >= this.nextStar) {
-      if (this.spawnStar()) this.nextStar = t + starInterval(this.cfg.luckLevel, this.rng());
-      else this.nextStar = t + 0.4;
-    }
-    if (t >= this.nextShield && this.shieldHits < this.cfg.shieldCapacity && !this.pickups.some((p) => p.active && p.kind === 'shield')) {
-      if (this.spawnPickup('shield', 60 + this.rng() * (W - 120))) this.nextShield = t + shieldInterval(this.cfg.shieldLevel, this.rng());
-    }
-  }
-
-  /** Anti-camping: standing still for CAMP_SECONDS drops one telegraphed block on the player's spot. */
-  private updateCamp(dt: number): void {
-    // Test hook: __dd.noCamp keeps stationary test players from drawing aimed blocks.
-    const noCamp = __GK_TEST_HOOKS__ && (window as unknown as { __dd?: { noCamp?: boolean } }).__dd?.noCamp === true;
-    if (noCamp || this.chompTimer > 0 || this.tutorialOn || this.t - this.runStartT < CAMP_WARMUP) {
-      this.camp.reset();
-      return;
-    }
-    if (!this.camp.update(this.player.x, dt)) return;
-    const at = this.t + TELEGRAPH;
-    const sp = { at, x: campBlockX(this.player.x, W), w: CAMP_BLOCK_W, h: blockHeight(CAMP_BLOCK_W), speedMul: 1 };
-    if (!this.scheduler.inject(sp)) {
-      this.camp.retrySoon();
-      return;
-    }
-    this.aimedTotal++;
-    this.pending.push({ ...sp, rush: isRush(at) || at >= OVERDRIVE_T, aimed: true, chev: null });
   }
 
   private acquireChev(p: Pending): void {
@@ -936,7 +925,7 @@ export class PlayScene extends Phaser.Scene {
     const key = warnTexture(this, p.w);
     c.img.setTexture(key).setPosition(p.x, WARN_H / 2 + 4).setVisible(true).setAlpha(1);
     c.img.setDisplaySize(p.w, WARN_H);
-    c.img.setTint(p.aimed ? this.kit.theme.danger : p.rush ? BLOCK_ORANGE : 0xffffff);
+    c.img.setTint(p.rush ? BLOCK_ORANGE : 0xffffff);
     p.chev = c;
   }
 
@@ -957,7 +946,9 @@ export class PlayScene extends Phaser.Scene {
     b.h = p.h;
     b.speedMul = p.speedMul;
     b.rush = p.rush;
-    b.y = SPAWN_Y + late * fallSpeed(this.t) * speedBoost(this.t) * p.speedMul * this.cfg.speedMul;
+    b.speed = BASE_SPEED * p.speedMul * this.cfg.speedMul;
+    b.move = p.move;
+    b.y = SPAWN_Y + late * b.speed;
     b.img.setTexture(tex.key).setVisible(true);
     b.img.setScale(p.w / tex.bodyW, 1);
     b.img.setPosition(b.x, b.y);
@@ -1029,11 +1020,10 @@ export class PlayScene extends Phaser.Scene {
       this.rushGo = false;
       this.rushDigit = null;
       // A rush that starts inside the tier-start banner's window shows its banner right after it (never on top of it).
-      const graceEnd = this.cfg.grace > 0 ? this.cfg.startT + GRACE_SECONDS : 0;
+      const graceEnd = this.cfg.grace;
       this.rushBannerUntil = rushBannerUntil(next, graceEnd);
     }
     if (this.rushWarned && this.t >= next + 4) {
-      if (next >= this.runStartT) this.stats.rushes++;
       this.rushIdx++;
       this.rushWarned = false;
     }
@@ -1068,18 +1058,16 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private graceBannerVisible(): boolean {
-    return this.cfg.grace > 0 && this.t < this.cfg.startT + GRACE_SECONDS;
+    return this.cfg.grace > 0 && this.t < this.cfg.grace;
   }
 
   private layerCount(): 1 | 2 | 3 | 4 {
-    return this.chompTimer > 0 || isRush(this.t) || this.t >= OVERDRIVE_T ? 4 : layersFor(this.t);
+    return this.chompTimer > 0 || this.clock >= OVERDRIVE_T ? 4 : layersFor(this.clock);
   }
 
   private musicMode(): MusicMode {
-    if (this.chompTimer > 0) return 'chomp';
-    if (this.t >= OVERDRIVE_T) return 'overdrive';
-    if (isRush(this.t)) return 'rush';
-    return 'normal';
+    const inBoss = stagePhaseAt(this.plan, this.t).kind !== 'collect';
+    return musicModeFor({ chomping: this.chompTimer > 0, clock: this.clock, inBoss });
   }
 
   private updateOverdriveBanner(): void {
@@ -1143,9 +1131,9 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private updateSpeedFx(dt: number): void {
-    const od = overdrive(this.t);
+    const od = overdrive(this.clock);
     for (const v of this.vignettes) v.setAlpha(vignetteAlpha(od));
-    const blockSpeed = fallSpeed(this.t) * speedBoost(this.t);
+    const blockSpeed = stageSpeed(this.clock);
     for (const s of this.streaks) {
       if (!s.active) continue;
       s.img.y += streakSpeed(blockSpeed) * dt;
@@ -1183,7 +1171,7 @@ export class PlayScene extends Phaser.Scene {
       this.kit.audio.music.setMode(mode);
     }
     // Only the run loop speeds up with the clock; the rush / Overdrive and Chomp loops play at their own tempo.
-    const rate = mode === 'normal' ? musicRate(this.t) : 1;
+    const rate = mode === 'normal' ? musicRate(this.clock) : 1;
     if (rate !== this.lastRate || force) {
       this.lastRate = rate;
       this.kit.audio.music.setRate(rate);
@@ -1201,11 +1189,10 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private updateBlocks(dt: number): void {
-    const base = fallSpeed(this.t) * speedBoost(this.t);
     const px = this.dead ? 0 : this.player.x;
     for (const b of this.blocks) {
       if (!b.active) continue;
-      b.y += base * b.speedMul * this.cfg.speedMul * dt;
+      b.y += b.speed * dt;
       b.img.y = b.y;
       if (!this.dead) {
         const hitW = PLAYER_HITBOX_W * (this.chompTimer > 0 ? 1.15 : this.cfg.playerScale);
@@ -1235,7 +1222,7 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private updatePickups(dt: number): void {
-    const speed = fallSpeed(this.t) * speedBoost(this.t) * 0.9;
+    const speed = this.pickupSpeed;
     for (const p of this.pickups) {
       if (!p.active) continue;
       const radius = this.cfg.magnetRadius;
@@ -1326,7 +1313,6 @@ export class PlayScene extends Phaser.Scene {
   private eatBlock(b: Block): void {
     b.active = false;
     b.img.setVisible(false);
-    this.stats.chompEats++;
     this.stars++; // owner: eating should pay now that there is no score
     this.fx.popText(b.x, b.y - 20, '+1★', { color: 0xffe14d, size: fieldFont(this.frame, 30) });
     this.kit.audio.sfx('pickup');
@@ -1371,11 +1357,11 @@ export class PlayScene extends Phaser.Scene {
 
   // ------------------------------------------------------------------ stage
 
-  /** Boss entry, phase changes and the win, from the difficulty clock. */
+  /** Boss entry from the timeline. The win is decided by boss HP (Task A15); for now the end of the timeline wins. */
   private updateStage(): void {
     if (this.won) return;
-    const p = phaseAt(this.stage, this.t);
-    if (p.kind === 'boss' && !this.bossSeen) {
+    const p = stagePhaseAt(this.plan, this.t);
+    if (p.kind !== 'collect' && !this.bossSeen) {
       this.bossSeen = true;
       this.stats.bossReached = 1;
       this.lurk?.destroy();
@@ -1384,13 +1370,7 @@ export class PlayScene extends Phaser.Scene {
       this.boss.setPuffBurst((x, y) => this.fx.burst(x, y, { color: 0xffffff, count: 6, speed: 220, lifespanMs: 300 }));
       this.kit.audio.sfx('rush');
     }
-    if (p.kind === 'boss' && p.phase !== this.bossPhaseShown) {
-      this.bossPhaseShown = p.phase;
-      if (p.phase > 0) this.kit.audio.sfx('rush');
-      this.boss?.flash();
-      if (p.phase > 0) this.inPanel(() => this.fx.flash(0xffffff, 80));
-    }
-    if (p.kind === 'clear') this.winStage();
+    if (p.kind === 'done') this.winStage();
   }
 
   /** The boss script ran to its end while alive: blocks dissolve, plane is safe, results open after 2 s. */
@@ -1505,10 +1485,11 @@ export class PlayScene extends Phaser.Scene {
       stage: this.stage.n, outcome, clock,
       seconds: Math.floor(this.t - this.runStartT),
       stars: this.stars,
+      movesSurvived: this.fight.survived, movesTotal: this.fight.max, hpLeft: this.fight.hp, hpMax: this.fight.max,
       stats: { ...this.stats, runs: 1 },
     };
     this.registry.set(RUN_STATE_KEY, state);
-    void this.kit.gameOver(progressScore(this.stage, outcome, this.t), quit || outcome === 'clear' ? undefined : { revive: () => this.revive() });
+    void this.kit.gameOver(progressScore(this.stage, outcome, this.fight.survived), quit || outcome === 'clear' ? undefined : { revive: () => this.revive() });
   }
 
   // ----------------------------------------------------------------- pause
@@ -1621,31 +1602,29 @@ export class PlayScene extends Phaser.Scene {
 
   // -------------------------------------------------------------------- hud
 
-  /** Ramp: "Boss in N s" with a filling bar; boss: boss name + seconds left with a draining bar. */
+  /** Collect: "Boss in N s" with a filling bar; boss: name and HP with one segment per HP. */
   private updateGoal(): void {
-    const b = barState(this.stage, this.t);
-    const label = b.mode === 'ramp'
-      ? this.kit.t('goal.boss').replace('{n}', String(b.seconds))
-      : b.mode === 'boss'
-        ? this.kit.t('goal.bossLeft').replace('{boss}', this.kit.t('boss.' + this.stage.boss.id)).replace('{n}', String(b.seconds))
-        : '';
-    const phaseMark = b.mode === 'boss' && this.frame.mode !== 'landscape' ? ` ${'I'.repeat(b.phase + 1)}` : '';
-    const shown = label === '' ? '' : label + phaseMark;
-    const key = `${shown}|${Math.round(b.frac * 100)}|${b.phase}`;
+    const h = hudState(this.plan, this.fight, this.t);
+    const label = goalLabel((k) => this.kit.t(k), h, this.kit.t('boss.' + this.stage.boss.id));
+    const key = `${label}|${h.mode === 'collect' ? Math.round(h.frac * 100) : h.hp}`;
     if (key === this.lastGoalKey) return;
     this.lastGoalKey = key;
-    this.goalText.setText(shown).setVisible(shown !== '');
+    this.goalText.setText(label).setVisible(true);
     const landscape = this.frame.mode === 'landscape';
-    const inBoss = b.mode === 'boss';
+    const inBoss = h.mode === 'boss';
     const bw = inBoss ? (landscape ? 440 : 300) : landscape ? 380 : 220;
     const bh = inBoss ? (landscape ? 18 : 12) : landscape ? 14 : 6;
     const by = this.anchors.goal.y + (landscape ? 52 : 38);
     const x0 = this.anchors.goal.x;
-    const color = inBoss ? BOSS_HEAT[Math.min(2, Math.max(0, b.phase))]! : this.kit.theme.accent;
     this.goalBar.clear();
-    this.goalBar.fillStyle(0x3a2f66, 0.85).fillRoundedRect(x0, by, bw, bh, bh / 2);
-    if (b.frac > 0) this.goalBar.fillStyle(color, 1).fillRoundedRect(x0, by, Math.max(bh, bw * b.frac), bh, bh / 2);
-    for (const tick of b.ticks) this.goalBar.fillStyle(0x1a1033, 1).fillRect(x0 + bw * tick - 1.5, by, 3, bh);
+    if (h.mode === 'collect') {
+      this.goalBar.fillStyle(0x3a2f66, 0.85).fillRoundedRect(x0, by, bw, bh, bh / 2);
+      if (h.frac > 0) this.goalBar.fillStyle(this.kit.theme.accent, 1).fillRoundedRect(x0, by, Math.max(bh, bw * h.frac), bh, bh / 2);
+      return;
+    }
+    for (const sg of hpSegments(h.max, h.hp, bw, 4)) {
+      this.goalBar.fillStyle(sg.filled ? BOSS_HP_COLOR : 0x3a2f66, sg.filled ? 1 : 0.85).fillRoundedRect(x0 + sg.x, by, sg.w, bh, Math.min(4, bh / 2));
+    }
   }
 
   private updateHud(dt: number): void {

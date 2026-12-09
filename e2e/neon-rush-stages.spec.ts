@@ -52,47 +52,50 @@ const waitOver = async (page: Page) => {
   await page.waitForFunction(() => (window as unknown as NW).__dd?.results !== undefined);
 };
 
-test('stage 1: ramp, three boss phases, clear; results unlock stage 2 and pay the first-clear coins', async ({ page }) => {
+const plan = (page: Page) => page.evaluate(() => (window as unknown as NW).__dd!.plan());
+/** Jumps the stage clock to an absolute stage second (the clock keeps running while the test talks to the page). */
+const warpTo = async (page: Page, target: number) => warp(page, target - (await stats(page)).t);
+
+test('stage 1 timeline: 20 s collect, BOSS banner, five named moves, then the stage ends', async ({ page }) => {
   const errors = watch(page);
   await skipOnboarding(page, SLUG);
   await seed(page, { coins: '0' }, true); // god mode: hits are harmless, the test drives the clock with warp
   await startRun(page);
   await page.waitForFunction(() => (window as unknown as NW).__dd?.stats?.().stage === 1);
-  expect(await stats(page)).toMatchObject({ stage: 1, phase: 'ramp', won: false });
-  await warp(page, 56); // ramp is 55 s
-  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().phase === 'boss');
-  expect(await stats(page)).toMatchObject({ phase: 'boss', bossPhase: 0, bossReached: 1 });
-  await warp(page, 11);
-  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().bossPhase === 1);
-  await warp(page, 10);
-  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().bossPhase === 2);
-  await warp(page, 10); // past the 30 s boss
+  const p = await plan(page);
+  expect(p.collectEnd).toBe(20);
+  expect(p.moves.map((m: { pattern: string }) => m.pattern)).toEqual(['rain', 'wall', 'stairs', 'zigzag', 'wall']);
+  expect(await stats(page)).toMatchObject({ phase: 'collect', moveIndex: -1 });
+  await warpTo(page, 20.2);
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().phase === 'intro');
+  await warpTo(page, p.moves[0].bannerAt + 0.05); // into the first move's name banner
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().phase === 'move');
+  expect(await stats(page)).toMatchObject({ moveIndex: 0 });
+  expect((await page.evaluate(() => (window as unknown as NW).__dd!.stageBar())).mode).toBe('boss');
+  await warpTo(page, p.moves[0].throwAt + 0.1); // past the banner: the throw starts
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().blocks > 0 || (window as unknown as NW).__dd!.stats().pending > 0);
+  await warp(page, 80); // past every move
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().phase === 'done');
   await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().won === true);
   await waitOver(page);
-  const r = await results(page);
-  expect(r).toMatchObject({ stage: 1, outcome: 'clear', firstClear: true, unlockedNext: 2 });
-  expect(r.stageCoins).toBeGreaterThanOrEqual(30);
-  await expect.poll(async () => JSON.parse((await ls(page, 'stages')) ?? '{}')).toMatchObject({ unlocked: 2, selected: 2 });
+  expect(await results(page)).toMatchObject({ stage: 1, outcome: 'clear', firstClear: true, unlockedNext: 2 });
   expect(errors).toEqual([]);
 });
 
-test('dying keeps the stage selected; Play again restarts it from the stage start, free', async ({ page }) => {
-  const errors = watch(page);
+test('every block falls at its own move speed: 500 px/s at clock 20, 560 px/s at clock 25', async ({ page }) => {
   await skipOnboarding(page, SLUG);
-  await seed(page, { stages: JSON.stringify({ v: 1, unlocked: 2, selected: 2, medals: { 1: 3 }, fails: {} }) });
+  await seed(page, { coins: '0' }, true);
   await startRun(page);
-  await page.waitForFunction(() => (window as unknown as NW).__dd?.stats?.().stage === 2);
-  expect(await stats(page)).toMatchObject({ stage: 2, phase: 'ramp' });
-  expect((await stats(page)).t).toBeGreaterThanOrEqual(76);
-  await page.evaluate(() => (window as unknown as NW).__dd!.kill());
-  await waitOver(page);
-  expect(await results(page)).toMatchObject({ stage: 2, outcome: 'fail', stageCoins: 0 });
-  await expect.poll(async () => JSON.parse((await ls(page, 'stages')) ?? '{}')).toMatchObject({ unlocked: 2, selected: 2, fails: { 2: 1 } });
-  await page.waitForTimeout(600); // the kit ignores taps for 400 ms after the overlay opens
-  await page.keyboard.press('Space');
-  await page.waitForFunction(() => (window as unknown as NW).__gk!.state === 'playing' && (window as unknown as NW).__dd?.stats?.().stage === 2);
-  expect((await stats(page)).t).toBeLessThan(80); // back at the stage-2 start clock (76), not at 0 and not at stage 1
-  expect(errors).toEqual([]);
+  await page.waitForFunction(() => (window as unknown as NW).__dd?.stats?.().stage === 1);
+  const p = await plan(page);
+  expect(p.moves.map((m: { clock: number }) => m.clock).slice(0, 2)).toEqual([20, 25]);
+  await warpTo(page, p.moves[0].throwAt + 0.4);
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().blocks > 0);
+  const first: number[] = await page.evaluate(() => (window as unknown as NW).__dd!.blockSpeeds());
+  expect(first.length).toBeGreaterThan(0);
+  expect(first.every((s) => Math.abs(s - 500) < 1)).toBe(true);
+  await warpTo(page, p.moves[1].throwAt + 0.4);
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.blockSpeeds().some((s: number) => Math.abs(s - 560) < 1));
 });
 
 type ResultsLayout = {
