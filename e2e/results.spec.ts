@@ -23,7 +23,8 @@ for (const slug of slugs) {
     });
 
     await page.goto(`/${slug}/?layout=portrait`);
-    await page.waitForFunction(() => (window as unknown as W).__gk?.activeScenes.includes('GKTitle') === true);
+    // Boot lands on the title, or straight on the live play scene for games with skipTitle (e.g. puffback).
+    await page.waitForFunction(() => ['GKTitle', 'Play'].some((k) => (window as unknown as W).__gk?.activeScenes.includes(k) === true));
     const box = await page.locator('canvas').boundingBox();
     expect(box).not.toBeNull();
     const { x, y, width, height } = box!;

@@ -1,0 +1,19 @@
+{
+  "date": "2026-12-09T15:41:07.933Z",
+  "throttle": 4,
+  "viewport": "720x1280",
+  "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)",
+  "frames": 601,
+  "workP50": 2.3000001907348633,
+  "workP95": 3.8000001907348633,
+  "workP99": 6.599999904632568,
+  "gapP50": 16.600000381469727,
+  "gapP95": 18.299999713897705,
+  "over25": 0,
+  "entities": 298,
+  "particlesPeak": 250,
+  "liveEntities": 298,
+  "target": {
+    "workP95": 16.6
+  }
+}
