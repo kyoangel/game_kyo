@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { slow } from './fixtures/slow.ts';
 
 type GkHooks = {
   state: string;
@@ -39,7 +40,7 @@ for (const slug of slugs) {
     // The overlay's input guard runs on game time, which is slow under CI software rendering:
     // keep tapping until the retry lands instead of relying on one fixed-delay tap.
     const retried = () => (window as unknown as W).__gk?.state === 'playing' && (window as unknown as W).__gk!.activeScenes.includes('Play') && !(window as unknown as W).__gk!.activeScenes.includes('GKGameOver');
-    const deadline = Date.now() + 8000;
+    const deadline = Date.now() + slow(8000);
     while (!(await page.evaluate(retried)) && Date.now() < deadline) {
       await page.mouse.click(x + width / 2, y + height / 2);
       await page.waitForTimeout(300);

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { skipOnboarding } from './fixtures/onboarding.ts';
+import { slow } from './fixtures/slow.ts';
 
 export const SLUG = 'neon-rush-stages';
 type GkHooks = { state: string; activeScenes: string[]; endRound(score?: number): Promise<void> };
@@ -50,7 +51,7 @@ const stats = (page: Page) => page.evaluate(() => (window as unknown as NW).__dd
 const warp = (page: Page, s: number) => page.evaluate((x) => (window as unknown as NW).__dd!.warp(x), s);
 const results = (page: Page) => page.evaluate(() => (window as unknown as NW).__dd!.results);
 const waitOver = async (page: Page) => {
-  await page.waitForFunction(() => (window as unknown as NW).__gk!.activeScenes.includes('GKGameOver'), undefined, { timeout: 10_000 });
+  await page.waitForFunction(() => (window as unknown as NW).__gk!.activeScenes.includes('GKGameOver'), undefined, { timeout: slow(10_000) });
   await page.waitForFunction(() => (window as unknown as NW).__dd?.results !== undefined);
 };
 
@@ -68,7 +69,7 @@ test('collect phase: the plan drops stars, Shield Drop shields and a support; co
   expect(p.collect).toMatchObject({ stars: 30, shields: 3 });
   expect(p.collect.supports).toBeGreaterThanOrEqual(1);
   expect(p.collect.traps).toBeGreaterThanOrEqual(3);
-  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().pickups > 0, undefined, { timeout: 8000 });
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().pickups > 0, undefined, { timeout: slow(8000) });
   // the plane starts centred: drop one of each kind on its column and wait for them to arrive
   await page.evaluate(() => {
     const d = (window as unknown as NW).__dd!;
@@ -79,7 +80,7 @@ test('collect phase: the plan drops stars, Shield Drop shields and a support; co
   await page.waitForFunction(() => {
     const s = (window as unknown as NW).__dd!.stats();
     return s.supports.bomb && s.supports.slow && s.shieldHits >= 1;
-  }, undefined, { timeout: 8000 });
+  }, undefined, { timeout: slow(8000) });
   const line: string = await page.evaluate(() => (window as unknown as NW).__dd!.lootLine());
   expect(line).toMatch(/BOMB/);
   expect(line).toMatch(/SLOW/);
@@ -97,7 +98,7 @@ test('stars collected in the collect phase count for the wallet and the mission 
   await startRun(page);
   await page.waitForFunction(() => (window as unknown as NW).__dd?.stats?.().stage === 1);
   await page.evaluate(() => (window as unknown as NW).__dd!.spawnPickup('star', 360));
-  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().stars >= 1, undefined, { timeout: 8000 });
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().stars >= 1, undefined, { timeout: slow(8000) });
   const s = await stats(page);
   expect(s.collectStars).toBe(s.stars);
 });
@@ -281,7 +282,7 @@ test('Bomb: a move block about to hit bursts the move, it counts as survived, th
   await startRun(page);
   await page.waitForFunction(() => (window as unknown as NW).__dd?.stats?.().stage === 1);
   await page.evaluate(() => { const d = (window as unknown as NW).__dd!; d.noCamp = true; d.giveShield(); d.giveSupport('bomb'); d.dropBlock(360, 0); });
-  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().supports.bomb === false, undefined, { timeout: 8000 });
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().supports.bomb === false, undefined, { timeout: slow(8000) });
   expect(await stats(page)).toMatchObject({ dead: false, shieldHits: 1, movesSurvived: 1, hp: 4 });
   expect(errors).toEqual([]);
 });
@@ -292,7 +293,7 @@ test('a collect-phase trap does not trigger the Bomb: the shield takes the hit',
   await startRun(page);
   await page.waitForFunction(() => (window as unknown as NW).__dd?.stats?.().stage === 1);
   await page.evaluate(() => { const d = (window as unknown as NW).__dd!; d.giveShield(); d.giveSupport('bomb'); d.dropBlock(360, -1); });
-  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().shieldHits === 0, undefined, { timeout: 8000 });
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().shieldHits === 0, undefined, { timeout: slow(8000) });
   expect(await stats(page)).toMatchObject({ dead: false, movesSurvived: 0 });
   expect((await stats(page)).supports.bomb).toBe(true);
 });

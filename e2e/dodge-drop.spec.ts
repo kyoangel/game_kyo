@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { skipOnboarding } from './fixtures/onboarding.ts';
+import { slow } from './fixtures/slow.ts';
 
 type GkHooks = {
   state: string;
@@ -44,7 +45,7 @@ test('dodge-drop: plays with keys, survives or dies cleanly, overlay tap returns
   // The overlay's input guard runs on game time, which is slow under CI software rendering:
   // keep tapping until the retry lands instead of relying on one fixed-delay tap.
   const retried = () => { const g = (window as unknown as W).__gk!; return g.state === 'playing' && g.activeScenes.includes('Play') && !g.activeScenes.includes('GKGameOver'); };
-  const deadline = Date.now() + 8000;
+  const deadline = Date.now() + slow(8000);
   while (!(await page.evaluate(retried)) && Date.now() < deadline) {
     await page.mouse.click(x + width / 2, y + height / 2);
     await page.waitForTimeout(300);
@@ -272,7 +273,7 @@ test('dodge-drop: Overdrive streaks appear after warping past 120 s and the run 
   await page.waitForFunction(() => (window as unknown as W).__gk!.state === 'playing');
   await page.waitForFunction(() => ((window as unknown as { __dd?: { stats?: () => { t: number } } }).__dd?.stats?.().t ?? 0) >= 59);
   await page.evaluate(() => (window as unknown as { __dd: { warp: (s: number) => void } }).__dd.warp(90));
-  await page.waitForFunction(() => ((window as unknown as { __dd: { stats: () => { streaks: number } } }).__dd.stats().streaks) > 0, undefined, { timeout: 10_000 });
+  await page.waitForFunction(() => ((window as unknown as { __dd: { stats: () => { streaks: number } } }).__dd.stats().streaks) > 0, undefined, { timeout: slow(10_000) });
   await page.waitForTimeout(1500);
   const s = await page.evaluate(() => (window as unknown as { __dd: { stats: () => { overdrive: number; streaks: number; layers: number } } }).__dd.stats());
   expect(s.overdrive).toBe(1);
@@ -347,7 +348,7 @@ test('dodge-drop: max-level magnet pulls a far star and shield to a stationary p
   });
   await expect
     // Pull speed is game-time (frame-rate bound): on a loaded machine Phaser runs at a fraction of 60 fps, so give it room.
-    .poll(async () => page.evaluate(() => { const s = (window as unknown as WD).__dd!.stats!(); return [s.stars, s.shieldHits]; }), { timeout: 22000 })
+    .poll(async () => page.evaluate(() => { const s = (window as unknown as WD).__dd!.stats!(); return [s.stars, s.shieldHits]; }), { timeout: slow(22000) })
     .toEqual([before.stars + 1, before.shieldHits + 1]);
   expect(errors).toEqual([]);
 });
@@ -385,7 +386,7 @@ test('dodge-drop: tutorial times out by itself when the player does nothing', as
   // The tutorial clock is game time (dt capped at 50 ms/frame), which crawls on CI's software GL; jump it past
   // TUTORIAL_SECONDS instead of waiting on wall-clock time.
   await page.evaluate(() => (window as unknown as { __dd: { warp(s: number): void } }).__dd.warp(7));
-  await expect.poll(async () => (await tut(page)).visible, { timeout: 12000 }).toBe(false);
+  await expect.poll(async () => (await tut(page)).visible, { timeout: slow(12000) }).toBe(false);
 });
 
 test('dodge-drop: skipOnboarding fixture suppresses the tutorial', async ({ page }) => {
@@ -520,7 +521,7 @@ test('dodge-drop: Graze Charger 3 needs only 5 near misses per shield (5-segment
 });
 
 test('dodge-drop: standing still for 3 s drops an aimed block on the player', async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(slow(60_000));
   const errors = watch(page);
   await skipOnboarding(page);
   await seed(page, {}, true);
@@ -532,7 +533,7 @@ test('dodge-drop: standing still for 3 s drops an aimed block on the player', as
   await page.waitForFunction(() => ((window as unknown as { __dd: D }).__dd.stats?.().t ?? 0) > 1);
   expect((await stats()).aimed).toBe(0);
   // The god player never moves: one aimed block after warm-up (2 s) + 3 s still (game clock; CI's software GL runs slow).
-  await page.waitForFunction(() => (window as unknown as { __dd: D }).__dd.stats().aimed >= 1, undefined, { timeout: 40_000 });
+  await page.waitForFunction(() => (window as unknown as { __dd: D }).__dd.stats().aimed >= 1, undefined, { timeout: slow(40_000) });
   expect((await stats()).t).toBeGreaterThan(4.5);
   expect(errors).toEqual([]);
 });
