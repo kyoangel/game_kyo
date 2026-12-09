@@ -6,6 +6,7 @@ import { ddTitleBackdrop } from './backdrop.ts';
 import { frameFor, parseLayoutOverride, pickMode } from './frame.ts';
 import { PlayScene } from './PlayScene.ts';
 import { ddResults } from './results.ts';
+import { RUN_STATE_KEY, type RunState } from './runState.ts';
 import { stageResultsText } from './stageProgress.ts';
 import { ShopScene } from './ShopScene.ts';
 import { strings } from './strings.ts';
@@ -30,7 +31,11 @@ void defineGame({
   // Campaign progress is the result: stage * 100 + percent (a clear of stage n = n * 100); best = furthest progress.
   scoreFormat: 'progress',
   resultsOwnsRetryHint: true,
-  resultsText: (scene, score, best) => { const kit = getKit(scene); return stageResultsText((k) => kit.t(k), score, best); },
+  resultsText: (scene, score, best) => {
+    const kit = getKit(scene);
+    const run = scene.registry.get(RUN_STATE_KEY) as RunState | undefined;
+    return stageResultsText((k) => kit.t(k), score, best, run);
+  },
   titleExtras: ddTitleExtras,
   titleBackdrop: ddTitleBackdrop,
   titleLogo: 'dd-logo',
