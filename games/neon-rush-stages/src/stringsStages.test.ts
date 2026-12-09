@@ -30,3 +30,10 @@ describe('stage strings', () => {
     expect(progressText(createI18n(strings, 'zh-TW'), 200)).toBe('第 2 關通過');
   });
 });
+
+describe('stage names', () => {
+  it('stage 2 is the second Night Sky stage in both languages', () => {
+    expect(strings.en!['stage.2.name']).toBe('Night Sky II');
+    expect(strings['zh-TW']!['stage.2.name']).toBe('夜空 II');
+  });
+});

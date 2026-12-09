@@ -3,21 +3,7 @@ import { planWave, type Plan, type Spawn, type WaveKind } from './waves.ts';
 /** Authored attack patterns. The five wave kinds are the existing generators; `pincer` and `fence` are boss-only. */
 export type PatternId = WaveKind | 'pincer' | 'fence';
 export type BossId = 'stormling' | 'gloomWhale' | 'thunderTitan';
-
-export interface BossPhase {
-  /** Phase length in seconds. */
-  len: number;
-  /** Calm seconds at the start of the phase (the phase banner and the new look show here). */
-  rest: number;
-  /** Patterns used in order, cycling, for the whole phase. */
-  patterns: readonly PatternId[];
-}
-export interface BossDef {
-  id: BossId;
-  /** Multiplies every boss spawn's speedMul (first boss is gentler). */
-  speedMul: number;
-  phases: readonly [BossPhase, BossPhase, BossPhase];
-}
+export interface BossDef { id: BossId }
 
 export interface PatternPlan extends Plan { wall: boolean }
 
@@ -28,25 +14,6 @@ export const FENCE_DT = 0.55;
 export const FENCE_W = 48;
 export const FENCE_H = 100;
 export const FENCE_STEP = 160;
-
-export function bossLength(b: BossDef): number {
-  return b.phases.reduce((a, p) => a + p.len, 0);
-}
-
-/** Phase index (0..2) at boss time `bossT`; past the end it stays on the last phase. */
-export function phaseIndexAt(b: BossDef, bossT: number): number {
-  let end = 0;
-  for (let i = 0; i < b.phases.length; i++) {
-    end += b.phases[i]!.len;
-    if (bossT < end) return i;
-  }
-  return b.phases.length - 1;
-}
-
-export function patternFor(b: BossDef, phase: number, step: number): PatternId {
-  const list = b.phases[phase]!.patterns;
-  return list[step % list.length]!;
-}
 
 /** Picket fence: rows of narrow thunder columns, every other row shifted by half a step, so every lane stays open. */
 function fence(t0: number, width: number): PatternPlan {
@@ -78,28 +45,7 @@ export function planPattern(
 }
 
 export const BOSSES: Record<BossId, BossDef> = {
-  stormling: {
-    id: 'stormling', speedMul: 0.85,
-    phases: [
-      { len: 10, rest: 0, patterns: ['rain', 'stairs', 'rain'] },
-      { len: 10, rest: 1.2, patterns: ['wall', 'zigzag', 'wall'] },
-      { len: 10, rest: 1.2, patterns: ['pincer', 'rainHeavy', 'wall'] },
-    ],
-  },
-  gloomWhale: {
-    id: 'gloomWhale', speedMul: 0.9,
-    phases: [
-      { len: 12, rest: 0, patterns: ['rainHeavy', 'stairs'] },
-      { len: 12, rest: 1.2, patterns: ['wall', 'pincer', 'zigzag'] },
-      { len: 12, rest: 1.2, patterns: ['pincer', 'stairs', 'pincer', 'rainHeavy'] },
-    ],
-  },
-  thunderTitan: {
-    id: 'thunderTitan', speedMul: 0.85,
-    phases: [
-      { len: 15, rest: 0, patterns: ['fence', 'wall', 'fence'] },
-      { len: 15, rest: 1.2, patterns: ['pincer', 'fence', 'wall'] },
-      { len: 15, rest: 1.2, patterns: ['pincer', 'fence', 'pincer', 'rainHeavy'] },
-    ],
-  },
+  stormling: { id: 'stormling' },
+  gloomWhale: { id: 'gloomWhale' },
+  thunderTitan: { id: 'thunderTitan' },
 };

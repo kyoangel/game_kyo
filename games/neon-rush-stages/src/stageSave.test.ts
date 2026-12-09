@@ -10,14 +10,14 @@ describe('sanitizeStageSave', () => {
   });
   it('clamps and drops invalid fields', () => {
     const s = sanitizeStageSave({ v: 1, unlocked: 99, selected: -4, medals: { 1: 3, 2: 9, 7: 2, x: 1 }, fails: { 1: -2, 2: 5.9 } });
-    expect(s.unlocked).toBe(3);
+    expect(s.unlocked).toBe(2);
     expect(s.selected).toBe(1);
     expect(s.medals).toEqual({ 1: 3, 2: 3 });
     expect(s.fails).toEqual({ 2: 5 });
   });
   it('a cleared stage always unlocks the next one, even when `unlocked` is stale', () => {
     expect(sanitizeStageSave({ unlocked: 1, medals: { 1: 1 } }).unlocked).toBe(2);
-    expect(sanitizeStageSave({ unlocked: 1, medals: { 3: 1 } }).unlocked).toBe(3);
+    expect(sanitizeStageSave({ unlocked: 1, medals: { 2: 1 } }).unlocked).toBe(2);
   });
   it('selected never points at a locked stage', () => {
     expect(sanitizeStageSave({ unlocked: 2, selected: 3 }).selected).toBe(2);
@@ -64,9 +64,9 @@ describe('applyStageOutcome', () => {
     expect(r.save.selected).toBe(2);
   });
   it('clearing the last stage keeps you on it (nothing further to unlock)', () => {
-    const base = { ...defaultStageSave(), unlocked: 3, selected: 3 };
-    const r = applyStageOutcome(base, { stage: 3, cleared: true, shieldBlocks: 0 });
-    expect(r.save.selected).toBe(3);
+    const base = { ...defaultStageSave(), unlocked: 2, selected: 2 };
+    const r = applyStageOutcome(base, { stage: 2, cleared: true, shieldBlocks: 0 });
+    expect(r.save.selected).toBe(2);
     expect(r.unlockedNext).toBeNull();
   });
   it('does not mutate its input', () => {

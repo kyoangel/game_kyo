@@ -1,43 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BOSSES, FENCE_DT, FENCE_ROWS, FENCE_STEP, FENCE_W, PINCER_DT, bossLength, patternFor, phaseIndexAt, planPattern,
+  BOSSES, FENCE_DT, FENCE_ROWS, FENCE_STEP, FENCE_W, PINCER_DT, planPattern,
 } from './bossScript.ts';
 import { PLAYER_HITBOX_W } from './waves.ts';
 import { mulberry32 } from './rng.ts';
 
 const W = 720;
 
-describe('boss definitions', () => {
-  it('every boss has exactly 3 phases with positive lengths and at least one pattern', () => {
-    for (const b of Object.values(BOSSES)) {
-      expect(b.phases).toHaveLength(3);
-      for (const p of b.phases) {
-        expect(p.len).toBeGreaterThan(0);
-        expect(p.patterns.length).toBeGreaterThan(0);
-        expect(p.rest).toBeLessThan(p.len / 2);
-      }
-    }
-  });
-  it('lengths: Stormling 30 s, Gloom Whale 36 s, Thunder Titan 45 s', () => {
-    expect([BOSSES.stormling, BOSSES.gloomWhale, BOSSES.thunderTitan].map(bossLength)).toEqual([30, 36, 45]);
-  });
-  it('the first boss is the gentlest', () => {
-    expect(BOSSES.stormling.speedMul).toBeLessThanOrEqual(BOSSES.gloomWhale.speedMul);
-  });
-  it('phase 1 of the first boss has no rest and no walls (it recombines the ramp: rain and stairs)', () => {
-    const p = BOSSES.stormling.phases[0];
-    expect(p.rest).toBe(0);
-    expect(p.patterns.every((id) => id === 'rain' || id === 'stairs')).toBe(true);
-  });
-});
-
-describe('phaseIndexAt / patternFor', () => {
-  const b = BOSSES.stormling;
-  it('maps boss time to the phase and stays on the last phase past the end', () => {
-    expect([0, 9.99, 10, 19.99, 20, 29.99, 30, 99].map((t) => phaseIndexAt(b, t))).toEqual([0, 0, 1, 1, 2, 2, 2, 2]);
-  });
-  it('cycles the pattern list by step', () => {
-    expect([0, 1, 2, 3].map((i) => patternFor(b, 0, i))).toEqual(['rain', 'stairs', 'rain', 'rain']);
+describe('bosses', () => {
+  it('every boss id maps to its own definition', () => {
+    for (const [id, b] of Object.entries(BOSSES)) expect(b.id).toBe(id);
+    expect(Object.keys(BOSSES).sort()).toEqual(['gloomWhale', 'stormling', 'thunderTitan']);
   });
 });
 

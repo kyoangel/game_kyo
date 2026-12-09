@@ -105,7 +105,7 @@ export const strings: Strings = {
     // stages and bosses
     stageBanner: 'STAGE {n}',
     'stage.1.name': 'Night Sky',
-    'stage.2.name': 'Dusk Drift',
+    'stage.2.name': 'Night Sky II',
     'stage.3.name': 'Thunder Fields',
     'boss.stormling': 'Stormling',
     'boss.gloomWhale': 'Gloom Whale',
@@ -240,7 +240,7 @@ export const strings: Strings = {
     // stages and bosses
     stageBanner: '第 {n} 關',
     'stage.1.name': '夜空',
-    'stage.2.name': '黃昏漂流',
+    'stage.2.name': '夜空 II',
     'stage.3.name': '雷霆原野',
     'boss.stormling': '雷寶寶',
     'boss.gloomWhale': '陰雲鯨',
