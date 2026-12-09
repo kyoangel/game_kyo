@@ -5,7 +5,7 @@ export const BOOST_IDS: readonly BoostId[] = ['shield', 'shrink', 'chomp'];
 export const BOOST_COSTS: Record<BoostId, number> = {
   shield: 10,
   shrink: 15,
-  chomp: 20,
+  chomp: 20, // Counter Chomp (was Chomp): first boss move, see counterChomp.ts
 };
 
 /** Visual & hitbox scale multiplier when Mini Mode (shrink) is active. */

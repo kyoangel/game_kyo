@@ -66,3 +66,11 @@ describe('Shield Drop strings', () => {
     expect(strings['zh-TW']!['upgrade.shield']).toBe('護盾空投');
   });
 });
+
+describe('Counter Chomp strings', () => {
+  it('the chomp boost is renamed in both languages (id kept)', () => {
+    expect(strings.en!['boost.chomp']).toBe('Counter Chomp');
+    expect(strings.en!['boostDesc.chomp']).toContain('boss');
+    expect(strings['zh-TW']!['boost.chomp']).toBe('反擊大胃王');
+  });
+});
