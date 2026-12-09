@@ -59,3 +59,23 @@ describe('firstDeadEnd with speedMul', () => {
     expect(firstDeadEnd(spawns, W, 0, 8, { speedMul: 0.5 })).toBeNull();
   });
 });
+
+describe('constantSpeed mode', () => {
+  // Three 240 px clouds side by side: a full row, no gap.
+  const fullRow = (at: number) => [120, 360, 600].map((x) => ({ at, x, w: 240, h: 40, speedMul: 1 }));
+  it('judges blocks by their own fixed speed, not by the clock curve', () => {
+    // At clock 100 the curve falls ~1090 px/s: the row reaches the plane within 1 s.
+    expect(firstDeadEnd(fullRow(100), W, 99, 103)).not.toBeNull();
+    // At a fixed 260 px/s the same row is still ~4 s from the plane.
+    expect(firstDeadEnd(fullRow(100), W, 99, 103, { constantSpeed: 260 })).toBeNull();
+    expect(firstDeadEnd(fullRow(100), W, 99, 106, { constantSpeed: 260 })).not.toBeNull();
+  });
+  it('speedMul scales the fixed speed (faster block, earlier dead end)', () => {
+    const slow = firstDeadEnd(fullRow(0).map((s) => ({ ...s, speedMul: 1 })), W, 0, 10, { constantSpeed: 260 })!;
+    const fast = firstDeadEnd(fullRow(0).map((s) => ({ ...s, speedMul: 2 })), W, 0, 10, { constantSpeed: 260 })!;
+    expect(fast).toBeLessThan(slow);
+  });
+  it('a wall with a gap stays survivable in constant mode', () => {
+    expect(firstDeadEnd(wall(1, 360), W, 0, 20, { constantSpeed: 260 })).toBeNull();
+  });
+});

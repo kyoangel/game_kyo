@@ -8,6 +8,8 @@ export type Scheduled = Spawn;
 export interface FieldOptions {
   /** Global block speed multiplier (default 1). */
   speedMul?: number;
+  /** Stage model: every block falls at `constantSpeed * spawn.speedMul` px/s, whatever the time. Replaces the clock curve. */
+  constantSpeed?: number;
 }
 
 export { PLAYER_Y };
@@ -34,6 +36,13 @@ function distanceTable(len: number): Float64Array {
   return distCache;
 }
 
+/** Per-frame cumulative distance table at a fixed speed (px/s). */
+function constantTable(len: number, speed: number): Float64Array {
+  const d = new Float64Array(len);
+  for (let k = 1; k < len; k++) d[k] = d[k - 1]! + speed * DT;
+  return d;
+}
+
 /**
  * Simulates the real motion model (per-frame integration of fallSpeed * speedBoost * speedMul) and
  * a player moving at most SAFE_PLAYER_SPEED. Returns the time at which no x position is
@@ -51,7 +60,7 @@ export function firstDeadEnd(
   const kStart = Math.max(0, Math.floor(fromT / DT));
   const kEnd = Math.floor(toT / DT);
   if (kEnd < kStart) return null;
-  const D = distanceTable(kEnd + 2);
+  const D = opts?.constantSpeed !== undefined ? constantTable(kEnd + 2, opts.constantSpeed) : distanceTable(kEnd + 2);
 
   const n = Math.floor((width - PLAYER_HITBOX_W) / CELL) + 1;
   const x0 = PLAYER_HITBOX_W / 2;
