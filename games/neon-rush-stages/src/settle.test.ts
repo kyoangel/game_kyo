@@ -11,8 +11,8 @@ const maxed = (): Workshop => ({ shield: 5, shieldStack: 5, startShield: 5, magn
 const ms = (o: Partial<MissionState> = {}): MissionState => ({
   active: [
     { id: 'runs', tier: 1, progress: 0 },
-    { id: 'chompEat', tier: 1, progress: 0 },
-    { id: 'starsRun', tier: 1, progress: 0 },
+    { id: 'counterChomp', tier: 1, progress: 0 },
+    { id: 'starsCollect', tier: 1, progress: 0 },
   ],
   stars: 0, rank: 1, completedCount: 0, ...o,
 });
@@ -78,24 +78,24 @@ describe('settleRun', () => {
   });
   it('mission completion flows through; the multiplier uses the pre-run rank', () => {
     const st = ms({ stars: 4, rank: 1, active: [
-      { id: 'starsRun', tier: 2, progress: 0 },
-      { id: 'chompEat', tier: 3, progress: 0 },
+      { id: 'starsCollect', tier: 2, progress: 0 },
+      { id: 'counterChomp', tier: 3, progress: 0 },
       { id: 'runs', tier: 3, progress: 0 },
     ] });
-    const s = settleRun(run({ clock: 40, seconds: 40, stars: 6 }, { stars: 6, chompEats: 2 }), saved({ missions: st }), rng);
-    expect(s.missions.completed.map((m) => m.id)).toEqual(['starsRun']);
+    const s = settleRun(run({ clock: 40, seconds: 40, stars: 6 }, { stars: 6, collectStars: 20 }), saved({ missions: st }), rng);
+    expect(s.missions.completed.map((m) => m.id)).toEqual(['starsCollect']);
     expect(s.missions.rankAfter).toBe(2);
     expect(s.coin.multiplier).toBe(1);
     expect(s.missionCoins).toBe(40);
   });
   it('a boss mission completes from the run stats', () => {
     const st = ms({ active: [
-      { id: 'bossReach', tier: 1, progress: 1 },
+      { id: 'movesTotal', tier: 1, progress: 0 },
       { id: 'bossClear', tier: 1, progress: 0 },
       { id: 'runs', tier: 3, progress: 0 },
     ] });
-    const s = settleRun(run({ outcome: 'clear', clock: 85, seconds: 85 }, { bossReached: 1, bossCleared: 1 }), saved({ missions: st }), rng);
-    expect(s.missions.completed.map((m) => m.id).sort()).toEqual(['bossClear', 'bossReach']);
+    const s = settleRun(run({ outcome: 'clear', clock: 85, seconds: 85 }, { movesSurvived: 10, bossCleared: 1 }), saved({ missions: st }), rng);
+    expect(s.missions.completed.map((m) => m.id).sort()).toEqual(['bossClear', 'movesTotal']);
   });
   it('goal bar balances', () => {
     const s = settleRun(run({ clock: 15, seconds: 15, stars: 3 }), saved({ coins: 10 }), rng);

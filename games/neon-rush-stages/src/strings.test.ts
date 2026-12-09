@@ -74,3 +74,12 @@ describe('Counter Chomp strings', () => {
     expect(strings['zh-TW']!['boost.chomp']).toBe('反擊大胃王');
   });
 });
+
+describe('mission strings', () => {
+  it('every pool id has a template with {t} in both languages; the retired ids are gone', () => {
+    for (const loc of ['en', 'zh-TW'] as const) {
+      for (const d of MISSION_POOL) expect(strings[loc]![`mission.${d.id}`], `${loc} ${d.id}`).toContain('{t}');
+      for (const id of ['survive', 'starsRun', 'chompEat', 'rush', 'bossReach']) expect(strings[loc]![`mission.${id}`]).toBeUndefined();
+    }
+  });
+});
