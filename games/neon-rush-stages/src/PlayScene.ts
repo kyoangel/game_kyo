@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { addBackground, addButton, cssColor, ensureTextures, getKit, markButtonTap, type Fx, type GameInput, type Kit, type MusicMode, TRACKS } from '@gf/game-kit';
+import { addBackground, addButton, cssColor, ensureTextures, fitScale, getKit, markButtonTap, type Fx, type GameInput, type Kit, type MusicMode, TRACKS } from '@gf/game-kit';
 import { CHOMP_DURATION, CHOMP_EXIT_INVULN, emptyBoosts, sanitizeBoosts } from './boosts.ts';
 import { addParallax, type Parallax } from './backdrop.ts';
 import { artImage, artScale, styleArt, usedArtKeys } from './art.ts';
@@ -28,9 +28,10 @@ import { FIELD_H, FIELD_W, type Frame } from './frame.ts';
 import { bannerAt, musicModeFor } from './stageBanners.ts';
 import { BASE_SPEED, MOVE_NAME_KEYS, stageSpeed } from './moves.ts';
 import { buildStagePlan, clockAt, PlanCursor, stagePhaseAt, type StagePlan } from './stagePlan.ts';
-import { goalLabel, hpSegments, hudState } from './stageHud.ts';
+import { goalLabel, hpSegments, hudState, lootText } from './stageHud.ts';
+import { addSupport, noSupports, type Supports } from './supports.ts';
 import { BossFight } from './bossHp.ts';
-import { PICKUP_SPEED } from './collect.ts';
+import { PICKUP_SPEED, type CollectItem, type CollectKind } from './collect.ts';
 import { BOSS_LOOKS, BossLurk, BossView, prefersReducedMotion, THROW_LEAD } from './bossArt.ts';
 import { nextCue, type CueOut } from './bossThrow.ts';
 import { getFrame } from './frameAccess.ts';
@@ -59,7 +60,8 @@ const TELEGRAPH = 0.4;
 const CAMP_WARMUP = 2;
 const BLOCK_POOL = 48;
 const CHEV_POOL = 48;
-const PICKUP_POOL = 8;
+const PICKUP_POOL = 16;
+const PICKUP_TEXTURE = { star: 'dd-star', shield: 'dd-shield', bomb: 'dd-bomb', slow: 'dd-slow' } as const;
 const DOT_COUNT = 26;
 const INVULN_REVIVE = 2;
 const HINT_SECONDS = 4;
@@ -100,7 +102,7 @@ interface Block {
 interface Pickup {
   img: Phaser.GameObjects.Image;
   active: boolean;
-  kind: 'star' | 'shield';
+  kind: CollectKind;
   y: number;
   x: number;
 }
@@ -211,6 +213,10 @@ export class PlayScene extends Phaser.Scene {
   private goalText!: Phaser.GameObjects.Text;
   private goalBar!: Phaser.GameObjects.Graphics;
   private lastGoalKey = '';
+  private items: CollectItem[] = [];
+  private supports: Supports = noSupports();
+  private lootLabel!: Phaser.GameObjects.Text;
+  private lastLoot = '';
   private timerText!: Phaser.GameObjects.Text;
   private hint!: Phaser.GameObjects.Text;
   private hintDone = false;
@@ -273,6 +279,9 @@ export class PlayScene extends Phaser.Scene {
     this.fight = new BossFight(STAGES[0]!.moves.length);
     this.clock = 0;
     this.pickupSpeed = 0;
+    this.items = [];
+    this.supports = noSupports();
+    this.lastLoot = '';
     this.lastGoalKey = '';
     this.vel = 0;
     this.tiltN = 0;
@@ -348,6 +357,9 @@ export class PlayScene extends Phaser.Scene {
           won: this.won,
           bossReached: this.stats.bossReached,
           shieldHits: this.shieldHits,
+          collectStars: this.stats.collectStars,
+          supports: { ...this.supports },
+          pickups: this.pickups.filter((q) => q.active).length,
           assisted: this.cfg.assisted,
           layers: this.layerCount(),
           streaks: this.streaks.filter((s) => s.active).length,
@@ -365,7 +377,9 @@ export class PlayScene extends Phaser.Scene {
         /** Test hook: adds one held shield (capped like a pickup). */
         giveShield: () => this.addShield(),
         /** Test hook: spawns a pickup at the top of the screen at column x. */
-        spawnPickup: (kind: 'star' | 'shield', x: number) => this.spawnPickup(kind, x),
+        spawnPickup: (kind: CollectKind, x: number) => this.spawnPickup(kind, x),
+        /** Test hook: the live loot line text. */
+        lootLine: () => this.lootLabel.text,
         /** Test hook: HUD text objects with effective canvas position and font size. */
         hud: () => this.hudReport(),
         /** Test hook: current goal bar label and progress. */
@@ -374,6 +388,12 @@ export class PlayScene extends Phaser.Scene {
         plan: () => ({
           collectEnd: this.plan.collectEnd,
           end: this.plan.end,
+          collect: {
+            stars: this.plan.collect.items.filter((i) => i.kind === 'star').length,
+            shields: this.plan.collect.items.filter((i) => i.kind === 'shield').length,
+            supports: this.plan.collect.items.filter((i) => i.kind === 'bomb' || i.kind === 'slow').length,
+            traps: this.plan.collect.traps.length,
+          },
           moves: this.plan.moves.map((m) => ({ pattern: m.def.pattern, clock: m.def.clock, bannerAt: m.bannerAt, throwAt: m.throwAt, clearAt: m.clearAt })),
         }),
         /** Test hook: px/s of every active block. */
@@ -650,6 +670,10 @@ export class PlayScene extends Phaser.Scene {
       const goalStyle = landscape ? this.textStyle(GOAL_PANEL_FONT, theme.text) : this.textStyleFor('panel', 26, theme.text);
       this.goalText = this.add.text(a.goal.x, a.goal.y, '', goalStyle).setOrigin(a.goal.originX ?? 0, 0).setDepth(100).setVisible(false);
       this.goalBar = this.add.graphics().setDepth(100);
+      this.lootLabel = this.add
+        .text(a.goal.x, a.goal.y + (landscape ? 84 : 58), '', landscape ? this.textStyle(GOAL_PANEL_FONT, 0xffe14d) : this.textStyleFor('panel', 22, 0xffe14d))
+        .setOrigin(a.goal.originX ?? 0, 0)
+        .setDepth(100);
       // Shield icon row (up to 7 icons, growing rightward).
       this.shieldHudIcons = [];
       for (let i = 0; i < 7; i++) {
@@ -900,7 +924,14 @@ export class PlayScene extends Phaser.Scene {
 
   private schedule(): void {
     const t = this.t;
-    for (const sp of this.cursor.drain(t + 2.5).spawns) {
+    const due = this.cursor.drain(t + 2.5);
+    for (const it of due.items) this.items.push(it);
+    for (let i = this.items.length - 1; i >= 0; i--) {
+      const it = this.items[i]!;
+      if (t < it.at) continue;
+      if (t - it.at > 1 || this.spawnPickup(it.kind, it.x)) this.items.splice(i, 1);
+    }
+    for (const sp of due.spawns) {
       this.pending.push({ at: sp.at, x: sp.x, w: sp.w, h: sp.h, speedMul: sp.speedMul, move: sp.move, rush: false, chev: null });
     }
     for (let i = this.pending.length - 1; i >= 0; i--) {
@@ -999,14 +1030,14 @@ export class PlayScene extends Phaser.Scene {
     return true;
   }
 
-  private spawnPickup(kind: 'star' | 'shield', x: number): boolean {
+  private spawnPickup(kind: CollectKind, x: number): boolean {
     const p = this.pickups.find((q) => !q.active);
     if (!p) return false;
     p.active = true;
     p.kind = kind;
     p.x = x;
     p.y = -30;
-    const key = kind === 'star' ? 'dd-star' : 'dd-shield';
+    const key = PICKUP_TEXTURE[kind];
     styleArt(this, p.img.setTexture(key), key).setVisible(true).setPosition(x, p.y).setAlpha(1).setScale(artScale(this, key));
     return true;
   }
@@ -1229,7 +1260,7 @@ export class PlayScene extends Phaser.Scene {
       const mdx = this.dead ? 0 : this.player.x - p.x;
       const mdy = this.dead ? 0 : PLAYER_Y - p.y;
       const md = Math.hypot(mdx, mdy);
-      const pulled = !this.dead && md > 0 && magnetPulls(p.kind, md, radius, this.shieldHits, this.cfg.shieldCapacity);
+      const pulled = !this.dead && md > 0 && magnetPulls(p.kind === 'shield' ? 'shield' : 'star', md, radius, this.shieldHits, this.cfg.shieldCapacity);
       if (pulled) {
         const step = Math.min(md, MAGNET_SPEED * dt);
         p.x += (mdx / md) * step;
@@ -1261,13 +1292,19 @@ export class PlayScene extends Phaser.Scene {
     if (p.kind === 'star') {
       this.stars++;
       this.stats.stars++;
+      this.stats.collectStars++;
       this.kit.audio.sfx('pickup');
       this.fx.burst(p.x, p.y, { color: 0xffe14d, count: 16, speed: 300, lifespanMs: 450 });
       this.fx.popText(p.x, p.y - 20, '+1★', { color: 0xffe14d, size: fieldFont(this.frame, 30) });
-    } else {
+    } else if (p.kind === 'shield') {
       this.addShield();
       this.kit.audio.sfx('shield');
       this.fx.burst(p.x, p.y, { color: 0x58ff9a, count: 18, speed: 320, lifespanMs: 500 });
+    } else {
+      this.supports = addSupport(this.supports, p.kind);
+      this.kit.audio.sfx('pickup');
+      this.fx.burst(p.x, p.y, { color: p.kind === 'bomb' ? 0xff7a4d : 0x3ff0ff, count: 18, speed: 320, lifespanMs: 500 });
+      this.fx.popText(p.x, p.y - 20, this.kit.t(p.kind === 'bomb' ? 'support.bomb' : 'support.slow'), { color: 0xffe14d, size: fieldFont(this.frame, 32) });
     }
   }
 
@@ -1643,7 +1680,17 @@ export class PlayScene extends Phaser.Scene {
       }
     }
     this.updateGoal();
+    this.updateLoot();
     this.updateGauge();
+  }
+
+  private updateLoot(): void {
+    const text = lootText((k) => this.kit.t(k), { stars: this.stars, shields: this.shieldHits, shieldMax: this.cfg.shieldCapacity, bomb: this.supports.bomb, slow: this.supports.slow });
+    if (text === this.lastLoot) return;
+    this.lastLoot = text;
+    const landscape = this.frame.mode === 'landscape';
+    const maxW = landscape ? this.frame.fieldX - 48 : W - this.anchors.goal.x - 24;
+    this.lootLabel.setText(text).setScale(fitScale(this.lootLabel.width, maxW));
   }
 
   /** Graze gauge: cfg.grazeNeed segments filling with near misses; while Chomp runs, one bar draining with its time. */

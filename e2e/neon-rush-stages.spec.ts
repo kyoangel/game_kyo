@@ -58,6 +58,50 @@ const plan = (page: Page) => page.evaluate(() => (window as unknown as NW).__dd!
 /** Jumps the stage clock to an absolute stage second (the clock keeps running while the test talks to the page). */
 const warpTo = async (page: Page, target: number) => warp(page, target - (await stats(page)).t);
 
+test('collect phase: the plan drops stars, Shield Drop shields and a support; collecting fills the loot line', async ({ page }) => {
+  const errors = watch(page);
+  await skipOnboarding(page, SLUG);
+  await seed(page, { coins: '0', workshop: JSON.stringify({ shield: 2, shieldStack: 3 }) }, true);
+  await startRun(page);
+  await page.waitForFunction(() => (window as unknown as NW).__dd?.stats?.().stage === 1);
+  const p = await plan(page);
+  expect(p.collect).toMatchObject({ stars: 30, shields: 3 });
+  expect(p.collect.supports).toBeGreaterThanOrEqual(1);
+  expect(p.collect.traps).toBeGreaterThanOrEqual(3);
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().pickups > 0, undefined, { timeout: 8000 });
+  // the plane starts centred: drop one of each kind on its column and wait for them to arrive
+  await page.evaluate(() => {
+    const d = (window as unknown as NW).__dd!;
+    d.spawnPickup('shield', 360);
+    d.spawnPickup('bomb', 360);
+    d.spawnPickup('slow', 360);
+  });
+  await page.waitForFunction(() => {
+    const s = (window as unknown as NW).__dd!.stats();
+    return s.supports.bomb && s.supports.slow && s.shieldHits >= 1;
+  }, undefined, { timeout: 8000 });
+  const line: string = await page.evaluate(() => (window as unknown as NW).__dd!.lootLine());
+  expect(line).toMatch(/BOMB/);
+  expect(line).toMatch(/SLOW/);
+  expect(line).toMatch(/Shields \d\/4/);
+  // a second Bomb does not stack: max one of each is held
+  await page.evaluate(() => (window as unknown as NW).__dd!.spawnPickup('bomb', 360));
+  await page.waitForTimeout(3200);
+  expect((await stats(page)).supports).toEqual({ bomb: true, slow: true });
+  expect(errors).toEqual([]);
+});
+
+test('stars collected in the collect phase count for the wallet and the mission stat', async ({ page }) => {
+  await skipOnboarding(page, SLUG);
+  await seed(page, { coins: '0' }, true);
+  await startRun(page);
+  await page.waitForFunction(() => (window as unknown as NW).__dd?.stats?.().stage === 1);
+  await page.evaluate(() => (window as unknown as NW).__dd!.spawnPickup('star', 360));
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().stars >= 1, undefined, { timeout: 8000 });
+  const s = await stats(page);
+  expect(s.collectStars).toBe(s.stars);
+});
+
 test('stage 1 timeline: 20 s collect, BOSS banner, five named moves, then the stage ends', async ({ page }) => {
   const errors = watch(page);
   await skipOnboarding(page, SLUG);
