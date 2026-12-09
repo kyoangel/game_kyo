@@ -30,6 +30,8 @@ export class Synth {
   private offset = 0;
   private scheduledUntil = 0;
   private muted = false;
+  /** Bloom layers latched at each bar start: a new layer enters (or leaves) on the next bar (spec §3.6). */
+  private barBloom = 0;
   /** Count of notes scheduled (test hook). */
   notes = 0;
 
@@ -80,6 +82,7 @@ export class Synth {
     if (!this.ctx) return;
     this.offset = this.ctx.currentTime + 0.05 - simT;
     this.scheduledUntil = simT;
+    this.barBloom = 0;
   }
 
   /** Keeps the mapping honest if the main thread stalled (drift > 40 ms). */
@@ -179,6 +182,8 @@ export class Synth {
     const pos = Math.round((ts - t0) / s16) % 16;
     const t = this.at(ts);
     const chord = CHORDS[b % CHORDS.length]!;
+    if (pos === 0) this.barBloom = bloom;
+    bloom = this.barBloom;
     // Drums: a soft groove on the grid; arrivals hit hard on their own instrument.
     if (pos === 0 || pos === 8) this.kick(t, accent === 'k' ? 1 : 0.55);
     else if (accent === 'k') this.kick(t, 0.9);
