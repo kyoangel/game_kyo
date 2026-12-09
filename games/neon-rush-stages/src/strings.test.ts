@@ -5,10 +5,14 @@ import { upgradeDesc } from './upgradeDesc.ts';
 import { createI18n } from '../../../packages/game-kit/src/i18n.ts';
 import { MISSION_POOL } from './missions.ts';
 import { SKINS } from './economy.ts';
+import { MOVE_NAME_KEYS } from './moves.ts';
 
 describe('dodge-drop strings', () => {
   it('en and zh-TW define the same keys', () => {
     expect(Object.keys(strings['zh-TW']!).sort()).toEqual(Object.keys(strings.en!).sort());
+  });
+  it('has a name banner string for every boss move in both languages (the banner showed the raw key before)', () => {
+    for (const loc of ['en', 'zh-TW'] as const) for (const key of Object.values(MOVE_NAME_KEYS)) expect(strings[loc]![key], `${loc} ${key}`).toBeTruthy();
   });
   it('has name, desc and mission template for every id', () => {
     for (const id of UPGRADE_IDS) {
