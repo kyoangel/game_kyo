@@ -9,6 +9,7 @@ import { strings } from './strings.ts';
 const KEYS = [
   'stageBanner', 'bossBanner', 'stageClear', 'goal.boss', 'goal.bossHp',
   'progressCleared', 'progressAt', 'progressLabel', 'progressBest', 'resultTitleClear', 'resultTitleMoves', 'resultTitleFail',
+  'resultMoves', 'resultHp', 'hook.oneMore', 'hook.moreMoves', 'hook.shieldCap',
   'loot.stars', 'loot.shields', 'support.bomb', 'support.slow',
   ...STAGES.map((s) => `stage.${s.n}.name`),
   ...Object.values(BOSSES).map((b) => `boss.${b.id}`),

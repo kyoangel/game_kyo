@@ -6,13 +6,19 @@ export const RUN_STATE_KEY = 'dd:run';
 export interface RunState {
   /** Stage number played. */
   stage: number;
-  /** clear: the boss script ran to its end. fail: a fatal hit (or End run). */
+  /** clear: the boss lost all its HP. fail: a fatal hit (or End run). */
   outcome: 'clear' | 'fail';
-  /** Difficulty clock at the end (whole seconds). */
+  /** Stage seconds at the end (whole seconds). */
   clock: number;
-  /** Real seconds survived this try: floor(clock - stage.clockStart). Earns coins. */
+  /** Real seconds of this try, floor(stage time). Earns coins. */
   seconds: number;
+  /** Stars picked up or eaten this try (banked to the Shop wallet at results). */
   stars: number;
-  /** stats.runs = 1; bossReached / bossCleared are 0 or 1. */
+  /** Boss moves survived / in the fight, boss HP segments left / at the start. */
+  movesSurvived: number;
+  movesTotal: number;
+  hpLeft: number;
+  hpMax: number;
+  /** stats.runs = 1; bossReached / bossCleared / flawless are 0 or 1. */
   stats: RunStats;
 }

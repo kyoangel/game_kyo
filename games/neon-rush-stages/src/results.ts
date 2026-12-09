@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { addButton, cssColor, getKit, type Kit, type ResultsContext } from '@gf/game-kit';
+import { addButton, cssColor, fitScale, getKit, summaryColumnWidth, type Kit, type ResultsContext } from '@gf/game-kit';
 import { renderBoostBar } from './boostBar.ts';
 import { sanitizeBoosts, toggleBoost, type RunBoosts } from './boosts.ts';
 import { sanitizeOwned } from './format.ts';
@@ -9,11 +9,12 @@ import { sanitizeAssist } from './progression.ts';
 import { RUN_STATE_KEY, type RunState } from './runState.ts';
 import { sanitizeStageSave } from './stageSave.ts';
 import { STAGES } from './stages.ts';
-import { retryButtonKey } from './resultsView.ts';
+import { resultHooks, resultSummary } from './resultHooks.ts';
+import { resultsRows, retryButtonKey } from './resultsView.ts';
 import { settleRun, type Goal, type Saved, type Settled } from './settle.ts';
 import { sanitizeWorkshop, shieldCapacity } from './workshop.ts';
 
-const EMPTY: RunState = { stage: 1, outcome: 'fail', clock: 0, seconds: 0, stars: 0, stats: emptyStats() };
+const EMPTY: RunState = { stage: 1, outcome: 'fail', clock: 0, seconds: 0, stars: 0, movesSurvived: 0, movesTotal: 1, hpLeft: 1, hpMax: 1, stats: emptyStats() };
 const BAR_W = 440;
 const BAR_H = 14;
 
@@ -50,6 +51,8 @@ export function ddResults(scene: Phaser.Scene, ctx: ResultsContext): void {
   const cx = ctx.cx ?? scene.scale.width / 2;
   const run = (scene.registry.get(RUN_STATE_KEY) as RunState | undefined) ?? EMPTY;
   const top = ctx.top;
+  const rows = resultsRows(land, top, scene.scale.height);
+  const colW = summaryColumnWidth(scene.scale.width, land);
 
   let bonusHook: ((extra: number) => void) | null = null;
 
@@ -68,11 +71,13 @@ export function ddResults(scene: Phaser.Scene, ctx: ResultsContext): void {
   const retryKey = retryButtonKey(run.outcome, run.stage, STAGES.length);
   const btnW = land ? 360 : 420;
   const btnH = land ? 76 : 88;
-  const btnY = land ? Math.round(top + 560) : Math.round(scene.scale.height * 0.84);
+  const btnY = rows.retry;
   addButton(scene, cx, btnY, kit.t(retryKey), {
     width: btnW, height: btnH, fill: theme.accent, textColor: 0x1a1033, fontSize: 34,
     onClick: () => { void loaded.then(() => chain).then(() => kit.retry()); },
   });
+  const sum = scene.add.text(cx, rows.summary, resultSummary((k) => kit.t(k), run), style(kit, 28, theme.text)).setOrigin(0.5);
+  sum.setScale(fitScale(sum.width, colW));
   if (__GK_TEST_HOOKS__) {
     const w = window as unknown as { __dd?: Record<string, unknown> };
     w.__dd = w.__dd ?? {};
@@ -140,10 +145,10 @@ export function ddResults(scene: Phaser.Scene, ctx: ResultsContext): void {
       };
     }
 
-    if (scene.sys.isActive()) render(settled, initialBoosts, shieldCap);
+    if (scene.sys.isActive()) render(settled, initialBoosts, shieldCap, workshop.shieldStack);
   });
 
-  function render(s: Settled, initialBoosts: RunBoosts, shieldCap: number): void {
+  function render(s: Settled, initialBoosts: RunBoosts, shieldCap: number, workshopLevel: number): void {
     const coin = s.coin;
     const mCoins = s.missionCoins;
     let earnedTotal = coin.coins + mCoins + s.stageCoins;
@@ -174,8 +179,8 @@ export function ddResults(scene: Phaser.Scene, ctx: ResultsContext): void {
 
     // Rank up: beside the "Survived" line so it never crowds the layout.
     if (s.missions.rankAfter > s.missions.rankBefore) {
-      const rx = land ? cx : cx + 215;
-      const ry = land ? top + 58 : top + 20;
+      const rx = cx;
+      const ry = rows.rank;
       const rt = scene.add.text(rx, ry, fill(kit.t('rankUp'), { n: s.missions.rankAfter }), style(kit, 28, 0xffe14d)).setOrigin(0.5).setScale(0.3);
       scene.tweens.add({ targets: rt, scale: 1, duration: 400, ease: 'Back.Out' });
       kit.fx(scene).burst(rx, ry, { color: 0xffe14d, count: 24, speed: 340, lifespanMs: 600 });
@@ -186,8 +191,8 @@ export function ddResults(scene: Phaser.Scene, ctx: ResultsContext): void {
     let goalTo = s.goalTo;
     if (s.goal) {
       const g = s.goal;
-      const text = scene.add.text(cx, top + 92, goalText(kit, g, s.goalFrom), style(kit, 26, theme.text)).setOrigin(0.5);
-      const barY = top + 122;
+      const text = scene.add.text(cx, rows.goal, goalText(kit, g, s.goalFrom), style(kit, 26, theme.text)).setOrigin(0.5);
+      const barY = rows.bar;
       const g2 = scene.add.graphics();
       let pulse: Phaser.Tweens.Tween | null = null;
       const paint = (frac: number): void => {
@@ -228,7 +233,7 @@ export function ddResults(scene: Phaser.Scene, ctx: ResultsContext): void {
       for (const o of boostObjs) o.destroy();
       boostObjs = renderBoostBar(scene, kit, {
         cx,
-        y: land ? Math.round(top + 330) : Math.round(scene.scale.height * 0.745),
+        y: rows.boost,
         height: land ? 64 : 50,
         vertical: land ? { step: 72, width: 400, fontSize: 26 } : undefined,
         coins: liveCoins,
@@ -256,18 +261,24 @@ export function ddResults(scene: Phaser.Scene, ctx: ResultsContext): void {
     };
     paintBoostBar();
 
+    resultHooks((k) => kit.t(k), { outcome: run.outcome, movesSurvived: run.movesSurvived, hpLeft: run.hpLeft, shieldStackLevel: workshopLevel })
+      .forEach((line, i) => {
+        const tx = scene.add.text(cx, i === 0 ? rows.hook1 : rows.hook2, line, style(kit, 24, 0xffe14d)).setOrigin(0.5);
+        tx.setScale(fitScale(tx.width, colW));
+      });
+
     // Optional Rewarded x2 button placed cleanly between near-goal bar and boost bar.
     if (ctx.rewardedAds && coin.coins > 0) {
       let used = false;
       let busy = false;
-      const btn = addButton(scene, cx, top + 190, `×2 (+${coin.coins})`, {
+      const btn = addButton(scene, cx, rows.x2, `×2 (+${coin.coins})`, {
         width: 240, height: 56, fill: theme.accent, textColor: 0x1a1033, fontSize: 28,
         onClick: () => {
           if (used || busy) return;
           busy = true;
           void kit.showRewarded().then((res) => {
             busy = false;
-            if (res !== 'rewarded' && !used && scene.sys.isActive()) kit.hintBelow(scene, cx, top + 190, kit.t('gk.adUnavailable'));
+            if (res !== 'rewarded' && !used && scene.sys.isActive()) kit.hintBelow(scene, cx, rows.x2, kit.t('gk.adUnavailable'));
             if (res !== 'rewarded' || used) return;
             used = true;
             credit(coin.coins);

@@ -21,7 +21,7 @@ const saved = (o: Partial<Saved> = {}): Saved => ({
   missions: ms(), workshop: emptyWorkshop(), ownedSkins: ['cyan'], ...o,
 });
 const run = (o: Partial<RunState> = {}, st: Partial<RunState['stats']> = {}): RunState => ({
-  stage: 1, outcome: 'fail', clock: 0, seconds: 0, stars: 0,
+  stage: 1, outcome: 'fail', clock: 0, seconds: 0, stars: 0, movesSurvived: 0, movesTotal: 5, hpLeft: 5, hpMax: 5,
   stats: { ...emptyStats(), runs: 1, ...st }, ...o,
 });
 
