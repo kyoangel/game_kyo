@@ -1,26 +1,11 @@
 // games/neon-rush-stages/src/bossArt.ts  (NEW) - original procedural bosses, Phaser Graphics only
 import Phaser from 'phaser';
-import type { BossId } from './bossScript.ts';
+import { BOSS_LOOKS, type BossLook } from './bossLooks.ts';
+import { BOSS_BODY_DEPTH, pipsRect } from './bossLayout.ts';
+import { hpSegments } from './stageHud.ts';
 import { entranceY, leanOffset, lurkAlpha, lurkPeek, lurkScale, releasePulse, trailProgress, type Pulse } from './bossThrow.ts';
 
-export interface BossLook {
-  id: BossId;
-  /** Body size in logical px (the field is 720 wide). */
-  w: number;
-  h: number;
-  body: number;
-  shade: number;
-  eye: number;
-  /** Extras drawn on the body texture. */
-  crown: boolean;
-  fin: boolean;
-}
-
-export const BOSS_LOOKS: Record<BossId, BossLook> = {
-  stormling: { id: 'stormling', w: 260, h: 170, body: 0xa9b8e8, shade: 0x7d8fcf, eye: 0xffffff, crown: false, fin: false },
-  gloomWhale: { id: 'gloomWhale', w: 420, h: 190, body: 0x9b7fe0, shade: 0x6f58b8, eye: 0xe8dcff, crown: false, fin: true },
-  thunderTitan: { id: 'thunderTitan', w: 330, h: 230, body: 0x4b5a8f, shade: 0x2c3763, eye: 0xffe14d, crown: true, fin: false },
-};
+export { BOSS_LOOKS, type BossLook };
 
 export const BOSS_Y = 150;
 const OUTLINE = 0xffffff;
@@ -95,6 +80,9 @@ export class BossView {
   private readonly face: Phaser.GameObjects.Graphics;
   private readonly trailG: Phaser.GameObjects.Graphics;
   private readonly puffG: Phaser.GameObjects.Graphics;
+  private readonly pipsG: Phaser.GameObjects.Graphics;
+  private hpNow = -1;
+  private hpMax = 0;
   private readonly trails: TrailSlot[] = [];
   private readonly puffs: PuffSlot[] = [];
   private readonly pulse: Pulse = { sx: 1, sy: 1, dy: 0 };
@@ -120,10 +108,11 @@ export class BossView {
     this.restY = restY;
     this.reduced = reduced;
     const key = ensureBossTexture(scene, look);
-    this.body = scene.add.image(x, -200, key).setDepth(3);
+    this.body = scene.add.image(x, -200, key).setDepth(BOSS_BODY_DEPTH);
     this.face = scene.add.graphics().setDepth(3.05);
     this.trailG = scene.add.graphics().setDepth(3.5);
     this.puffG = scene.add.graphics().setDepth(6);
+    this.pipsG = scene.add.graphics().setDepth(3.2);
     for (let i = 0; i < TRAIL_SLOTS; i++) this.trails.push({ active: false, at: 0, toX: 0 });
     for (let i = 0; i < PUFF_SLOTS; i++) this.puffs.push({ age: -1, x: 0, y: 0 });
     this.mouthX = x;
@@ -137,6 +126,24 @@ export class BossView {
   trailActive(): boolean { return this.trails.some((s) => s.active); }
 
   flash(): void { this.flashUntil = this.t + 0.35; }
+
+  get depth(): number { return this.body.depth; }
+
+  /** Draws one segment per HP under the boss (redrawn only when the numbers change). */
+  setHp(hp: number, max: number): void {
+    if (hp === this.hpNow && max === this.hpMax) return;
+    this.hpNow = hp;
+    this.hpMax = max;
+    const r = pipsRect(this.x, this.restY, this.look);
+    const g = this.pipsG.clear();
+    for (const s of hpSegments(max, hp, r.w, 5)) {
+      g.fillStyle(s.filled ? 0xff5a7a : 0x3a2f66, s.filled ? 1 : 0.8).fillRoundedRect(r.x0 + s.x, r.y, s.w, 12, 5);
+      g.lineStyle(2, 0xffffff, s.filled ? 0.8 : 0.3).strokeRoundedRect(r.x0 + s.x, r.y, s.w, 12, 5);
+    }
+  }
+
+  /** Test hook: the HP the view is showing. */
+  hpShown(): { hp: number; max: number } { return { hp: this.hpNow, max: this.hpMax }; }
 
   /** Called every frame with the next throw cue (or none). */
   setCue(active: boolean, at: number, colX: number): void {
@@ -265,10 +272,10 @@ export class BossView {
     burst(this.x + this.lean, this.body.y);
     this.trailG.clear();
     this.puffG.clear();
-    this.scene.tweens.add({ targets: [this.body, this.face], alpha: 0, scale: 1.3, duration: 500, onComplete: () => this.destroy() });
+    this.scene.tweens.add({ targets: [this.body, this.face, this.pipsG], alpha: 0, scale: 1.3, duration: 500, onComplete: () => this.destroy() });
   }
 
-  destroy(): void { this.body.destroy(); this.face.destroy(); this.trailG.destroy(); this.puffG.destroy(); }
+  destroy(): void { this.body.destroy(); this.face.destroy(); this.trailG.destroy(); this.puffG.destroy(); this.pipsG.destroy(); }
 }
 
 /** The boss lurking at the top edge during the ramp: dim silhouette that grows with the "Boss in N s" bar. */

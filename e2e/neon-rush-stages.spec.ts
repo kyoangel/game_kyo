@@ -330,3 +330,21 @@ test('Counter Chomp: the first move is eaten and deals 2 HP; the fight can end o
   expect(await stats(page)).toMatchObject({ hp: 0, movesSurvived: 4 });
   expect(errors).toEqual([]);
 });
+
+
+test('the boss is on screen from the start, blocks are drawn under it, and its HP follows the fight', async ({ page }) => {
+  const errors = watch(page);
+  await skipOnboarding(page, SLUG);
+  await seed(page, { coins: '0' }, true);
+  await startRun(page);
+  await page.waitForFunction(() => (window as unknown as NW).__dd?.stats?.().stage === 1);
+  expect(await page.evaluate(() => (window as unknown as NW).__dd!.throwInfo())).toMatchObject({ boss: true, lurk: false });
+  expect(await page.evaluate(() => (window as unknown as NW).__dd!.bossHp())).toEqual({ hp: 5, max: 5 });
+  const d = await page.evaluate(() => (window as unknown as NW).__dd!.depths());
+  expect(d.block).toBeLessThan(d.boss);
+  const p = await plan(page);
+  await warpTo(page, p.moves[1].clearAt + 0.05);
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().movesSurvived === 2);
+  expect(await page.evaluate(() => (window as unknown as NW).__dd!.bossHp())).toEqual({ hp: 3, max: 5 });
+  expect(errors).toEqual([]);
+});

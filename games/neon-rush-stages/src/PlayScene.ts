@@ -33,6 +33,7 @@ import { addSupport, bombFires, noSupports, slowStep, type Supports } from './su
 import { COUNTER_CHOMP_DAMAGE, counterChompWindow } from './counterChomp.ts';
 import { BossFight, dueClears } from './bossHp.ts';
 import { PICKUP_SPEED, type CollectItem, type CollectKind } from './collect.ts';
+import { BLOCK_DEPTH, bossRestY } from './bossLayout.ts';
 import { BOSS_LOOKS, BossLurk, BossView, prefersReducedMotion, THROW_LEAD } from './bossArt.ts';
 import { nextCue, type CueOut } from './bossThrow.ts';
 import { getFrame } from './frameAccess.ts';
@@ -49,8 +50,7 @@ const W = 720;
 const H = 1280;
 /** Big centre banners (tier start, RUSH, OVERDRIVE) share one slot, below the medal (170) and mission (250) toasts; chomp sits under it. */
 const BANNER_Y = 380;
-/** Boss resting y (field px). */
-const BOSS_REST_Y = 215;
+
 const CHOMP_BANNER_Y = 520;
 const PLAYER_HALF = 28;
 const KEY_ACCEL = 5000;
@@ -139,6 +139,7 @@ export class PlayScene extends Phaser.Scene {
   private won = false;
   private bossSeen = false;
   private boss: BossView | null = null;
+  private bossY = 0;
   private lurk: BossLurk | null = null;
   private readonly cueOut: CueOut = { at: 0, x: 0 };
 
@@ -396,6 +397,8 @@ export class PlayScene extends Phaser.Scene {
         giveSupport: (k: 'bomb' | 'slow') => { this.supports = addSupport(this.supports, k); },
         /** Test hook: a block of move `move` (-1 = collect trap) falls on column x now. */
         dropBlock: (x: number, move: number) => { this.pending.push({ at: this.t, x, w: 120, h: 40, speedMul: speedFactor(this.stage.collectClock), move, rush: false, chev: null }); },
+        bossHp: () => this.boss?.hpShown() ?? { hp: -1, max: 0 },
+        depths: () => ({ block: this.blocks[0]?.img.depth ?? -1, boss: this.boss?.depth ?? -1 }),
         /** Test hook: the live loot line text. */
         lootLine: () => this.lootLabel.text,
         /** Test hook: HUD text objects with effective canvas position and font size. */
@@ -473,7 +476,10 @@ export class PlayScene extends Phaser.Scene {
       this.clock = clockAt(this.plan, 0);
       this.shieldHits = cfg.startShieldHits;
       this.chompArmed = cfg.chompArmed;
-      this.lurk = new BossLurk(this, BOSS_LOOKS[this.stage.boss.id], W / 2, prefersReducedMotion());
+      this.bossY = bossRestY(BOSS_LOOKS[this.stage.boss.id]);
+      this.boss = new BossView(this, BOSS_LOOKS[this.stage.boss.id], W / 2, this.bossY);
+      this.boss.setPuffBurst((x, y) => this.fx.burst(x, y, { color: 0xffffff, count: 6, speed: 220, lifespanMs: 300 }));
+      this.lurk = null;
       this.graceBanner.setText(this.kit.t('stageBanner').replace('{n}', String(this.stage.n)) + '\n' + this.kit.t('stage.' + this.stage.n + '.name'));
       this.buildPlayer();
       this.syncShieldHud();
@@ -527,7 +533,7 @@ export class PlayScene extends Phaser.Scene {
 
   private makeBlock(): Block {
     const { key } = blockTexture(this, 80, 40, false);
-    return { img: this.add.image(0, 0, key).setVisible(false).setDepth(5), active: false, x: 0, y: 0, w: 0, h: 0, speedMul: 1, rush: false, checked: false, speed: 0, move: -1 };
+    return { img: this.add.image(0, 0, key).setVisible(false).setDepth(BLOCK_DEPTH), active: false, x: 0, y: 0, w: 0, h: 0, speedMul: 1, rush: false, checked: false, speed: 0, move: -1 };
   }
 
   private buildPlayer(): void {
@@ -798,9 +804,7 @@ export class PlayScene extends Phaser.Scene {
       const cue = !this.dead && !this.won && nextCue(this.pending, this.t, THROW_LEAD, this.cueOut);
       this.boss.setCue(cue, this.cueOut.at, this.cueOut.x);
       this.boss.update(dt * this.rate, this.player.x, this.t);
-    } else if (this.lurk && !this.dead) {
-      const p = stagePhaseAt(this.plan, this.t);
-      this.lurk.update(dt, p.kind === 'collect' ? p.frac : 1, this.t);
+      this.boss.setHp(this.fight.hp, this.fight.max);
     }
     this.updatePickups(dt * this.rate);
     if (!this.dead) this.updatePlayerVisual(dt);
@@ -1448,8 +1452,7 @@ export class PlayScene extends Phaser.Scene {
       this.stats.bossReached = 1;
       this.lurk?.destroy();
       this.lurk = null;
-      this.boss = new BossView(this, BOSS_LOOKS[this.stage.boss.id], W / 2, BOSS_REST_Y);
-      this.boss.setPuffBurst((x, y) => this.fx.burst(x, y, { color: 0xffffff, count: 6, speed: 220, lifespanMs: 300 }));
+      this.boss?.flash();
       this.kit.audio.sfx('rush');
     }
     if (this.chompArmed && !this.counterUsed && this.chompTimer <= 0) {
@@ -1482,8 +1485,8 @@ export class PlayScene extends Phaser.Scene {
     this.stats.movesSurvived = this.fight.survived;
     this.boss?.flash();
     this.kit.audio.sfx('medal');
-    this.fx.popText(W / 2, BOSS_REST_Y + 90, '-1', { color: 0xff5a7a, size: fieldFont(this.frame, 64) });
-    this.fx.burst(W / 2, BOSS_REST_Y, { color: 0xff5a7a, count: 14, speed: 320, lifespanMs: 420 });
+    this.fx.popText(W / 2, this.bossY + 90, '-1', { color: 0xff5a7a, size: fieldFont(this.frame, 64) });
+    this.fx.burst(W / 2, this.bossY, { color: 0xff5a7a, count: 14, speed: 320, lifespanMs: 420 });
   }
 
   /** The boss script ran to its end while alive: blocks dissolve, plane is safe, results open after 2 s. */
