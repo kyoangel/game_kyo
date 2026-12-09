@@ -269,9 +269,15 @@ test('Play again restarts the same stage from its start (free), not stage 2', as
   await page.evaluate(() => (window as unknown as NW).__dd!.kill());
   await waitOver(page);
   expect(await results(page)).toMatchObject({ stage: 2, outcome: 'fail', stageCoins: 0 });
-  await page.waitForTimeout(600); // the kit ignores taps for 400 ms after the overlay opens
-  await page.keyboard.press('Space');
-  await page.waitForFunction(() => (window as unknown as NW).__gk!.state === 'playing' && (window as unknown as NW).__dd?.stats?.().stage === 2);
+  // The kit ignores input for 400 ms of game time after the overlay opens, which is far longer on CI's software GL:
+  // keep pressing until the retry lands instead of relying on one fixed-delay press.
+  const retried = () => (window as unknown as NW).__gk!.state === 'playing' && (window as unknown as NW).__dd?.stats?.().stage === 2;
+  const deadline = Date.now() + slow(15_000);
+  while (!(await page.evaluate(retried)) && Date.now() < deadline) {
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(300);
+  }
+  await page.waitForFunction(retried);
   expect((await stats(page)).t).toBeLessThan(5);
 });
 

@@ -9,8 +9,8 @@ const serve = (dir: string, port: number) => ({
 export default defineConfig({
   testDir: 'e2e',
   // CI renders WebGL in software on 2 vCPUs: game time runs slower than the clock (see e2e/fixtures/slow.ts).
-  timeout: process.env.CI ? 120_000 : 30_000,
-  expect: { timeout: process.env.CI ? 20_000 : 5_000 },
+  timeout: process.env.CI ? 240_000 : 30_000,
+  expect: { timeout: process.env.CI ? 40_000 : 5_000 },
   retries: process.env.CI ? 1 : 0,
   webServer: [
     serve('dist/local', 5180),
