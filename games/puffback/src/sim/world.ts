@@ -151,7 +151,8 @@ export class World {
   private events: SimEvent[] = [];
   private pending: Arrival[] = [];
   private nextId = 1;
-  private readonly god: boolean;
+  /** Hits are ignored (attract, stress, tests). */
+  god: boolean;
 
   constructor(opts: WorldOptions) {
     this.opts = opts;

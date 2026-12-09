@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6EC6FF"/><stop offset="1" stop-color="#FFD6E8"/></linearGradient>
+    <radialGradient id="body" cx="0.35" cy="0.3" r="0.8"><stop offset="0" stop-color="#FFE38C"/><stop offset="0.55" stop-color="#FFC23D"/><stop offset="1" stop-color="#F2A417"/></radialGradient>
+  </defs>
+  <rect width="640" height="360" fill="url(#sky)"/>
+  <path d="M0 300 Q 160 250 320 290 T 640 280 V 360 H 0 Z" fill="#6CC4A1"/>
+  <polygon points="470,40 520,40 535,55 535,105 520,120 470,120 455,105 455,55" fill="#FF2E63" stroke="#3A0F2E" stroke-width="6"/>
+  <circle cx="430" cy="140" r="46" fill="#3A0F2E" stroke="#2EE6C5" stroke-width="8"/>
+  <polygon points="410,115 440,105 455,130 435,150 410,140" fill="#FF2E63" stroke="#2EE6C5" stroke-width="5"/>
+  <g transform="translate(200 230)">
+    <polygon points="0,-78 14,-60 34,-70 36,-48 58,-46 50,-26 70,-14 54,2 66,22 44,28 46,50 24,48 14,70 0,54 -14,70 -24,48 -46,50 -44,28 -66,22 -54,2 -70,-14 -50,-26 -58,-46 -36,-48 -34,-70 -14,-60" fill="url(#body)" stroke="#8A4B00" stroke-width="6" stroke-linejoin="round"/>
+    <ellipse cx="0" cy="22" rx="34" ry="24" fill="#FFF1D6"/>
+    <ellipse cx="-19" cy="-10" rx="9" ry="12" fill="#2A1606"/><circle cx="-15" cy="-15" r="4" fill="#fff"/>
+    <ellipse cx="19" cy="-10" rx="9" ry="12" fill="#2A1606"/><circle cx="23" cy="-15" r="4" fill="#fff"/>
+    <ellipse cx="0" cy="12" rx="9" ry="7" fill="#FF8A3D" stroke="#8A4B00" stroke-width="3"/>
+  </g>
+  <text x="320" y="345" font-family="Trebuchet MS, system-ui, sans-serif" font-weight="bold" font-size="46" fill="#FFD23F" stroke="#24305E" stroke-width="6" paint-order="stroke" text-anchor="middle">PUFFBACK</text>
+</svg>

@@ -1,0 +1,20 @@
+{
+  "slug": "puffback",
+  "version": "0.1.0",
+  "title": { "en": "PUFFBACK", "zh-TW": "PUFFBACK 膨膨反擊" },
+  "description": {
+    "en": "Dodge the falling junk storm, puff up to smash it back, and roll the wreckage into a giant wrecking ball. The sky falls on the beat.",
+    "zh-TW": "閃避從天而降的垃圾風暴，膨脹身體把它們打回去，再把碎片滾成巨大的破壞球。天空隨著節拍落下。"
+  },
+  "instructions": {
+    "en": "Drag anywhere to move (mouse follows the pointer, or use arrow keys / WASD). Tap, click, or press Space to puff: junk inside your puff is batted back up, sticks together, and becomes a Wrecker that orbits you. Puff again to launch it.",
+    "zh-TW": "在畫面任意處拖曳移動（滑鼠會跟隨游標，也可用方向鍵或 WASD）。輕點、點擊或按空白鍵膨脹：範圍內的垃圾會被打回天上、黏在一起，變成繞著你轉的破壞球。再膨脹一次就能把它發射出去。"
+  },
+  "tags": ["arcade", "reflex"],
+  "orientation": "any",
+  "controls": ["mouse", "touch", "keyboard"],
+  "cover": "cover.svg",
+  "scoreFormat": "time",
+  "targets": ["site"],
+  "releases": {}
+}
