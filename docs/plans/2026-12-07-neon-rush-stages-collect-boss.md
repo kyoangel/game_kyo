@@ -13,7 +13,7 @@
 **Architecture:** Pure, vitest-tested modules (`moves`, `collect`, `stages`, `stagePlan`, `bossHp`, `supports`, `counterChomp`, `stageHud`, `stageBanners`, `resultHooks`) describe a fully static per-run timeline (collect items and traps, then moves one after another, each move ending when its last block has passed the plane). Every block carries its own constant speed (`BASE_SPEED * speedMul`), so the fairness validator (`firstDeadEnd`) gets a `constantSpeed` mode and each move is validated in isolation at its own clock. Slow is a sim-time dilation of one move (same geometry, more time), so it can never create a dead end. `PlayScene` consumes the plan through a cursor and stays thin.
 **Tech Stack:** TypeScript, Phaser 3, vitest (colocated `*.test.ts`), Playwright e2e (`e2e/`), npm workspaces, `packages/game-kit`.
 **Complexity Path:** `E2E path` (see Recommended Delivery Path).
-**Status:** Approved 2026-12-09. Owner decisions: exceptions A14, A19, B2 approved; camp (anti-camping) retired in stage mode; Counter Chomp fires on the first boss move; starsTotal targets 30/90/200; all other open tuning uses defaults. Phase A in progress; Phase B starts only after the owner's Phase A playtest go.
+**Status:** Approved 2026-12-09. Owner decisions: exceptions A14, A19, B2 approved; camp (anti-camping) retired in stage mode; Counter Chomp fires on the first boss move; starsTotal targets 30/90/200; all other open tuning uses defaults. Phase A in progress (next: Task A8); Phase B starts only after the owner's Phase A playtest go.
 
 Spec (source of truth): `docs/specs/neon-rush-stages/collect-boss-redesign.md`. Earlier spec (partly superseded by the redesign): `docs/specs/neon-rush-stages/stages-boss.md`. Research: `docs/specs/game-design/research-crazygames-new-category.md`.
 
@@ -4344,3 +4344,8 @@ git commit -m "docs(neon-rush-stages): 📝 collect + boss redesign verified; pl
 (the commander appends one entry per executed batch: tasks done, commits, test counts, deviations. Record `BASE=<git rev-parse HEAD>` here BEFORE Task A0.)
 
 - **BASE commit (before Task A0):** 706d8d2
+
+- **Batch 1 (Tasks A0-A7), 2026-12-09:**
+  - Commits: A0 `96b38d1`, A1 `a9f4540`, A2 `a977121`, A3 `5dfeb79`, A4 `cc49451`, A5 `3df9f1b`, A6 `327fab6`, A7 `ad40ef2`.
+  - Tests: `npx vitest run games/neon-rush-stages games/dodge-drop packages/game-kit` = 107 files / 858 tests passed (PROPERTY_SEEDS default 300 in moves/collect). `npx playwright test e2e/neon-rush-stages.spec.ts` = 7 passed (incl. 3 results layouts at 1920x1080, 800x450, 720x1280 and the clear/Next stage test). `npm run typecheck` = 12 errors, all in `PlayScene.ts` (allowed window A4-A13). `git diff --stat 706d8d2 HEAD -- games/dodge-drop` empty.
+  - Deviations: (1) A0 `results.ts`: landscape retry button y is `top + 560` instead of the plan's `top + 450`, because at 450 it overlapped the vertical boost bar (Chomp row) at 800x450 and 1920x1080 (found by looking at the screenshots). (2) A0 `stageProgress.test.ts`: the older test "a death keeps the kit default title" asserted `title` undefined; updated to expect `resultTitleFail` (superseded by the one-headline rule). (3) A2 `moves.test.ts`: the REFACTOR step `const o = assist ? ASSIST : {}` needed an explicit type annotation to typecheck. (4) A3 refactor extracted SUPPORT_FIRST/STEP/SPREAD constants as the plan says. (5) A5: `counterChomp.ts` was written before the RED run by mistake; RED was then re-verified by temporarily moving the file (import failure confirmed), then restored.
