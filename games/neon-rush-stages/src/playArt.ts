@@ -124,6 +124,38 @@ export function ensurePlayTextures(scene: Phaser.Scene): void {
     g.generateTexture('dd-shield', 64, 64);
     g.destroy();
   }
+  if (!tex.exists('dd-bomb')) {
+    const g = gfx(scene);
+    g.fillStyle(0xff7a4d, 0.3);
+    g.fillCircle(32, 36, 30);
+    g.fillStyle(0x2a1f4d, 1);
+    g.fillCircle(32, 38, 22);
+    g.lineStyle(4, 0xffffff, 0.9);
+    g.strokeCircle(32, 38, 22);
+    g.fillStyle(0xffffff, 0.35);
+    g.fillCircle(24, 30, 6);
+    g.lineStyle(5, 0xffe14d, 1);
+    g.lineBetween(38, 18, 46, 9);
+    g.fillStyle(0xff5a7a, 1);
+    g.fillCircle(47, 8, 5);
+    g.generateTexture('dd-bomb', 64, 64);
+    g.destroy();
+  }
+  if (!tex.exists('dd-slow')) {
+    const g = gfx(scene);
+    g.fillStyle(0x3ff0ff, 0.25);
+    g.fillCircle(32, 32, 30);
+    g.fillStyle(0x3ff0ff, 1);
+    g.fillTriangle(17, 13, 47, 13, 32, 32);
+    g.fillTriangle(17, 51, 47, 51, 32, 32);
+    g.lineStyle(4, 0xffffff, 1);
+    g.strokeTriangle(17, 13, 47, 13, 32, 32);
+    g.strokeTriangle(17, 51, 47, 51, 32, 32);
+    g.lineBetween(13, 13, 51, 13);
+    g.lineBetween(13, 51, 51, 51);
+    g.generateTexture('dd-slow', 64, 64);
+    g.destroy();
+  }
   if (!tex.exists('dd-ring')) {
     const g = gfx(scene);
     g.lineStyle(10, 0x58ff9a, 0.25);

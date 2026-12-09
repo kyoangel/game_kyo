@@ -42,6 +42,8 @@ test('neon-rush-stages: boots to the title and starts a run without errors', asy
   await startRun(page);
   await page.waitForFunction(() => ((window as unknown as NW).__dd?.stats?.().t ?? 0) > 0.5);
   expect(errors).toEqual([]);
+  const keys: string[] = await page.evaluate(() => (window as unknown as NW).__dd!.textures());
+  expect(keys).toEqual(expect.arrayContaining(['dd-bomb', 'dd-slow']));
 });
 
 const stats = (page: Page) => page.evaluate(() => (window as unknown as NW).__dd!.stats());
