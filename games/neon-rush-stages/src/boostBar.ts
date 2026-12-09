@@ -72,7 +72,7 @@ export function renderBoostBar(scene: Phaser.Scene, kit: Kit, opts: BoostBarOpts
     const btn = addButton(scene, bx, by, label, {
       width: btnW,
       height: btnH,
-      fontSize: vert ? vert.fontSize : 20,
+      fontSize: vert ? vert.fontSize : label.length > 14 ? 17 : 20,
       fill,
       textColor,
       strokeThickness: equipped ? 0 : 4,

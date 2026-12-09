@@ -33,7 +33,7 @@ import { addSupport, bombFires, noSupports, slowStep, type Supports } from './su
 import { COUNTER_CHOMP_DAMAGE, counterChompWindow } from './counterChomp.ts';
 import { BossFight, dueClears } from './bossHp.ts';
 import { PICKUP_SPEED, type CollectItem, type CollectKind } from './collect.ts';
-import { BLOCK_DEPTH, bossRestY } from './bossLayout.ts';
+import { BLOCK_DEPTH, bossRestY, pipsRect } from './bossLayout.ts';
 import { BOSS_LOOKS, BossLurk, BossView, prefersReducedMotion, THROW_LEAD } from './bossArt.ts';
 import { nextCue, type CueOut } from './bossThrow.ts';
 import { getFrame } from './frameAccess.ts';
@@ -140,6 +140,8 @@ export class PlayScene extends Phaser.Scene {
   private bossSeen = false;
   private boss: BossView | null = null;
   private bossY = 0;
+  /** Top of the goal text block (the portrait HUD moves it below the boss, which fills the top strip). */
+  private goalY = 0;
   private lurk: BossLurk | null = null;
   private readonly cueOut: CueOut = { at: 0, x: 0 };
 
@@ -480,6 +482,7 @@ export class PlayScene extends Phaser.Scene {
       this.boss = new BossView(this, BOSS_LOOKS[this.stage.boss.id], W / 2, this.bossY);
       this.boss.setPuffBurst((x, y) => this.fx.burst(x, y, { color: 0xffffff, count: 6, speed: 220, lifespanMs: 300 }));
       this.lurk = null;
+      this.placeGoalBlock();
       this.graceBanner.setText(this.kit.t('stageBanner').replace('{n}', String(this.stage.n)) + '\n' + this.kit.t('stage.' + this.stage.n + '.name'));
       this.buildPlayer();
       this.syncShieldHud();
@@ -1562,6 +1565,10 @@ export class PlayScene extends Phaser.Scene {
   /** Ends the run. `quit`: chosen from the pause menu, so no death effects and no revive offer. */
   private async die(quit = false, outcome: 'clear' | 'fail' = 'fail'): Promise<void> {
     this.rate = 1;
+    // The goal text block sits under the boss now; the results overlay has its own lines there.
+    this.goalText.setVisible(false);
+    this.goalBar.clear();
+    this.lootLabel.setVisible(false);
     const id = this.runId;
     const col = this.skinColor();
     const effects = !quit && outcome === 'fail'; // a clear has no death effects and keeps the plane on screen
@@ -1734,9 +1741,11 @@ export class PlayScene extends Phaser.Scene {
     const inBoss = h.mode === 'boss';
     const bw = inBoss ? (landscape ? 440 : 300) : landscape ? 380 : 220;
     const bh = inBoss ? (landscape ? 18 : 12) : landscape ? 14 : 6;
-    const by = this.anchors.goal.y + (landscape ? 52 : 38);
+    const by = this.goalY + (landscape ? 52 : 38);
     const x0 = this.anchors.goal.x;
     this.goalBar.clear();
+    // Portrait: the boss pips under the boss already show the HP, so only the text is kept.
+    if (!landscape && inBoss) return;
     if (h.mode === 'collect') {
       this.goalBar.fillStyle(0x3a2f66, 0.85).fillRoundedRect(x0, by, bw, bh, bh / 2);
       if (h.frac > 0) this.goalBar.fillStyle(this.kit.theme.accent, 1).fillRoundedRect(x0, by, Math.max(bh, bw * h.frac), bh, bh / 2);
@@ -1759,12 +1768,23 @@ export class PlayScene extends Phaser.Scene {
       const txt = lines.join('\n\n');
       if (txt !== this.lastMissionsShown) {
         this.lastMissionsShown = txt;
-        this.missionsText.setText(txt);
+        this.missionsText.setText(txt).setScale(fitScale(this.missionsText.width, this.frame.width - this.anchors.missions.x - 24));
       }
     }
     this.updateGoal();
     this.updateLoot();
     this.updateGauge();
+  }
+
+  /** Portrait: the boss body fills the top strip, so the goal text and loot line sit just under its HP pips. */
+  private placeGoalBlock(): void {
+    const a = this.anchors.goal;
+    const landscape = this.frame.mode === 'landscape';
+    const look = BOSS_LOOKS[this.stage.boss.id];
+    this.goalY = landscape ? a.y : Math.max(a.y, pipsRect(W / 2, this.bossY, look).y + 24);
+    this.goalText?.setY(this.goalY);
+    this.lootLabel?.setY(this.goalY + (landscape ? 84 : 58));
+    this.lastGoalKey = '';
   }
 
   private updateLoot(): void {
