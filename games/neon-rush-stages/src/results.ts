@@ -8,6 +8,8 @@ import { emptyStats, sanitizeMissions } from './missions.ts';
 import { sanitizeAssist } from './progression.ts';
 import { RUN_STATE_KEY, type RunState } from './runState.ts';
 import { sanitizeStageSave } from './stageSave.ts';
+import { STAGES } from './stages.ts';
+import { retryButtonKey } from './resultsView.ts';
 import { settleRun, type Goal, type Saved, type Settled } from './settle.ts';
 import { sanitizeWorkshop, shieldCapacity } from './workshop.ts';
 
@@ -61,13 +63,31 @@ export function ddResults(scene: Phaser.Scene, ctx: ResultsContext): void {
     });
   };
 
-  // Immediate: which stage this try was, or the clear banner.
-  const stageName = kit.t('stageBanner').replace('{n}', String(run.stage)) + ' - ' + kit.t('stage.' + run.stage + '.name');
-  const headline = run.outcome === 'clear' ? kit.t('stageClear') : stageName;
-  scene.add.text(cx, top + 20, headline, style(kit, 32, theme.text)).setOrigin(0.5);
+  // Retry button: always rendered. A tap waits for the settle read-back and its saves, so the next run reads the new stage save.
+  let loaded: Promise<void> = Promise.resolve();
+  const retryKey = retryButtonKey(run.outcome, run.stage, STAGES.length);
+  const btnW = land ? 360 : 420;
+  const btnH = land ? 76 : 88;
+  const btnY = land ? Math.round(top + 560) : Math.round(scene.scale.height * 0.84);
+  addButton(scene, cx, btnY, kit.t(retryKey), {
+    width: btnW, height: btnH, fill: theme.accent, textColor: 0x1a1033, fontSize: 34,
+    onClick: () => { void loaded.then(() => chain).then(() => kit.retry()); },
+  });
+  if (__GK_TEST_HOOKS__) {
+    const w = window as unknown as { __dd?: Record<string, unknown> };
+    w.__dd = w.__dd ?? {};
+    /** Test hook: bounds of every visible text of the results scene plus the retry button. */
+    w.__dd.resultsLayout = () => ({
+      canvas: { w: scene.scale.width, h: scene.scale.height },
+      texts: scene.children.list
+        .filter((o): o is Phaser.GameObjects.Text => o instanceof Phaser.GameObjects.Text && o.visible)
+        .map((o) => { const b = o.getBounds(); return { text: o.text, x0: b.x, x1: b.right, y0: b.y, y1: b.bottom }; }),
+      button: { label: kit.t(retryKey), x: cx, y: btnY, w: btnW, h: btnH },
+    });
+  }
 
   const save = kit.save;
-  void Promise.all([
+  loaded = Promise.all([
     save.getNumber('coins', 0),
     save.getNumber('lossStreak', 0),
     save.getJSON<unknown>('assist', {}),

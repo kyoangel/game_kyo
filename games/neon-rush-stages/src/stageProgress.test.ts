@@ -61,13 +61,21 @@ describe('stageResultsText', () => {
     progressCleared: 'Stage {n} cleared', progressAt: 'Stage {n} - {p}%', resultTitleClear: 'Stage clear!',
     progressLabel: 'Progress', progressBest: 'Best',
   } as Record<string, string>)[k] ?? k;
-  it('a clear gets its own title; a death keeps the kit default title', () => {
+  it('a clear gets its own title; a death names the stage', () => {
     expect(stageResultsText(t, 100, 100)).toEqual({ title: 'Stage clear!', scoreLabel: 'Progress', score: 'Stage 1 cleared', best: 'Best: Stage 1 cleared' });
     const died = stageResultsText(t, 163, 250);
-    expect(died.title).toBeUndefined();
+    expect(died.title).toBe('resultTitleFail');
     expect(died).toMatchObject({ score: 'Stage 2 - 63%', best: 'Best: Stage 3 - 50%' });
   });
   it('shows a dash when there is no best yet', () => {
     expect(stageResultsText(t, 7, 0).best).toBe('Best: -');
+  });
+});
+
+describe('stageResultsText title', () => {
+  const t = (k: string): string => ({ resultTitleClear: 'Stage clear!', resultTitleFail: 'Stage {n}', progressLabel: 'Progress', progressBest: 'Best', progressCleared: 'Stage {n} cleared', progressAt: 'Stage {n} - {p}%' })[k] ?? k;
+  it('a clear has the clear title, a fail names the stage (one headline, never blank)', () => {
+    expect(stageResultsText(t, 100, 100).title).toBe('Stage clear!');
+    expect(stageResultsText(t, 163, 163).title).toBe('Stage 2');
   });
 });

@@ -5,6 +5,7 @@ import { registerBounds } from '../ui/bounds.ts';
 import { addButton, consumeButtonTap } from '../ui/button.ts';
 import { sceneIsLandscape } from '../ui/landscape.ts';
 import { formatScore } from '../scoreFormat.ts';
+import { fitScale, summaryColumnWidth } from '../ui/fit.ts';
 
 const COUNTDOWN_MS = 5000;
 const GUARD_MS = 400;
@@ -189,8 +190,10 @@ export class GameOverScene extends Phaser.Scene {
     const fx = kit.fx(this);
     const y = (portrait: number, landscape: number): number => height * (land ? landscape : portrait);
 
+    const colW = summaryColumnWidth(width, land);
+    const fit = (t: Phaser.GameObjects.Text): Phaser.GameObjects.Text => t.setScale(fitScale(t.width, colW));
     const rt = kit.def.resultsText?.(this, this.score, kit.session.best) ?? {};
-    this.add.text(cx, y(0.13, 0.17), rt.title ?? kit.t('gk.gameOver'), this.style(60, theme.text)).setOrigin(0.5);
+    fit(this.add.text(cx, y(0.13, 0.17), rt.title ?? kit.t('gk.gameOver'), this.style(60, theme.text)).setOrigin(0.5));
 
     const format = kit.def.scoreFormat;
     const show = (n: number): string => formatScore(n, format);
@@ -198,8 +201,8 @@ export class GameOverScene extends Phaser.Scene {
     const scoreText = this.add.text(cx, y(0.28, 0.37), '0', this.style(116, theme.accent)).setOrigin(0.5);
     if (rt.score !== undefined) {
       scoreText.setText(rt.score);
-      // A long override line (e.g. "Stage 2 cleared") must fit the canvas.
-      scoreText.setScale(Math.min(1, (width * 0.8) / scoreText.width));
+      // A long override line (e.g. "Stage 2 cleared") must fit its column (landscape: the left column, not 80% of the canvas).
+      fit(scoreText);
     } else {
       const counter = { v: 0 };
       this.tweens.add({
@@ -218,7 +221,7 @@ export class GameOverScene extends Phaser.Scene {
       kit.audio.sfx('newBest');
     }
 
-    this.add.text(cx, y(0.43, 0.58), rt.best ?? `${kit.t(format === 'time' ? 'gk.bestTime' : 'gk.best')}: ${show(kit.session.best)}`, this.style(34, theme.muted)).setOrigin(0.5);
+    fit(this.add.text(cx, y(0.43, 0.58), rt.best ?? `${kit.t(format === 'time' ? 'gk.bestTime' : 'gk.best')}: ${show(kit.session.best)}`, this.style(34, theme.muted)).setOrigin(0.5));
 
     kit.def.results?.(this, {
       score: this.score,

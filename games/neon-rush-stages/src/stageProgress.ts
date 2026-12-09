@@ -48,13 +48,13 @@ export function progressText(t: (key: string) => string, score: number): string 
   return t(key).replace('{n}', String(d.stage)).replace('{p}', String(d.pct));
 }
 
-export interface StageResultsText { title?: string; scoreLabel: string; score: string; best: string }
+export interface StageResultsText { title: string; scoreLabel: string; score: string; best: string }
 
 /** Texts the kit's results overlay uses instead of "Game Over / Time / Best time" (kit `resultsText` hook, Task 19). */
 export function stageResultsText(t: (key: string) => string, score: number, best: number): StageResultsText {
-  const cleared = decodeProgress(score).cleared;
+  const d = decodeProgress(score);
   return {
-    ...(cleared ? { title: t('resultTitleClear') } : {}),
+    title: d.cleared ? t('resultTitleClear') : t('resultTitleFail').replace('{n}', String(d.stage)),
     scoreLabel: t('progressLabel'),
     score: progressText(t, score),
     best: `${t('progressBest')}: ${best > 0 ? progressText(t, best) : '-'}`,

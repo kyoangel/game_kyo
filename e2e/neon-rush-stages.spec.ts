@@ -94,3 +94,63 @@ test('dying keeps the stage selected; Play again restarts it from the stage star
   expect((await stats(page)).t).toBeLessThan(80); // back at the stage-2 start clock (76), not at 0 and not at stage 1
   expect(errors).toEqual([]);
 });
+
+type ResultsLayout = {
+  canvas: { w: number; h: number };
+  texts: { text: string; x0: number; x1: number; y0: number; y1: number }[];
+  button: { label: string; x: number; y: number; w: number; h: number } | null;
+};
+const resultsLayout = (page: Page): Promise<ResultsLayout> => page.evaluate(() => (window as unknown as NW).__dd!.resultsLayout());
+
+async function startAt(page: Page, layout: 'landscape' | 'portrait') {
+  await page.goto(`/${SLUG}/?layout=${layout}`);
+  await page.waitForFunction(() => (window as unknown as NW).__gk!.activeScenes.includes('GKTitle'));
+  const box = (await page.locator('canvas').boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForFunction(() => (window as unknown as NW).__gk!.state === 'playing');
+}
+
+const VIEWPORTS = [
+  { name: '1920x1080', w: 1920, h: 1080, layout: 'landscape' as const },
+  { name: '800x450', w: 800, h: 450, layout: 'landscape' as const },
+  { name: '720x1280', w: 720, h: 1280, layout: 'portrait' as const },
+];
+for (const vp of VIEWPORTS) {
+  test(`results layout at ${vp.name}: fitted texts, one headline, button present`, async ({ page }, info) => {
+    const errors = watch(page);
+    await skipOnboarding(page, SLUG);
+    await page.setViewportSize({ width: vp.w, height: vp.h });
+    await startAt(page, vp.layout);
+    await page.evaluate(() => (window as unknown as NW).__dd!.kill());
+    await waitOver(page);
+    await page.waitForTimeout(700); // score count-up and the settle read-back
+    const lay = await resultsLayout(page);
+    for (const t of lay.texts) {
+      expect(t.x0, `${t.text} left edge`).toBeGreaterThanOrEqual(-1);
+      expect(t.x1, `${t.text} right edge`).toBeLessThanOrEqual(lay.canvas.w + 1);
+      if (vp.layout === 'landscape' && (t.x0 + t.x1) / 2 < lay.canvas.w * 0.5) expect(t.x1, `${t.text} stays in the left column`).toBeLessThanOrEqual(lay.canvas.w * 0.52);
+    }
+    expect(lay.button, 'retry button rendered').not.toBeNull();
+    expect(lay.button!.label).toBe('Play again');
+    expect(lay.button!.y + lay.button!.h / 2).toBeLessThanOrEqual(lay.canvas.h);
+    expect(lay.button!.x - lay.button!.w / 2).toBeGreaterThanOrEqual(0);
+    await page.screenshot({ path: info.outputPath(`results-${vp.name}.png`) });
+    expect(errors).toEqual([]);
+  });
+}
+
+test('a clear shows one headline and a Next stage button', async ({ page }) => {
+  const errors = watch(page);
+  await skipOnboarding(page, SLUG);
+  await seed(page, { coins: '0' }, true);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await startAt(page, 'landscape');
+  await warp(page, 90); // old model: past the whole timeline: stage cleared
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().won === true);
+  await waitOver(page);
+  await page.waitForTimeout(700);
+  const lay = await resultsLayout(page);
+  expect(lay.texts.filter((t) => /clear!$/i.test(t.text))).toHaveLength(1);
+  expect(lay.button?.label).toBe('Next stage');
+  expect(errors).toEqual([]);
+});
