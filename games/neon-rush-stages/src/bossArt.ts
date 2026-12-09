@@ -1,7 +1,7 @@
 // games/neon-rush-stages/src/bossArt.ts  (NEW) - original procedural bosses, Phaser Graphics only
 import Phaser from 'phaser';
 import { BOSS_LOOKS, type BossLook } from './bossLooks.ts';
-import { BOSS_BODY_DEPTH, pipsRect } from './bossLayout.ts';
+import { BOSS_BODY_DEPTH, bellyY, pipsRect } from './bossLayout.ts';
 import { hpSegments } from './stageHud.ts';
 import { entranceY, leanOffset, lurkAlpha, lurkPeek, lurkScale, releasePulse, trailProgress, type Pulse } from './bossThrow.ts';
 
@@ -51,8 +51,6 @@ const PUFF_LIFE = 0.3;
 const TRAIL_FADE = 0.12;
 const MAX_LEAN = 70;
 const ENTRANCE_S = 0.9;
-/** Y where a throw streak ends: just inside the top edge, where the block enters the field. */
-const ENTRY_Y = 10;
 
 export function prefersReducedMotion(): boolean {
   try {
@@ -75,6 +73,8 @@ export class BossView {
   private readonly look: BossLook;
   private readonly x: number;
   private readonly restY: number;
+  /** Where a throw streak ends: the boss's belly, where blocks come out from under the body. */
+  private readonly entryY: number;
   private readonly reduced: boolean;
   private readonly body: Phaser.GameObjects.Image;
   private readonly face: Phaser.GameObjects.Graphics;
@@ -106,6 +106,7 @@ export class BossView {
     this.look = look;
     this.x = x;
     this.restY = restY;
+    this.entryY = bellyY(restY, look);
     this.reduced = reduced;
     const key = ensureBossTexture(scene, look);
     this.body = scene.add.image(x, -200, key).setDepth(BOSS_BODY_DEPTH);
@@ -166,9 +167,9 @@ export class BossView {
     const p = this.puffs.find((q) => q.age < 0) ?? this.puffs[0]!;
     p.age = 0;
     p.x = colX;
-    p.y = ENTRY_Y;
+    p.y = this.entryY;
     this.anyPuff = true;
-    this.onPuff?.(colX, ENTRY_Y);
+    this.onPuff?.(colX, this.entryY);
     this.onPuff?.(this.mouthX, this.mouthY);
   }
   /** `now` is the game clock the cue times refer to. `lookX`: the plane's x. */
@@ -227,7 +228,7 @@ export class BossView {
       const sxp = this.mouthX;
       const syp = this.mouthY;
       const cx = sxp + (s.toX - sxp) * 0.2;
-      const cy = ENTRY_Y + (syp - ENTRY_Y) * 0.35;
+      const cy = this.entryY + (syp - this.entryY) * 0.35;
       const tail = Math.max(0, p - 0.4);
       const N = 7;
       let px = 0;
@@ -236,7 +237,7 @@ export class BossView {
         const u = tail + ((p - tail) * i) / N;
         const o = 1 - u;
         const qx = o * o * sxp + 2 * o * u * cx + u * u * s.toX;
-        const qy = o * o * syp + 2 * o * u * cy + u * u * ENTRY_Y;
+        const qy = o * o * syp + 2 * o * u * cy + u * u * this.entryY;
         if (i > 0) {
           const k = i / N;
           g.lineStyle(10 + 22 * k, 0x3ff0ff, 0.34 * k * fade).lineBetween(px, py, qx, qy);
