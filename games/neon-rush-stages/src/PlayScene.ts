@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { addBackground, addButton, cssColor, ensureTextures, fitScale, getKit, markButtonTap, type Fx, type GameInput, type Kit, type MusicMode, TRACKS } from '@gf/game-kit';
-import { CHOMP_DURATION, CHOMP_EXIT_INVULN, emptyBoosts, sanitizeBoosts } from './boosts.ts';
+import { CHOMP_EXIT_INVULN, emptyBoosts, sanitizeBoosts } from './boosts.ts';
 import { addParallax, type Parallax } from './backdrop.ts';
 import { artImage, artScale, styleArt, usedArtKeys } from './art.ts';
 import { musicRate } from './musicTempo.ts';
@@ -26,10 +26,11 @@ import { playDeath, playNearMiss, startSkinTrail, type SkinTrail } from './skinF
 import { dragToDx, PLAYER_Y, STRIP_BOTTOM, STRIP_TOP } from './layout.ts';
 import { FIELD_H, FIELD_W, type Frame } from './frame.ts';
 import { bannerAt, CLEAR_BANNER_SECONDS, musicModeFor } from './stageBanners.ts';
-import { BASE_SPEED, MOVE_NAME_KEYS, stageSpeed } from './moves.ts';
-import { buildStagePlan, clockAt, PlanCursor, stagePhaseAt, type StagePlan } from './stagePlan.ts';
+import { BASE_SPEED, MOVE_NAME_KEYS, speedFactor, stageSpeed } from './moves.ts';
+import { buildStagePlan, clockAt, PlanCursor, stagePhaseAt, type PlannedMove, type StagePlan } from './stagePlan.ts';
 import { goalLabel, hpSegments, hudState, lootText } from './stageHud.ts';
-import { addSupport, noSupports, type Supports } from './supports.ts';
+import { addSupport, bombFires, noSupports, slowStep, type Supports } from './supports.ts';
+import { COUNTER_CHOMP_DAMAGE, counterChompWindow } from './counterChomp.ts';
 import { BossFight, dueClears } from './bossHp.ts';
 import { PICKUP_SPEED, type CollectItem, type CollectKind } from './collect.ts';
 import { BOSS_LOOKS, BossLurk, BossView, prefersReducedMotion, THROW_LEAD } from './bossArt.ts';
@@ -214,6 +215,11 @@ export class PlayScene extends Phaser.Scene {
   private goalBar!: Phaser.GameObjects.Graphics;
   private lastGoalKey = '';
   private items: CollectItem[] = [];
+  private slowActive = -1;
+  private rate = 1;
+  private counterUsed = false;
+  private counterMove = -1;
+  private bombed = new Set<number>();
   private supports: Supports = noSupports();
   private lootLabel!: Phaser.GameObjects.Text;
   private lastLoot = '';
@@ -282,6 +288,11 @@ export class PlayScene extends Phaser.Scene {
     this.items = [];
     this.supports = noSupports();
     this.lastLoot = '';
+    this.slowActive = -1;
+    this.rate = 1;
+    this.counterUsed = false;
+    this.counterMove = -1;
+    this.bombed = new Set<number>();
     this.lastGoalKey = '';
     this.vel = 0;
     this.tiltN = 0;
@@ -357,6 +368,9 @@ export class PlayScene extends Phaser.Scene {
           won: this.won,
           bossReached: this.stats.bossReached,
           shieldHits: this.shieldHits,
+          rate: this.rate,
+          counterChomps: this.stats.counterChomps,
+          slowActive: this.slowActive,
           collectStars: this.stats.collectStars,
           supports: { ...this.supports },
           pickups: this.pickups.filter((q) => q.active).length,
@@ -378,6 +392,10 @@ export class PlayScene extends Phaser.Scene {
         giveShield: () => this.addShield(),
         /** Test hook: spawns a pickup at the top of the screen at column x. */
         spawnPickup: (kind: CollectKind, x: number) => this.spawnPickup(kind, x),
+        /** Test hook: hold a support. */
+        giveSupport: (k: 'bomb' | 'slow') => { this.supports = addSupport(this.supports, k); },
+        /** Test hook: a block of move `move` (-1 = collect trap) falls on column x now. */
+        dropBlock: (x: number, move: number) => { this.pending.push({ at: this.t, x, w: 120, h: 40, speedMul: speedFactor(this.stage.collectClock), move, rush: false, chev: null }); },
         /** Test hook: the live loot line text. */
         lootLine: () => this.lootLabel.text,
         /** Test hook: HUD text objects with effective canvas position and font size. */
@@ -394,7 +412,7 @@ export class PlayScene extends Phaser.Scene {
             supports: this.plan.collect.items.filter((i) => i.kind === 'bomb' || i.kind === 'slow').length,
             traps: this.plan.collect.traps.length,
           },
-          moves: this.plan.moves.map((m) => ({ pattern: m.def.pattern, clock: m.def.clock, bannerAt: m.bannerAt, throwAt: m.throwAt, clearAt: m.clearAt })),
+          moves: this.plan.moves.map((m) => ({ pattern: m.def.pattern, clock: m.def.clock, bannerAt: m.bannerAt, throwAt: m.throwAt, firstArrival: m.firstArrival, clearAt: m.clearAt })),
         }),
         /** Test hook: px/s of every active block. */
         blockSpeeds: () => this.blocks.filter((b) => b.active).map((b) => b.speed),
@@ -740,7 +758,15 @@ export class PlayScene extends Phaser.Scene {
     this.updateBackdrop(dt);
     this.updateSpeedFx(dt);
     if (!this.dead) {
-      this.t += dt;
+      const slow = slowStep(this.supports.slow, this.slowActive, this.plan.moves, this.t);
+      if (slow.rate < this.rate) {
+        this.fx.popText(W / 2, 560, this.kit.t('support.slow'), { color: 0x3ff0ff, size: fieldFont(this.frame, 64) });
+        this.kit.audio.sfx('click');
+      }
+      this.supports = { ...this.supports, slow: slow.held };
+      this.slowActive = slow.active;
+      this.rate = slow.rate;
+      this.t += dt * this.rate;
       this.clock = clockAt(this.plan, this.t);
       this.movePlayer(dt, drag);
       this.schedule();
@@ -767,16 +793,16 @@ export class PlayScene extends Phaser.Scene {
     }
     this.graceBanner.setVisible(this.graceBannerVisible() && !this.dead);
     this.updateChevrons(dt);
-    this.updateBlocks(dt);
+    this.updateBlocks(dt * this.rate);
     if (this.boss) {
       const cue = !this.dead && !this.won && nextCue(this.pending, this.t, THROW_LEAD, this.cueOut);
       this.boss.setCue(cue, this.cueOut.at, this.cueOut.x);
-      this.boss.update(dt, this.player.x, this.t);
+      this.boss.update(dt * this.rate, this.player.x, this.t);
     } else if (this.lurk && !this.dead) {
       const p = stagePhaseAt(this.plan, this.t);
       this.lurk.update(dt, p.kind === 'collect' ? p.frac : 1, this.t);
     }
-    this.updatePickups(dt);
+    this.updatePickups(dt * this.rate);
     if (!this.dead) this.updatePlayerVisual(dt);
     else this.flame.setVisible(false);
     this.updateHud(dt);
@@ -932,6 +958,7 @@ export class PlayScene extends Phaser.Scene {
       if (t - it.at > 1 || this.spawnPickup(it.kind, it.x)) this.items.splice(i, 1);
     }
     for (const sp of due.spawns) {
+      if (sp.move >= 0 && this.bombed.has(sp.move)) continue;
       this.pending.push({ at: sp.at, x: sp.x, w: sp.w, h: sp.h, speedMul: sp.speedMul, move: sp.move, rush: false, chev: null });
     }
     for (let i = this.pending.length - 1; i >= 0; i--) {
@@ -1347,6 +1374,28 @@ export class PlayScene extends Phaser.Scene {
     this.syncGhostBlocks();
   }
 
+  /** Bomb: every block of the move bursts, the move counts as survived, no shield is spent. */
+  private fireBomb(move: number): void {
+    this.supports = { ...this.supports, bomb: false };
+    this.bombed.add(move);
+    for (const q of this.blocks) {
+      if (!q.active || q.move !== move) continue;
+      this.fx.burst(q.x, q.y, { color: 0xff7a4d, count: 16, speed: 420, lifespanMs: 450 });
+      q.active = false;
+      q.img.setVisible(false);
+    }
+    for (const p of this.pending) {
+      if (p.move !== move) continue;
+      if (p.chev) { p.chev.active = false; p.chev.img.setVisible(false); }
+    }
+    this.pending = this.pending.filter((p) => p.move !== move);
+    this.invuln = INVULN_SHIELD;
+    this.kit.audio.sfx('shieldBreak');
+    this.fx.burst(this.player.x, PLAYER_Y, { color: 0xff7a4d, count: 28, speed: 480, lifespanMs: 500 });
+    void this.fx.hitStop(60);
+    if (this.fight.clear(move, this.damageFor(move))) this.onMoveSurvived(move);
+  }
+
   private eatBlock(b: Block): void {
     b.active = false;
     b.img.setVisible(false);
@@ -1359,6 +1408,10 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private onHit(b: Block): void {
+    if (bombFires(this.supports.bomb, b.move)) {
+      this.fireBomb(b.move);
+      return;
+    }
     if (this.shieldHits > 0) {
       this.shieldHits -= 1;
       this.stats.shieldBlocks++;
@@ -1371,14 +1424,6 @@ export class PlayScene extends Phaser.Scene {
       this.fx.burst(b.x, b.y, { color: BLOCK_PINK, count: 28, speed: 480, lifespanMs: 500 });
       this.fx.burst(this.player.x, PLAYER_Y, { color: 0x58ff9a, count: 20, speed: 380, lifespanMs: 500 });
       void this.fx.hitStop(60);
-      return;
-    }
-    if (this.chompArmed) {
-      this.chompArmed = false;
-      this.chompRing.setVisible(false);
-      this.startChomp(CHOMP_DURATION);
-      this.eatBlock(b);
-      this.syncGhostBlocks();
       return;
     }
     if (__GK_TEST_HOOKS__ && (window as unknown as { __dd?: { god: boolean } }).__dd?.god) {
@@ -1407,15 +1452,29 @@ export class PlayScene extends Phaser.Scene {
       this.boss.setPuffBurst((x, y) => this.fx.burst(x, y, { color: 0xffffff, count: 6, speed: 220, lifespanMs: 300 }));
       this.kit.audio.sfx('rush');
     }
+    if (this.chompArmed && !this.counterUsed && this.chompTimer <= 0) {
+      const m: PlannedMove | undefined = this.plan.moves[0];
+      if (m && this.t >= counterChompWindow(m).from) this.startCounterChomp(m);
+    }
     for (const i of dueClears(this.plan, this.t)) {
       if (this.fight.clear(i, this.damageFor(i))) this.onMoveSurvived(i);
     }
     if (this.fight.won) this.winStage();
   }
 
-  /** HP the move takes off the boss (Task A17 makes the Counter Chomp move deal 2). */
-  private damageFor(_move: number): number {
-    return 1;
+  /** HP the move takes off the boss: the Counter Chomp move deals 2. */
+  private damageFor(move: number): number {
+    return move === this.counterMove ? COUNTER_CHOMP_DAMAGE : 1;
+  }
+
+  /** Counter Chomp: from just before the first move's blocks arrive the plane is Chomp; that move deals 2 HP. */
+  private startCounterChomp(m: PlannedMove): void {
+    this.counterUsed = true;
+    this.counterMove = m.index;
+    this.chompArmed = false;
+    this.chompRing.setVisible(false);
+    this.stats.counterChomps = 1;
+    this.startChomp(counterChompWindow(m, this.rate).seconds);
   }
 
   /** The move's last block has passed the plane: the boss flinches and one HP segment breaks. */
@@ -1431,6 +1490,7 @@ export class PlayScene extends Phaser.Scene {
   private winStage(): void {
     if (this.won || this.dead) return;
     this.won = true;
+    this.rate = 1;
     this.stats.bossCleared = 1;
     this.stats.flawless = isFlawless(true, this.stats.shieldBlocks);
     this.items = [];
@@ -1498,6 +1558,7 @@ export class PlayScene extends Phaser.Scene {
 
   /** Ends the run. `quit`: chosen from the pause menu, so no death effects and no revive offer. */
   private async die(quit = false, outcome: 'clear' | 'fail' = 'fail'): Promise<void> {
+    this.rate = 1;
     const id = this.runId;
     const col = this.skinColor();
     const effects = !quit && outcome === 'fail'; // a clear has no death effects and keeps the plane on screen

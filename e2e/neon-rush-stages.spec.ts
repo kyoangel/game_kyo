@@ -273,3 +273,60 @@ test('Play again restarts the same stage from its start (free), not stage 2', as
   await page.waitForFunction(() => (window as unknown as NW).__gk!.state === 'playing' && (window as unknown as NW).__dd?.stats?.().stage === 2);
   expect((await stats(page)).t).toBeLessThan(5);
 });
+
+test('Bomb: a move block about to hit bursts the move, it counts as survived, the shield is kept', async ({ page }) => {
+  const errors = watch(page);
+  await skipOnboarding(page, SLUG);
+  await seed(page, { coins: '0', workshop: JSON.stringify({ shieldStack: 1 }) });
+  await startRun(page);
+  await page.waitForFunction(() => (window as unknown as NW).__dd?.stats?.().stage === 1);
+  await page.evaluate(() => { const d = (window as unknown as NW).__dd!; d.noCamp = true; d.giveShield(); d.giveSupport('bomb'); d.dropBlock(360, 0); });
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().supports.bomb === false, undefined, { timeout: 8000 });
+  expect(await stats(page)).toMatchObject({ dead: false, shieldHits: 1, movesSurvived: 1, hp: 4 });
+  expect(errors).toEqual([]);
+});
+
+test('a collect-phase trap does not trigger the Bomb: the shield takes the hit', async ({ page }) => {
+  await skipOnboarding(page, SLUG);
+  await seed(page, { coins: '0', workshop: JSON.stringify({ shieldStack: 1 }) });
+  await startRun(page);
+  await page.waitForFunction(() => (window as unknown as NW).__dd?.stats?.().stage === 1);
+  await page.evaluate(() => { const d = (window as unknown as NW).__dd!; d.giveShield(); d.giveSupport('bomb'); d.dropBlock(360, -1); });
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().shieldHits === 0, undefined, { timeout: 8000 });
+  expect(await stats(page)).toMatchObject({ dead: false, movesSurvived: 0 });
+  expect((await stats(page)).supports.bomb).toBe(true);
+});
+
+test('Slow: the next move runs at 0.6x and Slow is spent; the rate returns to 1 when the move is survived', async ({ page }) => {
+  await skipOnboarding(page, SLUG);
+  await seed(page, { coins: '0' }, true);
+  await startRun(page);
+  await page.waitForFunction(() => (window as unknown as NW).__dd?.stats?.().stage === 1);
+  const p = await plan(page);
+  await page.evaluate(() => (window as unknown as NW).__dd!.giveSupport('slow'));
+  await warpTo(page, p.moves[0].throwAt - 0.4);
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().rate === 0.6);
+  expect((await stats(page)).supports.slow).toBe(false);
+  await warpTo(page, p.moves[0].clearAt + 0.05);
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().rate === 1);
+  expect(await stats(page)).toMatchObject({ movesSurvived: 1 });
+});
+
+test('Counter Chomp: the first move is eaten and deals 2 HP; the fight can end one move early', async ({ page }) => {
+  const errors = watch(page);
+  await skipOnboarding(page, SLUG);
+  await seed(page, { coins: '0', boosts: JSON.stringify({ shields: 0, shrink: false, chomp: true }) }, true);
+  await startRun(page);
+  await page.waitForFunction(() => (window as unknown as NW).__dd?.stats?.().stage === 1);
+  const p = await plan(page);
+  await warpTo(page, p.moves[0].throwAt + 0.2);
+  await warpTo(page, p.moves[0].firstArrival - 0.1);
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().chomping === true);
+  await warpTo(page, p.moves[0].clearAt + 0.05);
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().movesSurvived === 1);
+  expect(await stats(page)).toMatchObject({ hp: 3, counterChomps: 1 });
+  await warpTo(page, p.moves[3].clearAt + 0.05); // moves 1-3 take 3 more HP: 5 - 2 - 3 = 0 before move 4
+  await page.waitForFunction(() => (window as unknown as NW).__dd!.stats().won === true);
+  expect(await stats(page)).toMatchObject({ hp: 0, movesSurvived: 4 });
+  expect(errors).toEqual([]);
+});
