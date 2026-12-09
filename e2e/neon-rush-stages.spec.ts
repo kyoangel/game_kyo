@@ -338,7 +338,7 @@ test('the boss is on screen from the start, blocks are drawn under it, and its H
   await seed(page, { coins: '0' }, true);
   await startRun(page);
   await page.waitForFunction(() => (window as unknown as NW).__dd?.stats?.().stage === 1);
-  expect(await page.evaluate(() => (window as unknown as NW).__dd!.throwInfo())).toMatchObject({ boss: true, lurk: false });
+  expect(await page.evaluate(() => (window as unknown as NW).__dd!.throwInfo())).toMatchObject({ boss: true });
   expect(await page.evaluate(() => (window as unknown as NW).__dd!.bossHp())).toEqual({ hp: 5, max: 5 });
   const d = await page.evaluate(() => (window as unknown as NW).__dd!.depths());
   expect(d.block).toBeLessThan(d.boss);

@@ -1,4 +1,4 @@
-// Pure helpers for the boss "throw" cue and the lurking boss. Cosmetic only: nothing here touches spawn positions, times,
+// Pure helpers for the boss "throw" cue. Cosmetic only: nothing here touches spawn positions, times,
 // speeds or hitboxes (fairness stays with the scheduler). Rendering lives in bossArt.ts / PlayScene.ts.
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
@@ -26,17 +26,6 @@ export function trailProgress(now: number, spawnAt: number, lead: number): numbe
   if (lead <= 0) return now >= spawnAt ? 1 : 0;
   return clamp((now - (spawnAt - lead)) / lead, 0, 1);
 }
-
-/** No lurking boss in the first 3 s of a stage; it then fades in over 1.5 s. */
-export const LURK_QUIET = 3;
-const LURK_FADE = 1.5;
-const lurkFade = (localT: number): number => clamp((localT - LURK_QUIET) / LURK_FADE, 0, 1);
-
-/** `rampProgress` is the "Boss in N s" bar fill (0..1); `localT` is seconds since the stage started. */
-export const lurkAlpha = (rampProgress: number, localT: number): number => lurkFade(localT) * (0.12 + 0.45 * clamp(rampProgress, 0, 1));
-export const lurkScale = (rampProgress: number, localT: number): number => lurkFade(localT) * (0.35 + 0.4 * clamp(rampProgress, 0, 1));
-/** How many px of the silhouette hang below the top edge of the field. */
-export const lurkPeek = (rampProgress: number, localT: number): number => lurkFade(localT) * (14 + 70 * clamp(rampProgress, 0, 1));
 
 export interface CueItem { at: number; x: number; w: number }
 export interface CueOut { at: number; x: number }

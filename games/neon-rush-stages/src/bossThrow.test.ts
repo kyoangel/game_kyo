@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { entranceY, leanOffset, lurkAlpha, lurkPeek, lurkScale, nextCue, releasePulse, trailProgress, type CueOut } from './bossThrow.ts';
+import { entranceY, leanOffset, nextCue, releasePulse, trailProgress, type CueOut } from './bossThrow.ts';
 
 describe('leanOffset', () => {
   it('leans toward the target, never past maxLean', () => {
@@ -31,33 +31,6 @@ describe('trailProgress', () => {
       expect(v).toBeGreaterThanOrEqual(prev);
       prev = v;
     }
-  });
-});
-
-describe('lurk', () => {
-  it('is invisible in the first 3 s of a stage', () => {
-    for (const p of [0, 0.5, 1]) {
-      expect(lurkAlpha(p, 0)).toBe(0);
-      expect(lurkAlpha(p, 2.99)).toBe(0);
-      expect(lurkScale(p, 2.99)).toBe(0);
-      expect(lurkPeek(p, 2.99)).toBe(0);
-    }
-  });
-  it('grows monotonically with the ramp fill and with time', () => {
-    for (const fn of [lurkAlpha, lurkScale, lurkPeek]) {
-      let prev = -1;
-      for (let p = 0; p <= 1.0001; p += 0.05) {
-        const v = fn(p, 30);
-        expect(v).toBeGreaterThanOrEqual(prev);
-        prev = v;
-      }
-      expect(fn(0.5, 3.5)).toBeLessThanOrEqual(fn(0.5, 10));
-      expect(fn(1, 30)).toBeGreaterThan(0);
-    }
-  });
-  it('stays dim and modest', () => {
-    expect(lurkAlpha(1, 60)).toBeLessThanOrEqual(0.7);
-    expect(lurkPeek(1, 60)).toBeLessThanOrEqual(90);
   });
 });
 

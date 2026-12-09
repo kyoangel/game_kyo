@@ -3,7 +3,7 @@ import Phaser from 'phaser';
 import { BOSS_LOOKS, type BossLook } from './bossLooks.ts';
 import { BOSS_BODY_DEPTH, bellyY, pipsRect } from './bossLayout.ts';
 import { hpSegments } from './stageHud.ts';
-import { entranceY, leanOffset, lurkAlpha, lurkPeek, lurkScale, releasePulse, trailProgress, type Pulse } from './bossThrow.ts';
+import { entranceY, leanOffset, releasePulse, trailProgress, type Pulse } from './bossThrow.ts';
 
 export { BOSS_LOOKS, type BossLook };
 
@@ -277,43 +277,4 @@ export class BossView {
   }
 
   destroy(): void { this.body.destroy(); this.face.destroy(); this.trailG.destroy(); this.puffG.destroy(); this.pipsG.destroy(); }
-}
-
-/** The boss lurking at the top edge during the ramp: dim silhouette that grows with the "Boss in N s" bar. */
-export class BossLurk {
-  private readonly look: BossLook;
-  private readonly x: number;
-  private readonly reduced: boolean;
-  private readonly img: Phaser.GameObjects.Image;
-  private readonly eyes: Phaser.GameObjects.Graphics;
-  private t = 0;
-
-  constructor(scene: Phaser.Scene, look: BossLook, x: number, reduced: boolean = prefersReducedMotion()) {
-    this.look = look;
-    this.x = x;
-    this.reduced = reduced;
-    this.img = scene.add.image(x, -300, ensureBossTexture(scene, look)).setDepth(2).setTint(0x14102e).setVisible(false);
-    this.eyes = scene.add.graphics().setDepth(2.05);
-  }
-
-  /** `rampProgress`: ramp bar fill 0..1. `localT`: seconds since the stage started. */
-  update(dt: number, rampProgress: number, localT: number): void {
-    this.t += dt;
-    const a = lurkAlpha(rampProgress, localT);
-    const sc = lurkScale(rampProgress, localT);
-    const peek = lurkPeek(rampProgress, localT);
-    const show = a > 0.001;
-    this.img.setVisible(show);
-    if (!show) { this.eyes.clear(); return; }
-    const sway = this.reduced ? 0 : Math.sin(this.t * 0.6) * 16;
-    const hh = this.img.height * sc;
-    this.img.setScale(sc).setAlpha(a).setPosition(this.x + sway, peek - hh / 2);
-    const g = this.eyes.clear();
-    if (rampProgress > 0.4) {
-      const ea = Math.min(1, (rampProgress - 0.4) / 0.3) * a * 1.6;
-      for (const s of [-1, 1]) g.fillStyle(0xff5a7a, Math.min(0.9, ea)).fillEllipse(this.x + sway + s * this.look.w * 0.17 * sc, peek - 12 * sc - 4, 22 * sc + 6, 12 * sc + 4);
-    }
-  }
-
-  destroy(): void { this.img.destroy(); this.eyes.destroy(); }
 }
