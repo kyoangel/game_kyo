@@ -11,6 +11,7 @@
 **Tech Stack:** TypeScript, Phaser 3, vitest (colocated `*.test.ts`), Playwright e2e (`e2e/`), npm workspaces, `packages/game-kit`.
 **Complexity Path:** `E2E path` (see Recommended Delivery Path).
 **Status:** In progress (Tasks 12-21 done 2026-12-06; Tasks 22-24b done 2026-12-06; next: Task 25). Approved 2026-12-04. Owner decisions: name "Neon Rush: Storm Bosses" / slug `neon-rush-stages` confirmed; all PROPOSED EXCEPTION tasks (1, 4, 19, 20, 22, 23, 24, 27, 28, 35, 36, 37) approved under the exception contract; stage 3 keeps the 150-250 s clock (tune after playtest); every other open question uses its default (spec section 9).
+**Superseded (2026-12-07):** Tasks 25-35 of this plan are superseded by `docs/plans/2026-12-07-neon-rush-stages-collect-boss.md` (20 s collect phase + named boss moves); Tasks 1-24b stay as built.
 
 Spec (the design): `docs/specs/neon-rush-stages/stages-boss.md`. Research: `docs/specs/game-design/research-boss-stages.md` (section 8 = owner decisions). Superseded: Phases B-D of `docs/plans/2026-11-28-dodge-drop-pre-resubmit-zones-hooks-planes.md` (their results-hook, zone and release ideas are re-used below as Tasks 31 and 34 (results hooks), 25-29 (zone content as stage content) and 36-39 (release prep)).
 
