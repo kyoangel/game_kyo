@@ -1,34 +1,29 @@
-import { bossStartClock, stageEndClock, type StageDef } from './stages.ts';
-import { OVERDRIVE_T, isSurge } from './difficulty.ts';
-import { isRush } from './waves.ts';
 import type { MusicMode } from '@gf/game-kit';
+import type { PatternId } from './bossScript.ts';
+import { OVERDRIVE_T } from './difficulty.ts';
+import type { StagePlan } from './stagePlan.ts';
 
 export const STAGE_BANNER_SECONDS = 2;
-export const BOSS_BANNER_SECONDS = 2;
-export const PHASE_BANNER_SECONDS = 1.2;
+/** The STAGE CLEAR banner and the pause before the results open after the last HP segment breaks. */
 export const CLEAR_BANNER_SECONDS = 2;
 
-export type StageBanner = { kind: 'stage' } | { kind: 'boss' } | { kind: 'phase'; phase: 1 | 2 } | { kind: 'clear' };
+export type StageBanner = { kind: 'stage' } | { kind: 'boss' } | { kind: 'move'; index: number; pattern: PatternId };
 
-/** Which big centre banner (if any) is due at `clock`. Windows are disjoint and never overlap a rush warning (tested). */
-export function bannerAt(s: StageDef, clock: number): StageBanner | null {
-  const local = clock - s.clockStart;
-  if (local >= 0 && local < STAGE_BANNER_SECONDS) return { kind: 'stage' };
-  const b0 = bossStartClock(s);
-  if (clock >= b0 && clock < b0 + BOSS_BANNER_SECONDS) return { kind: 'boss' };
-  let start = b0;
-  for (let i = 0; i < 3; i++) {
-    if (i > 0 && clock >= start && clock < start + PHASE_BANNER_SECONDS) return { kind: 'phase', phase: i as 1 | 2 };
-    start += s.boss.phases[i]!.len;
+/** Which big centre banner (if any) is due at stage time `t`. Windows are disjoint (tested). The win banner is shown by the scene. */
+export function bannerAt(plan: StagePlan, t: number): StageBanner | null {
+  if (t >= 0 && t < STAGE_BANNER_SECONDS) return { kind: 'stage' };
+  const first = plan.moves[0];
+  if (first && t >= plan.collectEnd && t < first.bannerAt) return { kind: 'boss' };
+  for (const m of plan.moves) {
+    if (t >= m.bannerAt && t < m.throwAt) return { kind: 'move', index: m.index, pattern: m.def.pattern };
   }
-  if (clock >= stageEndClock(s) && clock < stageEndClock(s) + CLEAR_BANNER_SECONDS) return { kind: 'clear' };
   return null;
 }
 
-/** Same rule as the endless game's musicMode, plus: the boss fight plays the Rush loop (no new audio). */
+/** Chomp first, then Overdrive speeds, then the boss fight plays the Rush loop (no new audio). */
 export function musicModeFor(i: { chomping: boolean; clock: number; inBoss: boolean }): MusicMode {
   if (i.chomping) return 'chomp';
   if (i.clock >= OVERDRIVE_T) return 'overdrive';
-  if (isRush(i.clock) || isSurge(i.clock) || i.inBoss) return 'rush';
+  if (i.inBoss) return 'rush';
   return 'normal';
 }
