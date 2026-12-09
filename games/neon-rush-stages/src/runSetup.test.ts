@@ -8,29 +8,29 @@ const ws = (o: Partial<ReturnType<typeof emptyWorkshop>> = {}) => ({ ...emptyWor
 const base = { workshop: ws(), assist: DEFAULT_ASSIST, stage: STAGES[0]!, rng: () => 0.5 };
 
 describe('buildRunConfig', () => {
-  it('defaults: stage 1, clock 0, 2 s stage banner, no multipliers, no start shield', () => {
+  it('defaults: stage 1, 2 s stage banner, no multipliers, no start shield, one shield drop', () => {
     expect(buildRunConfig(base)).toMatchObject({
-      stage: 1, startT: 0, grace: 2, assisted: false, speedMul: 1, intervalMul: 1,
-      shieldLevel: 0, shieldCapacity: 1, startShieldHits: 0, firstShieldAt: 25, magnetRadius: 0,
-      luckLevel: 0, rushIdx: 0,
+      stage: 1, grace: 2, assisted: false, speedMul: 1, intervalMul: 1,
+      shieldLevel: 0, shieldCapacity: 1, startShieldHits: 0, shieldDrops: 1, magnetRadius: 0, luckLevel: 0,
     });
   });
-  it('stage 2 starts at clock 76 with the stage banner, shield timing relative to it, and the 45 s rush already passed', () => {
-    const c = buildRunConfig({ ...base, stage: STAGES[1]!, workshop: ws({ shield: 2 }) });
-    expect(c).toMatchObject({ stage: 2, startT: 76, grace: 2, firstShieldAt: 76 + 19, rushIdx: 1 });
+  it('has no clock-based fields any more (the stage model owns the timeline)', () => {
+    const c = buildRunConfig(base) as unknown as Record<string, unknown>;
+    expect('startT' in c).toBe(false);
+    expect('rushIdx' in c).toBe(false);
+    expect('firstShieldAt' in c).toBe(false);
   });
-  it('stage 3 starts at clock 150: both early rushes passed, the first surge (180 s) is next', () => {
-    expect(buildRunConfig({ ...base, stage: STAGES[2]! })).toMatchObject({ stage: 3, startT: 150, rushIdx: 2 });
+  it('Shield Drop level feeds the collect-phase shield count (1 + level)', () => {
+    expect(buildRunConfig({ ...base, workshop: ws({ shield: 3 }) }).shieldDrops).toBe(4);
   });
   it('Boss Aid grants one free shield, without stacking on the assist or a start-shield roll', () => {
     expect(buildRunConfig({ ...base, bossAid: true }).startShieldHits).toBe(1);
     expect(buildRunConfig({ ...base, bossAid: true, assist: { ...DEFAULT_ASSIST, active: true } }).startShieldHits).toBe(1);
     expect(buildRunConfig({ ...base, bossAid: false }).startShieldHits).toBe(0);
   });
-  it('workshop levels feed the getters; capacity comes from Shield Stack only', () => {
+  it('workshop levels feed the getters; capacity comes from Shield Capacity (shieldStack) only', () => {
     const c = buildRunConfig({ ...base, workshop: ws({ shield: 5, magnet: 3, luck: 1 }) });
     expect(c).toMatchObject({ shieldCapacity: 1, magnetRadius: 220, luckLevel: 1 });
-    expect(c.firstShieldAt).toBe(10);
     expect(buildRunConfig({ ...base, workshop: ws({ shieldStack: 4 }) }).shieldCapacity).toBe(5);
   });
   it('start shield is a chance roll against the rng and grants exactly 1 shield', () => {
@@ -43,7 +43,7 @@ describe('buildRunConfig', () => {
     const c = buildRunConfig({ ...base, assist: { ...DEFAULT_ASSIST, active: true }, workshop: ws({ startShield: 5, shieldStack: 3 }) });
     expect(c).toMatchObject({ assisted: true, speedMul: 0.85, intervalMul: 1.25, startShieldHits: 1 });
   });
-  it('boosts: add start shields up to capacity, enable shrink scale and chomp mode', () => {
+  it('boosts: add start shields up to capacity, enable shrink scale and arm Counter Chomp', () => {
     const c = buildRunConfig({
       ...base,
       workshop: ws({ shieldStack: 2 }),
@@ -56,10 +56,10 @@ describe('buildRunConfig', () => {
   it('free start shield stacks on top of maxed purchased shields (never wastes coins)', () => {
     const c = buildRunConfig({
       ...base,
-      workshop: ws({ shieldStack: 4, startShield: 5 }), // capacity 5, 100% free start shield
+      workshop: ws({ shieldStack: 4, startShield: 5 }),
       boosts: { shields: 5, shrink: false, chomp: false },
     });
     expect(c.shieldCapacity).toBe(5);
-    expect(c.startShieldHits).toBe(6); // 5 bought + 1 free start shield
+    expect(c.startShieldHits).toBe(6);
   });
 });

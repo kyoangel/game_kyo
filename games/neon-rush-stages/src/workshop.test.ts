@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buyUpgrade, effectValue, emptyWorkshop, magnetPulls, magnetRadius, migrateWorkshop, nextCost, sanitizeWorkshop,
-  shieldAfterPickup, shieldCapacity, shieldFirstAt, shieldInterval, startShieldChance, starInterval, UPGRADE_IDS, upgradeCost,
+  shieldAfterPickup, shieldCapacity, shieldDropCount, startShieldChance, UPGRADE_IDS, upgradeCost,
   grazeNeeded, maxLevel,
 } from './workshop.ts';
 
@@ -37,16 +37,16 @@ describe('workshop table', () => {
 });
 
 describe('workshop effects', () => {
-  it('shield core: first at 25-3L, interval (30..40)*0.9^L (timing only)', () => {
-    expect([0, 1, 2, 3, 4, 5].map(shieldFirstAt)).toEqual([25, 22, 19, 16, 13, 10]);
-    expect(shieldInterval(0, 0)).toBe(30);
-    expect(shieldInterval(0, 0.9999)).toBeCloseTo(40, 2);
-    expect(shieldInterval(2, 0)).toBeCloseTo(30 * 0.9 ** 2, 6);
+  it('Shield Drop: the collect phase drops 1 + L shields (L = 0..5), clamped', () => {
+    expect([0, 1, 2, 3, 4, 5].map(shieldDropCount)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(shieldDropCount(-3)).toBe(1);
+    expect(shieldDropCount(99)).toBe(6);
+    expect(effectValue('shield', 0)).toBe(1);
+    expect(effectValue('shield', 5)).toBe(6);
   });
   it('shield stack: capacity is 1 + L (1..6), from the shieldStack level', () => {
     expect([0, 1, 2, 3, 4, 5].map(shieldCapacity)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(effectValue('shieldStack', 3)).toBe(4);
-    expect(effectValue('shield', 5)).toBe(10);
   });
   it('a pickup adds +1 held shield, capped at capacity', () => {
     expect(shieldAfterPickup(1, 1)).toBe(1);
@@ -70,21 +70,19 @@ describe('workshop effects', () => {
     expect(magnetPulls('shield', 100, 140, 2, 2)).toBe(false);
     expect(magnetPulls('star', 10, 0, 0, 1)).toBe(false);
   });
-  it('star interval (6..9)*(1-0.07L)', () => {
-    expect(starInterval(0, 0)).toBe(6);
-    expect(starInterval(0, 1)).toBe(9);
-    expect(starInterval(5, 0)).toBeCloseTo(6 * 0.65, 9);
-  });
   it('clamps out-of-range levels', () => {
-    expect(shieldFirstAt(-3)).toBe(25);
+    expect(shieldDropCount(-3)).toBe(1);
     expect(shieldCapacity(99)).toBe(6);
   });
+  it('Luck shows the chance (percent) of a second support: 12 per level', () => {
+    expect([0, 1, 3, 5].map((l) => effectValue('luck', l))).toEqual([0, 12, 36, 60]);
+  });
   it('effectValue gives the number shown per row', () => {
-    expect(effectValue('shield', 2)).toBe(19);
+    expect(effectValue('shield', 2)).toBe(3);
     expect(effectValue('startShield', 3)).toBe(60);
     expect(effectValue('magnet', 1)).toBe(80);
     expect(effectValue('magnet', 5)).toBe(Infinity);
-    expect(effectValue('luck', 5)).toBe(35);
+    expect(effectValue('luck', 5)).toBe(60);
   });
 });
 

@@ -74,11 +74,9 @@ export function buyUpgrade(
   return { ok: true, coins: state.coins - cost, levels: { ...state.levels, [uid]: lvl(state.levels[uid]) + 1 } };
 }
 
-export function shieldFirstAt(level: number): number {
-  return 25 - 3 * lvl(level);
-}
-export function shieldInterval(level: number, r: number): number {
-  return (30 + 10 * r) * 0.9 ** lvl(level);
+/** Shield Drop: shields the collect phase drops, 1 + level. */
+export function shieldDropCount(level: number): number {
+  return 1 + lvl(level);
 }
 /** Max shields held at once: 1 + Shield Stack level (the argument is the shieldStack level). */
 export function shieldCapacity(stackLevel: number): number {
@@ -105,17 +103,14 @@ export function magnetPulls(kind: 'star' | 'shield', dist: number, radius: numbe
 export function grazeNeeded(level: number): number {
   return 8 - lvl(level, maxLevel('grazeCharge'));
 }
-export function starInterval(level: number, r: number): number {
-  return (6 + 3 * r) * (1 - 0.07 * lvl(level));
-}
 
 export function effectValue(id: UpgradeId, level: number): number {
   switch (id) {
-    case 'shield': return shieldFirstAt(level);
+    case 'shield': return shieldDropCount(level);
     case 'shieldStack': return shieldCapacity(level);
     case 'startShield': return Math.round(startShieldChance(level) * 100);
     case 'magnet': return magnetRadius(level);
-    case 'luck': return 7 * lvl(level);
+    case 'luck': return 12 * lvl(level);
     case 'grazeCharge': return grazeNeeded(level);
   }
 }

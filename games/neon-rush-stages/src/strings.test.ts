@@ -30,11 +30,11 @@ describe('dodge-drop strings', () => {
         }
       }
       expect(upgradeDesc(t, 'magnet', 0)).toContain('80');
-      expect(upgradeDesc(t, 'luck', 0)).toContain('7%');
+      expect(upgradeDesc(t, 'luck', 0)).toContain('12%');
       expect(upgradeDesc(t, 'startShield', 0)).toContain('20%');
       expect(upgradeDesc(t, 'magnet', 4)).not.toContain('Infinity');
       // maxed: current effect, no "next" prefix
-      expect(upgradeDesc(t, 'luck', MAX_LEVEL)).toContain('35%');
+      expect(upgradeDesc(t, 'luck', MAX_LEVEL)).toContain('60%');
       expect(upgradeDesc(t, 'luck', MAX_LEVEL)).not.toBe(upgradeDesc(t, 'luck', 0));
     }
     const en = createI18n(strings, 'en');
@@ -55,5 +55,14 @@ describe('skin names match the plane designs', () => {
   });
   it('uses the plane names in English', () => {
     for (const s of SKINS) expect(strings.en![`skin.${s.id}`]).toBe(EXPECT_EN[s.id]);
+  });
+});
+
+describe('Shield Drop strings', () => {
+  it('the shield upgrade is renamed Shield Drop in both languages (id kept)', () => {
+    expect(strings.en!['up.shield.name']).toBe('Shield Drop');
+    expect(strings.en!['upgrade.shield']).toBe('Shield Drop');
+    expect(strings['zh-TW']!['up.shield.name']).toBe('護盾空投');
+    expect(strings['zh-TW']!['upgrade.shield']).toBe('護盾空投');
   });
 });
