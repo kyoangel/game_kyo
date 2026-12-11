@@ -2,17 +2,20 @@ import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 const SLUG = 'puffback';
-const SHOTS = 'docs/specs/puffback/shots/G1';
+const SHOTS = 'docs/specs/puffback/shots/G1_5';
 type PbState = {
   mode: 'attract' | 'play' | 'dead'; t: number; hearts: number; entities: number; enemies: number; onScreen: number;
   particlesAlive: number; particlesPeak: number; player: { x: number; y: number }; armed: boolean; orientation: string;
-  stats: Record<string, number>; paused: boolean; sfx: Record<string, number>;
+  stats: Record<string, number>; paused: boolean; sfx: Record<string, number>; wrecker: string | null;
 };
-type PbHud = { hearts: number; timer: string; pauseVisible: boolean; pauseXY: { x: number; y: number }; strip: number; panel: boolean; card: boolean };
+type PbHud = {
+  hearts: number; timer: string; pauseVisible: boolean; pauseXY: { x: number; y: number }; strip: number; panel: boolean; card: boolean;
+  launchVisible: boolean; launchXY: { x: number; y: number }; launchR: number; hint: boolean;
+};
 type W = {
   __pb?: {
     state: PbState; hud: PbHud; events: Array<{ type: string; t: number }>; kill(): void; autopilot(on: boolean): void;
-    bloom(l: number): void; swarm(): void; pause(on: boolean): void;
+    bloom(l: number): void; swarm(): void; pause(on: boolean): void; wrecker(): void;
   };
   __gk?: { activeScenes: string[]; state: string };
 };
@@ -38,7 +41,7 @@ async function canvasMap(page: Page, logicalW: number, logicalH: number) {
   return (gx: number, gy: number) => ({ x: box.x + (gx / logicalW) * box.width, y: box.y + (gy / logicalH) * box.height });
 }
 
-test('puffback: opens on a live field (no title), first input gives control, mouse joystick + Space puff, no console errors', async ({ page }) => {
+test('puffback: opens on a live field (no title), first input gives control, mouse joystick; Puffo puffs with no tap; no console errors', async ({ page }) => {
   const errors = watch(page);
   await page.setViewportSize({ width: 720, height: 1280 });
   await page.goto(`/${SLUG}/?seed=42`);
@@ -62,11 +65,48 @@ test('puffback: opens on a live field (no title), first input gives control, mou
   await page.mouse.move(left.x, left.y);
   await page.waitForTimeout(600);
   expect((await state(page)).player.x).toBeLessThan(-120);
-  await page.keyboard.press('Space');
-  await page.waitForTimeout(150);
-  expect(await evTypes(page)).toContain('puff');
+  // G1.5: no tap, click or key is needed to puff: the opening Mites come in and Puffo puffs by itself.
+  const up = at(360, 300);
+  await page.mouse.move(up.x, up.y);
+  await page.waitForFunction(() => (window as unknown as W).__pb!.events.some((e) => e.type === 'puff'), undefined, { timeout: 12_000 });
+  expect((await state(page)).stats.launches).toBe(0);
   expect(errors).toEqual([]);
 });
+
+for (const [vw, vh] of [[720, 1280], [1280, 720]] as const) {
+  test(`puffback: LAUNCH button (${vw}x${vh}) appears with a Wrecker in the thumb zone, a click throws it; Space works too`, async ({ page }) => {
+    const errors = watch(page);
+    await page.setViewportSize({ width: vw, height: vh });
+    await page.goto(`/${SLUG}/?seed=6&god=1`);
+    await waitMode(page, 'attract');
+    await page.keyboard.press('ArrowUp');
+    await waitMode(page, 'play');
+    await page.waitForTimeout(300);
+    expect((await hud(page)).launchVisible).toBe(false);
+    const lw = vw > vh ? 1280 : 720;
+    const lh = vw > vh ? 720 : 1280;
+    for (const how of ['click', 'space'] as const) {
+      await page.evaluate(() => (window as unknown as W).__pb!.wrecker());
+      await page.waitForFunction(() => (window as unknown as W).__pb!.hud.launchVisible, undefined, { timeout: 5000 });
+      const h = await hud(page);
+      // >= 88 px logical target, bottom-right (portrait) / right edge (landscape), outside the central 60 % (R25).
+      expect(h.launchR * 2).toBeGreaterThanOrEqual(88);
+      expect(h.launchXY.x).toBeGreaterThan(lw * 0.8);
+      expect(h.launchXY.y).toBeGreaterThan(lh * 0.55);
+      const before = (await state(page)).stats.launches;
+      if (how === 'click') {
+        const at = await canvasMap(page, lw, lh);
+        const b = at(h.launchXY.x, h.launchXY.y);
+        await page.mouse.click(b.x, b.y);
+      } else await page.keyboard.press('Space');
+      await page.waitForFunction((n) => (window as unknown as W).__pb!.state.stats.launches > n, before, { timeout: 3000 });
+      expect(await evTypes(page)).toContain('launch');
+      // wait for this Wrecker to finish (boomerang, orbit end auto-throw, burst) before the next round
+      await page.waitForFunction(() => (window as unknown as W).__pb!.state.wrecker === null, undefined, { timeout: 20_000 });
+    }
+    expect(errors).toEqual([]);
+  });
+}
 
 test('puffback: death to control <= 1.5 s with one key press', async ({ page }) => {
   const errors = watch(page);
@@ -148,7 +188,7 @@ test('puffback: rotating mid-run re-fits the camera without losing the run', asy
 
 const VIEWPORTS: Array<[number, number]> = [[1920, 1080], [800, 450], [720, 1280], [360, 640]];
 for (const [vw, vh] of VIEWPORTS) {
-  test(`puffback: contact sheet ${vw}x${vh} (t 3/15/45, swarm, pause, results)`, async ({ page, browser }) => {
+  test(`puffback: contact sheet ${vw}x${vh} (t 3/15/45, swarm, launch, pause, results)`, async ({ page, browser }) => {
     test.setTimeout(150_000);
     const errors = watch(page);
     mkdirSync(SHOTS, { recursive: true });
@@ -174,11 +214,18 @@ for (const [vw, vh] of VIEWPORTS) {
     const ts = (await state(page)).t;
     await waitT(page, ts + 2.6);
     await snap('swarm');
+    // The optional LAUNCH button with a Wrecker in orbit (the bot would throw it at once, so it steps aside).
+    await page.evaluate(() => (window as unknown as W).__pb!.autopilot(false));
+    await page.waitForFunction(() => (window as unknown as W).__pb!.state.wrecker === null, undefined, { timeout: 20_000 });
+    await page.evaluate(() => (window as unknown as W).__pb!.wrecker());
+    await page.waitForFunction(() => (window as unknown as W).__pb!.state.wrecker === 'orbit', undefined, { timeout: 5000 });
+    await page.waitForTimeout(350);
+    expect((await hud(page)).launchVisible).toBe(true);
+    await snap('launch');
     await page.evaluate(() => (window as unknown as W).__pb!.pause(true));
     await page.waitForTimeout(200);
     await snap('pause');
     await page.evaluate(() => (window as unknown as W).__pb!.pause(false));
-    await page.evaluate(() => (window as unknown as W).__pb!.autopilot(false));
     await page.evaluate(() => (window as unknown as W).__pb!.kill());
     await waitMode(page, 'dead', 5000);
     await page.waitForFunction(() => (window as unknown as W).__pb!.hud.card, undefined, { timeout: 5000 });
@@ -198,7 +245,7 @@ for (const [vw, vh] of VIEWPORTS) {
       .join('');
     await sheet.setContent(
       `<html><body style="margin:0;background:#141a33;font:600 18px system-ui;color:#fff">` +
-        `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:12px">${cells}</div>` +
+        `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:12px">${cells}</div>` +
         `<style>figure{margin:0}img{width:100%;display:block;border-radius:8px}figcaption{padding:4px 2px}</style></body></html>`,
     );
     await sheet.screenshot({ path: `${SHOTS}/${vw}x${vh}-sheet.png`, fullPage: true });
@@ -222,17 +269,17 @@ test('puffback: G1 SFX ids fire on their events (R19: one id per event)', async 
 
 test.describe('puffback touch', () => {
   test.use({ hasTouch: true, viewport: { width: 360, height: 640 } });
-  test('relative drag moves Puffo and never puffs; a quick tap puffs', async ({ page }) => {
+  test('relative drag moves Puffo and never LAUNCHes; a tap on the LAUNCH button (second thumb) throws the Wrecker', async ({ page }) => {
     const errors = watch(page);
     await page.goto(`/${SLUG}/?seed=9&god=1`);
     await waitMode(page, 'attract');
     const cdp = await page.context().newCDPSession(page);
-    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', pts: Array<{ x: number; y: number }>) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', pts: Array<{ x: number; y: number; id?: number }>) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
     await page.touchscreen.tap(180, 560);
     await waitMode(page, 'play');
-    await page.waitForTimeout(1900); // let any start-tap cooldown (incl. a whiff) clear
-    const puffs = async () => (await page.evaluate(() => (window as unknown as W).__pb!.events.filter((e) => e.type === 'puff').length));
-    const before = await puffs();
+    await page.evaluate(() => (window as unknown as W).__pb!.wrecker());
+    await page.waitForFunction(() => (window as unknown as W).__pb!.hud.launchVisible, undefined, { timeout: 5000 });
+    const launches = async () => (await state(page)).stats.launches;
     const x0 = (await state(page)).player.x;
     // A slow 120 px drag to the right over ~300 ms: a re-grip/drag, not a tap.
     await touch('touchStart', [{ x: 100, y: 560 }]);
@@ -245,10 +292,22 @@ test.describe('puffback touch', () => {
     const x1 = (await state(page)).player.x;
     // 120 css px = 240 logical px at this size, x drag gain 1.5 = 360 px, but capped at 900 px/s (~270 px in 0.3 s).
     expect(x1 - x0).toBeGreaterThan(150);
-    expect(await puffs()).toBe(before);
-    await page.touchscreen.tap(60, 300);
+    expect(await launches()).toBe(0);
+    // A drag thumb is down; a second thumb presses LAUNCH (bottom-right): it throws the Wrecker, the drag keeps working.
+    const h = await hud(page);
+    const box = (await page.locator('canvas').boundingBox())!;
+    const bx = box.x + (h.launchXY.x / 720) * box.width;
+    const by = box.y + (h.launchXY.y / 1280) * box.height;
+    await touch('touchStart', [{ id: 1, x: 80, y: 400 }]);
+    await touch('touchStart', [{ id: 1, x: 80, y: 400 }, { id: 2, x: bx, y: by }]);
+    await touch('touchEnd', [{ id: 1, x: 80, y: 400 }]);
+    for (let i = 1; i <= 6; i++) {
+      await touch('touchMove', [{ id: 1, x: 80, y: 400 - i * 10 }]);
+      await page.waitForTimeout(25);
+    }
+    await touch('touchEnd', []);
     await page.waitForTimeout(150);
-    expect(await puffs()).toBe(before + 1);
+    expect(await launches()).toBe(1);
     expect(errors).toEqual([]);
   });
 });

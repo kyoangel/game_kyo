@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
  * PUFFBACK G1 perf probe (spec §8 G1, R35): ?stress=1 = the densest G1 fixture: 160 steering enemies topped up around
  * Puffo, every upgrade at level 4 (spikes, mines, thunder, peas, Heavy Return fragments), the good bot puffing and
  * launching Wreckers, particles at the 250 cap. CDP throttles the CPU 4x; we sample per-frame main-thread work
- * (prestep -> postrender) and frame gaps. Numbers go to docs/specs/puffback/shots/G1/perf.json.
+ * (prestep -> postrender) and frame gaps. Numbers go to docs/specs/puffback/shots/G1_5/perf.json.
  */
 // Headless-shell Chromium renders WebGL with SwiftShader (software), which measures the rasteriser, not the game.
 // Use the full Chromium build with the GPU (Metal on macOS); the renderer is recorded.
@@ -35,8 +35,8 @@ test('puffback perf probe: 160 enemies + 250 particles under 4x CPU throttle', a
     date: new Date().toISOString(), throttle: 4, viewport: '720x1280', renderer, ...perf, particlesPeak: s.particlesPeak,
     liveEntities: s.entities, liveEnemies: s.enemies, target: { workP95: 16.6 },
   };
-  mkdirSync('docs/specs/puffback/shots/G1', { recursive: true });
-  writeFileSync('docs/specs/puffback/shots/G1/perf.json', `${JSON.stringify(out, null, 2)}\n`);
+  mkdirSync('docs/specs/puffback/shots/G1_5', { recursive: true });
+  writeFileSync('docs/specs/puffback/shots/G1_5/perf.json', `${JSON.stringify(out, null, 2)}\n`);
   console.log(`[puffback perf] ${JSON.stringify(out)}`);
   expect(perf.frames).toBeGreaterThan(30);
   expect(s.enemies as number).toBeGreaterThanOrEqual(150);
