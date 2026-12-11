@@ -1,0 +1,32 @@
+{
+  "slug": "chrono-blade",
+  "version": "1.0.0",
+  "title": {
+    "en": "Chrono Blade",
+    "zh-TW": "時光斬勇者"
+  },
+  "description": {
+    "en": "Slash against the ticking clock! Carve through monster hordes with sweeping Chrono-Blade cleaves, step onto glowing Village Forge pads to upgrade mid-sprint, draft game-changing Roguelike Blessings, and parry the Demon Lord's fireballs right back into his face!",
+    "zh-TW": "與倒數時鐘賽跑的極速斬擊動作 RPG！揮舞時光聖劍橫掃怪物群、踩過村莊發光鍛造陣零停頓秒強化、局內三選一 Roguelike 祝福，並用衝刺斬將魔王火球彈反轟暈討伐！"
+  },
+  "instructions": {
+    "en": "WASD / Arrow Keys (or drag on touch) to move. Auto-cleaves nearby foes. Space / Shift / Click to Dash-Cleave and PARRY boss fireballs! Stand on Village Glow-Pads to forge upgrades without stopping, pick 1 of 3 Blessings on level-up, and storm the Demon Gate!",
+    "zh-TW": "WASD 或方向鍵（手機拖曳搖桿）移動，靠近敵人自動大範圍揮斬。空白鍵／點擊發動衝刺斬並可彈反魔王火球！踩進村莊發光陣自動強化與回血，升級三選一祝福，衝進魔王門討伐魔王！"
+  },
+  "tags": ["action", "rpg", "roguelike"],
+  "orientation": "landscape",
+  "controls": ["keyboard", "mouse", "touch"],
+  "cover": "cover.svg",
+  "store": {
+    "controls": {
+      "en": "- WASD or Arrow Keys (or drag on touch) to move\n- Auto-Cleave nearby enemies & crates\n- Space / Shift / Click to Dash-Cleave & PARRY Boss fireballs\n- 1 / 2 / 3 (or click) to pick Roguelike Blessings\n- Esc / P to Pause"
+    },
+    "crazygames": {
+      "category": "Action",
+      "tags": ["RPG", "Roguelike", "Hack and Slash", "Upgrade", "2D"],
+      "progressSave": "sdk"
+    }
+  },
+  "targets": ["site", "crazygames", "gamedistribution"],
+  "releases": {}
+}
