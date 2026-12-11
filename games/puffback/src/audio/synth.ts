@@ -305,6 +305,22 @@ export class Synth {
     this.noise(t, 0.35, 0.35, this.sfx, 'bandpass', 400, 1, 3000);
   }
 
+  /** Orbit-end auto-throw (G1.5): a short whoosh, softer than the LAUNCH super. */
+  autoThrow(): void {
+    if (!this.mark('throw')) return;
+    const t = this.ctx!.currentTime;
+    this.noise(t, 0.22, 0.22, this.sfx, 'bandpass', 500, 1, 1800);
+  }
+
+  /** Gem regen restored a heart (G1.5): a rising chord-tone pair on the next 16th. */
+  heal(simT: number): void {
+    if (!this.mark('heal')) return;
+    const a = this.melodic(simT, 7);
+    const b = this.melodic(simT, 9);
+    this.tone('triangle', a.f, a.t, 0.18, 0.22, this.sfx);
+    this.tone('triangle', b.f, b.t + 0.09, 0.26, 0.22, this.sfx);
+  }
+
   topple(n: number): void {
     if (!this.mark('topple')) return;
     const t = this.ctx!.currentTime;

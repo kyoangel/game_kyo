@@ -9,7 +9,7 @@ import { tierOf } from '../sim/gems.ts';
 import { pickOrientation, type Orientation } from '../sim/view.ts';
 import { World, type Ent, type SimEvent, type SimInput } from '../sim/world.ts';
 import {
-  BEETLE_FUSE, BOMB_RADIUS, CHARGER_WIND, ENEMY, HEARTS, LEAN_MAX_DEG, LOB_FLIGHT, MAX_PARTICLES, POD_LIFE,
+  BEETLE_FUSE, BLOOM_THRESHOLDS, BOMB_RADIUS, CHARGER_WIND, ENEMY, HEARTS, LEAN_MAX_DEG, LOB_FLIGHT, MAX_PARTICLES, POD_LIFE,
   PUFF_VISUAL_SCALE, PUFF_WINDOW, RESULTS_AT, RETRY_ARMED_AT, SIM_DT, DEATH_HITSTOP_MS, DEATH_SLOWMO_MS, type EnemyKind,
 } from '../tuning.ts';
 
@@ -32,7 +32,10 @@ function flags(): URLSearchParams {
 }
 
 const MAX_SHAKE_PX = 18;
-const HINT_SHOWS = 3;
+/** The LAUNCH hint (pointing finger at the button) shows for the first N Wreckers of a session. */
+const HINT_SHOWS = 2;
+/** LAUNCH button radius (logical px): 128 px across, above the 88 px touch-target floor (G1.5). */
+const LAUNCH_R = 64;
 const CHEV_BUCKETS = 24;
 const CHEV_RANGE = 1150;
 const WALKERS = new Set<EnemyKind>(['mite', 'crab', 'beetle', 'brute', 'splitter', 'charger', 'lobber']);
@@ -51,6 +54,8 @@ try {
 
 export interface PbHook {
   readonly state: Record<string, unknown>;
+  /** Test-only: forms an orbiting Wrecker next to Puffo (the LAUNCH button appears). */
+  wrecker(): void;
   readonly events: Array<{ type: string; t: number }>;
   readonly hud: Record<string, unknown>;
   kill(): void;
@@ -89,7 +94,7 @@ export class PlayScene extends Phaser.Scene {
   private drag = { x: 0, y: 0 };
   private mouse: { x: number; y: number } | null = null;
   private keys = new Set<string>();
-  private puffQueued = false;
+  private launchQueued = false;
 
   // views
   private pool: Phaser.GameObjects.Image[] = [];
@@ -106,8 +111,11 @@ export class PlayScene extends Phaser.Scene {
   private aura!: Phaser.GameObjects.Image;
   private ring!: Phaser.GameObjects.Graphics;
   private hint!: Phaser.GameObjects.Image;
-  private hintRing!: Phaser.GameObjects.Image;
   private hintsLeft = HINT_SHOWS;
+  private hintWrecker = -1;
+  private launchBtn!: Phaser.GameObjects.Container;
+  private launchRing!: Phaser.GameObjects.Graphics;
+  private launchShown = false;
   private squash = 0;
   private burstFx!: Phaser.GameObjects.Particles.ParticleEmitter;
   private shardFx!: Phaser.GameObjects.Particles.ParticleEmitter;
@@ -185,7 +193,7 @@ export class PlayScene extends Phaser.Scene {
     this.drag = { x: 0, y: 0 };
     this.mouse = null;
     this.keys.clear();
-    this.puffQueued = false;
+    this.launchQueued = false;
     this.pool = [];
     this.views.clear();
     this.balls.clear();
@@ -201,7 +209,8 @@ export class PlayScene extends Phaser.Scene {
     this.panel = undefined;
     this.skyKey = -1;
     this.budget = new ParticleBudget();
-    this.hintsLeft = HINT_SHOWS;
+    this.hintWrecker = -1;
+    this.launchShown = false;
   }
 
   private seed(): number {
@@ -302,8 +311,6 @@ export class PlayScene extends Phaser.Scene {
     this.aura = this.add.image(0, 0, 'pb-disc').setDepth(18).setTint(PAL.feather).setBlendMode(Phaser.BlendModes.ADD).setVisible(false);
     this.puffo = this.add.image(0, 0, 'pb-puffo').setDepth(20).setScale(artScale());
     this.ring = this.add.graphics().setDepth(21);
-    this.hintRing = this.add.image(0, 0, 'pb-ring').setDepth(21).setVisible(false).setTint(PAL.friendly);
-    this.hint = this.add.image(0, 0, 'pb-finger').setDepth(22).setVisible(false).setScale(artScale(0.8));
   }
 
   private buildFx(): void {
@@ -362,6 +369,41 @@ export class PlayScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setShadow(0, 5, '#24305E', 0, true, true);
     this.ghost = this.add.image(0, 0, 'pb-finger').setDepth(23).setAlpha(0.55).setScale(artScale(1.1));
+    // Optional LAUNCH (G1.5): a big thumb button while a Wrecker orbits; never required (orbit end auto-throws).
+    const g = this.add.graphics();
+    g.fillStyle(0x24305e, 0.55);
+    g.fillCircle(0, 6, LAUNCH_R);
+    g.fillStyle(PAL.accent, 1);
+    g.fillCircle(0, 0, LAUNCH_R);
+    g.lineStyle(6, 0xffffff, 0.95);
+    g.strokeCircle(0, 0, LAUNCH_R - 3);
+    g.fillStyle(0xffffff, 0.35);
+    g.fillEllipse(-14, -26, LAUNCH_R * 0.9, LAUNCH_R * 0.42);
+    // Icon: a cyan Wrecker flying up-right with speed streaks (drawn, so it reads at 0.5x scale).
+    const ball = this.add.graphics();
+    ball.lineStyle(5, 0x24305e, 0.9);
+    ball.lineBetween(-30, -2, -12, -14);
+    ball.lineBetween(-30, -16, -16, -24);
+    ball.fillStyle(PAL.friendly, 1);
+    ball.fillCircle(8, -18, 19);
+    ball.lineStyle(4, 0x24305e, 1);
+    ball.strokeCircle(8, -18, 19);
+    ball.fillStyle(PAL.danger, 1);
+    ball.fillCircle(1, -23, 6);
+    ball.fillCircle(15, -13, 5);
+    ball.fillCircle(13, -27, 4);
+    const label = this.add
+      .text(0, 28, this.kit.t('pb.launchBtn'), { fontFamily: font, fontSize: '22px', fontStyle: 'bold', color: '#24305E' })
+      .setOrigin(0.5);
+    this.launchRing = this.add.graphics();
+    this.launchBtn = this.add.container(0, 0, [g, this.launchRing, ball, label]).setDepth(103).setScrollFactor(0, 0, true).setVisible(false);
+    this.launchBtn.setSize(LAUNCH_R * 2, LAUNCH_R * 2);
+    this.launchBtn.setInteractive({ hitArea: new Phaser.Geom.Circle(LAUNCH_R, LAUNCH_R, LAUNCH_R + 10), hitAreaCallback: Phaser.Geom.Circle.Contains, useHandCursor: true });
+    this.launchBtn.on('pointerdown', () => {
+      markButtonTap(this);
+      if (this.mode === 'play' && !this.paused) this.launchQueued = true;
+    });
+    this.hint = this.add.image(0, 0, 'pb-finger').setDepth(104).setScrollFactor(0).setVisible(false).setScale(artScale(0.9));
   }
 
   /** Positions every screen-space element for the current view size (also after a mid-run rotation). */
@@ -373,6 +415,9 @@ export class PlayScene extends Phaser.Scene {
     this.hearts.forEach((hrt, i) => hrt.setPosition(44 + i * 50, y));
     this.timer.setPosition(w / 2, y);
     this.pauseBtn.setPosition(w - 50, y);
+    // Thumb zone: bottom-right in portrait, right edge (lower half) in landscape; outside the central 60 % (R25).
+    if (portrait) this.launchBtn.setPosition(w - LAUNCH_R - 36, h - LAUNCH_R - 64);
+    else this.launchBtn.setPosition(w - LAUNCH_R - 40, h * 0.64);
     this.logo.setPosition(28, portrait ? 24 : 16);
     this.flashRect.setSize(w, h);
     this.skyKey = -1;
@@ -384,6 +429,10 @@ export class PlayScene extends Phaser.Scene {
     this.timer.setVisible(on);
     this.xpBar.setVisible(on);
     this.pauseBtn.setVisible(on);
+    if (!on) {
+      this.launchBtn.setVisible(false);
+      this.hint.setVisible(false);
+    }
   }
 
   // ---------------------------------------------------------------- pause panel
@@ -461,6 +510,8 @@ export class PlayScene extends Phaser.Scene {
   // ---------------------------------------------------------------- input
 
   private bindInput(): void {
+    // Two touch pointers: one thumb drags, the other may press LAUNCH.
+    if (this.input.manager.pointersTotal < 3) this.input.addPointer(1);
     const kb = this.input.keyboard;
     kb?.addCapture('SPACE,UP,DOWN,LEFT,RIGHT');
     const onKeyDown = (e: KeyboardEvent): void => {
@@ -486,7 +537,8 @@ export class PlayScene extends Phaser.Scene {
         if (e.code === 'Space' || e.code === 'Enter') this.retry();
         return;
       }
-      if (!e.repeat && (e.code === 'Space' || e.code === 'KeyJ')) this.puffQueued = true;
+      // Puffo puffs by itself (G1.5); Space / J is the optional LAUNCH.
+      if (!e.repeat && (e.code === 'Space' || e.code === 'KeyJ')) this.launchQueued = true;
       this.keys.add(e.code);
     };
     const onKeyUp = (e: KeyboardEvent): void => {
@@ -515,8 +567,7 @@ export class PlayScene extends Phaser.Scene {
       if (p.wasTouch) {
         this.lastTouch.set(p.id, { x: p.x, y: p.y });
         if (this.primaryTouch === -1) this.primaryTouch = p.id;
-        const kind = this.tracker.down(p.id, p.x, p.y, p.downTime || this.time.now);
-        if (this.mode === 'play' && kind === 'second') this.puffQueued = true;
+        this.tracker.down(p.id, p.x, p.y, p.downTime || this.time.now);
       } else {
         this.mouse = { x: p.x, y: p.y };
       }
@@ -528,7 +579,8 @@ export class PlayScene extends Phaser.Scene {
         this.retry();
         return;
       }
-      if (!p.wasTouch && p.button === 0) this.puffQueued = true;
+      // Mouse: a click is the optional LAUNCH (it never steers; the pointer is the joystick).
+      if (!p.wasTouch && p.button === 0) this.launchQueued = true;
     };
     const onMove = (p: Phaser.Input.Pointer): void => {
       if (p.wasTouch) {
@@ -549,7 +601,8 @@ export class PlayScene extends Phaser.Scene {
       const tap = this.tracker.up(p.id, p.x, p.y, p.upTime || this.time.now);
       this.lastTouch.delete(p.id);
       if (p.id === this.primaryTouch) this.primaryTouch = -1;
-      if (tap && this.mode === 'play' && !this.paused) this.puffQueued = true;
+      // A quick tap (never a drag or re-grip: kit tap classifier) also LAUNCHes while a Wrecker orbits.
+      if (tap && this.mode === 'play' && !this.paused) this.launchQueued = true;
     };
     this.input.on('pointerdown', onDown);
     this.input.on('pointermove', onMove);
@@ -588,8 +641,8 @@ export class PlayScene extends Phaser.Scene {
     const k = this.keys;
     const kx = (k.has('ArrowRight') || k.has('KeyD') ? 1 : 0) - (k.has('ArrowLeft') || k.has('KeyA') ? 1 : 0);
     const ky = (k.has('ArrowDown') || k.has('KeyS') ? 1 : 0) - (k.has('ArrowUp') || k.has('KeyW') ? 1 : 0);
-    const inp: SimInput = { puff: this.puffQueued };
-    this.puffQueued = false;
+    const inp: SimInput = { launch: this.launchQueued };
+    this.launchQueued = false;
     if (kx !== 0 || ky !== 0) {
       inp.kx = kx;
       inp.ky = ky;
@@ -668,6 +721,16 @@ export class PlayScene extends Phaser.Scene {
         case 'whiff':
           if (sfx) this.synth.whiff();
           break;
+        case 'heal':
+          this.pop(this.world.player.x, this.world.player.y - 120, this.kit.t('pb.heal'), 0x7dff9a, 40);
+          this.burst(e.x, e.y, 0x7dff9a, 14);
+          this.flash(0x7dff9a, 0.12);
+          if (sfx) this.synth.heal(this.world.t);
+          break;
+        case 'windup':
+          // Clearer Charger telegraph (G1.5): a "!" over it as the 0.9 s dash line appears.
+          this.pop(e.x, e.y - 70, '!', PAL.danger, 64);
+          break;
         case 'bat': {
           const heavy = (e.mass ?? 1) >= 3;
           this.hitstop(e.hitstopMs ?? 50);
@@ -679,7 +742,6 @@ export class PlayScene extends Phaser.Scene {
             else if (heavy) this.synth.batHeavy();
             else this.synth.batLight();
           }
-          if (this.hintsLeft > 0 && !attract) this.hintsLeft--;
           break;
         }
         case 'knock':
@@ -718,9 +780,17 @@ export class PlayScene extends Phaser.Scene {
           if (sfx) this.synth.wreckerForm();
           break;
         case 'launch':
+          if (e.kind === 'auto') {
+            // Orbit end: the Wrecker is thrown by itself (nothing wasted), a softer beat than the super.
+            this.shake(e.shake ?? 0.2);
+            this.burst(e.x, e.y, PAL.friendly, 10);
+            if (sfx) this.synth.autoThrow();
+            break;
+          }
           this.hitstop(e.hitstopMs ?? 40);
           this.shake(e.shake ?? 0.35);
           this.burst(e.x, e.y, PAL.friendly, 18);
+          this.flash(PAL.accent, 0.1);
           this.pop(this.world.player.x, this.world.player.y + 165, this.kit.t('pb.launch'), PAL.accent, 44);
           if (sfx) this.synth.launch();
           break;
@@ -765,7 +835,7 @@ export class PlayScene extends Phaser.Scene {
           break;
         case 'graze':
           this.pop(e.x, e.y - 60, this.kit.t('pb.close'), 0xffffff, 30);
-          if (sfx) this.synth.graze(this.world.t, this.world.combo);
+          if (sfx) this.synth.graze(this.world.t, Math.floor(this.world.combo));
           break;
         case 'podLand':
           this.ringFx(e.x, e.y, e.r ?? 200, 0xffffff, 380);
@@ -1127,13 +1197,22 @@ export class PlayScene extends Phaser.Scene {
       if (e.dead) continue;
       if (e.type === 'enemy' && e.kind === 'charger' && e.state === 'wind') {
         // Dash line 0.7 s (spec §3.11), brightening as it fires.
+        // G1.5: a wide lane (the Charger's body width) from the first frame, brightening and blinking as it fires.
         const k = 1 - e.aiT / CHARGER_WIND;
         const a = Math.atan2(e.ty - e.oy, e.tx - e.ox);
-        const len = 560 * 0.6 + 40;
-        g.lineStyle(10 + k * 8, PAL.danger, 0.18 + k * 0.35);
-        g.lineBetween(e.x, e.y, e.x + Math.cos(a) * len, e.y + Math.sin(a) * len);
-        g.lineStyle(3, 0xffffff, 0.3 + k * 0.5);
-        g.lineBetween(e.x, e.y, e.x + Math.cos(a) * len, e.y + Math.sin(a) * len);
+        const len = 560 * 0.6 + 60;
+        const ex = e.x + Math.cos(a) * len;
+        const ey = e.y + Math.sin(a) * len;
+        const blink = k > 0.6 && Math.floor(w.t * 16) % 2 === 0 ? 0.25 : 0;
+        g.lineStyle(e.r * 2, PAL.danger, 0.22 + k * 0.3 + blink);
+        g.lineBetween(e.x, e.y, ex, ey);
+        g.lineStyle(4, 0xffffff, 0.45 + k * 0.5);
+        g.lineBetween(e.x, e.y, ex, ey);
+        // Arrow head at the far end.
+        const hx = Math.cos(a);
+        const hy = Math.sin(a);
+        g.fillStyle(PAL.danger, 0.5 + k * 0.4);
+        g.fillTriangle(ex + hx * 34, ey + hy * 34, ex - hy * 30, ey + hx * 30, ex + hy * 30, ey - hx * 30);
       } else if (e.type === 'lob') {
         // Landing ring 0.8 s: closes onto the landing spot.
         const k = 1 - Math.max(0, e.burstAt - w.t) / LOB_FLIGHT;
@@ -1250,20 +1329,40 @@ export class PlayScene extends Phaser.Scene {
     }
     this.ladderText.setPosition(p.x, p.y - 96);
 
-    // Tap hint (first 3 batable approaches): pulsing ring + finger, no words.
-    let near = false;
-    if (this.mode === 'play' && this.hintsLeft > 0 && p.cooldown === 0 && !this.bot) {
-      for (const e of w.ents) {
-        if (e.type === 'enemy' && ENEMY[e.kind].bat === 'yes' && Math.hypot(e.x - p.x, e.y - p.y) - e.r < w.puffRadius + 50) {
-          near = true;
-          break;
-        }
+    this.renderLaunch();
+    if (this.ghost.visible) this.ghost.setPosition(p.x + 10, p.y + 110 + Math.sin(this.time.now / 300) * 10);
+  }
+
+  /** The optional LAUNCH button: shown while a Wrecker orbits, with its remaining orbit time as a ring (G1.5). */
+  private renderLaunch(): void {
+    const w = this.world;
+    const wr = w.wrecker;
+    const on = this.mode === 'play' && !!wr && (wr.ballState === 'orbit' || wr.ballState === 'return');
+    if (on && !this.launchShown) {
+      this.launchBtn.setScale(0.4);
+      this.tweens.add({ targets: this.launchBtn, scale: 1, duration: 260, ease: 'Back.easeOut' });
+      if (this.hintsLeft > 0 && !this.bot && wr && wr.id !== this.hintWrecker) {
+        this.hintsLeft--;
+        this.hintWrecker = wr.id;
       }
     }
-    const pulse = 0.5 + 0.5 * Math.sin(this.time.now / 90);
-    this.hintRing.setVisible(near).setPosition(p.x, p.y).setAlpha(0.4 + pulse * 0.5).setScale(artScale(((w.puffRadius * 2) / 128) * (0.95 + pulse * 0.08)));
-    this.hint.setVisible(near).setPosition(p.x + 70, p.y + 40 + pulse * 10);
-    if (this.ghost.visible) this.ghost.setPosition(p.x + 10, p.y + 110 + Math.sin(this.time.now / 300) * 10);
+    this.launchShown = on;
+    this.launchBtn.setVisible(on);
+    this.launchRing.clear();
+    if (on && wr) {
+      const k = Math.max(0, Math.min(1, wr.orbitLeft / 10));
+      const pulse = 0.5 + 0.5 * Math.sin(this.time.now / 110);
+      this.launchRing.lineStyle(9, 0xffffff, 0.9);
+      this.launchRing.beginPath();
+      this.launchRing.arc(0, 0, LAUNCH_R + 12, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2);
+      this.launchRing.strokePath();
+      this.launchRing.lineStyle(4, PAL.friendly, 0.35 + pulse * 0.4);
+      this.launchRing.strokeCircle(0, 0, LAUNCH_R + 22 + pulse * 4);
+    }
+    // First Wreckers of a session: a finger points at the button (no words).
+    const hint = on && wr !== undefined && wr.id === this.hintWrecker;
+    const bob = Math.sin(this.time.now / 140) * 10;
+    this.hint.setVisible(hint).setPosition(this.launchBtn.x - LAUNCH_R - 40 + bob, this.launchBtn.y - LAUNCH_R * 0.6 + bob * 0.5).setRotation(-0.5);
   }
 
   private renderHud(): void {
@@ -1379,6 +1478,7 @@ export class PlayScene extends Phaser.Scene {
           particlesPeak: scene.budget.peak, stats: { ...w.stats, chain10: w.stats.chain10.length }, player: { x: w.player.x, y: w.player.y },
           armed: scene.armed, orientation: scene.orientation, audio: scene.synth.running, notes: scene.synth.notes, paused: scene.paused,
           levels: { ...w.levels }, xp: w.xp, ladder: w.ladder, sfx: Object.fromEntries(scene.synth.played), reduceMotion,
+          wrecker: w.wrecker ? w.wrecker.ballState : null,
         };
       },
       get events() {
@@ -1388,7 +1488,17 @@ export class PlayScene extends Phaser.Scene {
         return {
           hearts: scene.hearts.filter((h) => h.visible).length, timer: scene.timer.text, pauseVisible: scene.pauseBtn.visible,
           pauseXY: { x: scene.pauseBtn.x, y: scene.pauseBtn.y }, strip: scene.strip, panel: !!scene.panel, card: !!scene.card,
+          launchVisible: scene.launchBtn.visible, launchXY: { x: scene.launchBtn.x, y: scene.launchBtn.y }, launchR: LAUNCH_R,
+          hint: scene.hint.visible,
         };
+      },
+      wrecker() {
+        const w = scene.world;
+        if (scene.mode !== 'play' || w.wrecker) return;
+        const b = w.spawnEnemy('crab', w.player.x, w.player.y - 60);
+        if (!b) return;
+        b.mass = 8;
+        w.makeBall(b, 0, -1200);
       },
       kill() {
         const w = scene.world;
@@ -1413,7 +1523,7 @@ export class PlayScene extends Phaser.Scene {
       },
       bloom(level: number) {
         const w = scene.world;
-        w.combo = [0, 15, 35, 60, 100][Math.max(0, Math.min(4, level))]!;
+        w.combo = BLOOM_THRESHOLDS[Math.max(0, Math.min(4, level))]!;
         w.comboIdle = -30;
         w.bloom = level;
         w.bloomVis = level;
