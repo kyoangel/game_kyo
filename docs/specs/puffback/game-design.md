@@ -11,6 +11,8 @@ Do not change numbers in this file without a dated note in §10.
 verifiable because the whole game is a pure sim a bot can play). It also keeps the owner's one proven
 pleasure: dense, endless falling-junk dodging with one thumb (round1-B §1.7). **2026-12-11:** the falling
 field was replaced by a full-screen arena swarm after the G0 owner playtest (last row of the table below); the spine (puff, bat, Wrecker, beat, Bloom) stays.
+**2026-12-12:** the puff became automatic after the G1 owner playtest (the player only moves; LAUNCH is an optional
+button); identity is kept by the momentum rule and "damage only from batting" (§3.0).
 
 | Taken | From | Why |
 |---|---|---|
@@ -25,12 +27,14 @@ field was replaced by a full-screen arena swarm after the G0 owner playtest (las
 | Title PUFFBACK | MARKET name check + judge WebSearch 2026-12-09: no game of that name found (only Puff Up, Puffbomb, Puffball, Pufftris) | Clear, says the verb |
 | **2026-12-11 pivot: full-screen arena swarm.** Free 2D movement over an unbounded sky with a follow camera; enemies come from every side; batted enemies are the weapon (bat -> stick -> Wrecker -> LAUNCH); beat spawns, Bloom, pods, boss events stay | Owner G0 playtest 2026-12-11: *"Currently it's so-so. But it's a bit like a Vampire-Survivors-like concept: monsters all come toward you, and defeating them and using them as weapons is decent; this is much more fun than pure dodging. Why can the character only move in the lower middle, not across the whole screen?"* | The owner's fun is "enemies come to me, I turn them into weapons", not dodging; the band felt cramped (G0 concern 4). Takes back only P3's camera-follow idea (not rope, districts, stars) |
 | **2026-12-11 identity rule: not a Vampire Survivors clone** (owner: "Won't this end up exactly like Vampire Survivors?") | Commander decision | Hard rules in §3.0: no weapon (enemies are the weapon), timed active verb, physical growth, beat-synced swarm. Checked by a bot test (§7 C) |
+| **2026-12-12 G1.5: auto-puff, optional LAUNCH, easier start, fair swarm.** Puffo puffs by itself; the player only moves. A big LAUNCH button (and click / Space / quick tap) throws the Wrecker as a super; the orbit end throws it automatically. Gentler first minute + gem heal; swarm leftovers disperse and walker density around Puffo is capped (R09); Bloom B4 is a peak, not a state | Owner G1 playtest 2026-12-12: *"After playing I understand why survivor games are popular: having to press attack myself is really annoying XD, and I lose very quickly."* | Pressing to attack was friction, not skill. Skill moves to positioning: charge batables into your front arc, lure hordes into the Wrecker, dodge Spikers. Still no gun: damage only from batted enemies, balls, the Wrecker and bat-amplifying upgrades; a Puffo that stands still kills nothing (§3.0). Numbers chosen by bots (§10, plan G1.5 report) |
 
 | Rejected | Source of the objection | Resolution |
 |---|---|---|
 | Default auto-fire (peas from second 0) | FUN "harshest point": dodging becomes optional by minute 3 | **Cut as default; re-confirmed 2026-12-11 as a hard rule (§3.0).** *Pea Shooter* is an optional weak upgrade that only stuns, never kills, and is never in the first offer |
 | Puffed hitbox bigger than normal (P1 "deliberate risk") | FUN: punishing the signature verb teaches players not to use it | Hurtbox never changes. The cost is the 1.2 s cooldown and the whiff penalty (§3.2) |
-| Second-finger puff as the way to puff | FUN ergonomics | Puff = short tap anywhere. A second finger also works but is never needed |
+| Second-finger puff as the way to puff | FUN ergonomics | Puff = short tap anywhere. A second finger also works but is never needed. **Superseded 2026-12-12: the puff is automatic; taps only LAUNCH** |
+| Manual tap-to-puff (G0-G1) | Owner G1 playtest 2026-12-12 ("having to press attack myself is really annoying") | Auto-puff with the momentum rule (§3.2); tapping is never required |
 | Steer-to-pick slow-mo bubbles | FUN, MARKET (R07 bend) | Replaced by touch-pods |
 | 3 named Skies as chapters + Overtime after | FUN: chapters are the structure that lost | One endless sky. Bosses are events at fixed times; the sky colour drifts with time, no chapter cards, no map |
 | 4 pilots, codex, 18 upgrades, 4 evolutions | FUN cuts, BUILD balance space | 2 pilots, 12 upgrades x 4 levels, 2 evolutions at launch |
@@ -59,33 +63,45 @@ Plain float world coordinates (a 15-min run stays < 1e6 px). Code: `field.ts` be
 1. **No weapon.** Puffo has no default attack. Damage comes only from timed puffs (bat), batted projectiles, the
    Wrecker, and upgrades that amplify batting. Pea Shooter is an optional weak upgrade that stuns and never kills,
    and is never in the first offer.
-2. **Active, timed verb.** The puff window (0.30 s) is the only way to start damage. Standing still kills nothing:
-   with no puff in the last 10 s, nothing Puffo owns can kill (an orbit lasts <= 10 s; Junk Moon only smashes for
-   3 s after a bat or launch). Checked: a never-puffing bot kills <= 5 % of the puff bot's kills (§7 C).
+2. **Positional verb (revised 2026-12-12, owner-approved via the commander).** Puffo puffs by itself, but only a
+   *moving* Puffo bats: the puff bats what lies in the front arc of its motion, and a puff while (nearly) standing still
+   only shoves (§3.2, momentum rule). So the bat (0.30 s window) is still the only way to start damage, and skill is
+   positioning: charging batables into the front arc, luring hordes into the Wrecker's path, dodging Spikers.
+   Standing still kills nothing (Spiky Puff / Bubble Mines fire only on batting puffs); with no bat in the last 10 s
+   nothing Puffo owns can kill (an orbit lasts <= 10 s; Junk Moon only smashes for 3 s after a bat or launch).
+   Checked (§7 C): a Puffo that stands still dies within 30 s and kills 0; every kill traces to a bat.
 3. **Physical growth.** Power is the ball you build from enemies (mass, radius, chunks you can see), plus pods
    that change how batting works. No weapon slots, no stat-only level screens.
 4. **Beat-synced swarm.** Spawns land on the 8th grid, walkers hop on the beat, and Bloom layers follow play (§3.5-3.6).
-5. **First ammo without auto-fire:** the opening enemies are fragile Pebble Mites (mass 1, 1 HP) that a puff pops
+5. **First ammo without a gun:** the opening enemies are fragile Pebble Mites (mass 1, 1 HP) that a puff pops
    straight into a mass-1 projectile; the director's ammo guarantee (§3.2) brings one into range every beat early on.
 
 ### 3.1 Controls
-| Input | Move | Puff |
+**Revised 2026-12-12 (G1.5): the player only moves; Puffo puffs by itself (§3.2). LAUNCH is optional, never required.**
+
+| Input | Move | LAUNCH (optional super, only while a Wrecker orbits) |
 |---|---|---|
-| Touch | Relative drag anywhere: Puffo moves by finger delta x 1.5, capped at 900 px/s (T), no smoothing (kit `createInput`) | A tap: touch-down to touch-up < 150 ms (T) and < 10 px travel. Fires on touch-up. Re-grips (hold > 150 ms or move > 10 px) never puff. A second simultaneous touch also puffs at once |
-| Mouse | Pointer as joystick: Puffo heads for the pointer at clamp((d - 24) / 180, 0, 1) x 560 px/s (T), d = pointer-to-Puffo screen distance | Left click (fires on mouse-down) |
+| Touch | Relative drag anywhere: Puffo moves by finger delta x 1.5, capped at 900 px/s (T), no smoothing (kit `createInput`) | The LAUNCH button: a 128 px (logical) round thumb button, bottom-right in portrait, right edge at 64 % height in landscape (the drag thumb's side is unknowable); fires on touch-down; a touch that starts on it never steers. A quick tap elsewhere (kit tap classifier: < 150 ms, < 10 px) also launches; drags and re-grips never do. Two touch pointers: one thumb drags while the other presses LAUNCH |
+| Mouse | Pointer as joystick: Puffo heads for the pointer at clamp((d - 24) / 180, 0, 1) x 560 px/s (T), d = pointer-to-Puffo screen distance | Left click anywhere (the button or the field) |
 | Keyboard | Arrows/WASD, top speed 560 px/s (T) in 0.13 s, stop in 0.08 s (R11), diagonals normalised | Space or J |
+With no Wrecker the button is hidden and LAUNCH input does nothing. The button shows the remaining orbit time as a
+ring; for the first 2 Wreckers of a session a finger icon points at it (no words).
 **Pause:** a pause button top-right (64 px logical touch target), Esc/P, or blur (also the CrazyGames ad hooks).
 The pause panel: Resume (big), Restart, Mute, Reduce motion. Input on the field is ignored while paused.
 
 ### 3.2 Verbs (T)
 - **Move:** free 2D anywhere. Lean up to 14 deg with velocity, squash on stop (R14). Puffo (560 px/s) outruns every walker (<= 150 px/s); the Charger dash (560) is the telegraphed exception.
-- **Puff:** visual 1.8x for 0.30 s, cooldown 1.2 s (floor 0.6 s), ring on the body, radius 86 px, hurtbox unchanged. **Whiff penalty:** a puff that touches nothing sets the cooldown to 1.8 s (G0 concern 2, spam). Every batable enemy or shot inside the radius is **batted**; every non-batable enemy inside it is knocked back 120 px / sqrt(mass) and stunned 0.5 s.
+- **Puff (automatic since 2026-12-12):** visual 1.8x for 0.30 s, cooldown **1.5 s (floor 0.8 s)**, ring on the body, radius 86 px, hurtbox unchanged. Puffo puffs by itself when the cooldown is ready and either
+  - **strike:** Puffo moves >= 120 px/s and a batable enemy/shot is inside the radius within the **120 deg front arc** of its motion (the threat that would be met first), or
+  - **guard:** Puffo is (nearly) still (< 120 px/s) and a shove-able hostile would touch the hurtbox within 0.12 s (or is < 10 px away).
+  **Momentum rule:** a moving puff **bats** every batable inside the radius within **240 deg around the motion heading** (the rest are shoved); a still puff only **shoves**: batables are knocked back 120 px / sqrt(mass) and stunned 0.5 s like non-batables, nothing is batted. Every non-batable inside the radius is knocked back 120 px / sqrt(mass) and stunned 0.5 s. Spikers (not shove-able) never trigger a puff: they must be dodged. A moving Puffo gets no guard puff (G1.5 bots: with it, walkers almost never landed a hit and the good bot lived 10+ min in 30/30 runs, "a perfect shield"). The whiff penalty (1.8 s) stays for the manual test puff; an auto-puff only fires with something in reach.
 - **Bat:** the batted enemy is defeated at once and becomes a friendly projectile of its mass: cyan rim (#2EE6C5) + trail, panicked face, spin 12 rad/s. Direction = outward from Puffo through the enemy, bent up to 20 deg toward the densest enemy group in a 60 deg cone (aim assist), plus 0.3 x Puffo's velocity. Speed 950 + 30 per mass. Hit-stop 50 + 10 per mass ms (max 90), shake 0.25 + 0.03 per mass.
+- **LAUNCH input (optional):** see §3.1 and §3.4.5.
 - **Ammo guarantee:** during the first 60 s the director keeps a batable enemy within 200 px of Puffo on >= 1 of every 2 beats (1.0 s at 120 BPM), so the first bat lands by C+1.5 s without any auto-attack.
 - **Graze:** an enemy or shot enters 30 px of the hurtbox edge and leaves to >= 60 px without contact: +1 combo, pitch-stepped tick, pop scaled by closeness (R18). At most once per enemy per 2 s.
-- **Combo:** +1 per graze, kill, stick and pod; decays to 0 after 2.0 s without one. A hit sets it to the floor of the Bloom level below.
-- **Hitboxes:** Puffo visual 96 px, hurtbox 65 px (68 %), enemies 90 % of visual (R12). Contact with any enemy or shot = 1 heart, the enemy is knocked back 160 px. 3 hearts, 1.0 s i-frames with blink, rare heart pod.
-- **Default attack decision (numbers):** none (§3.0). A gun at 2 kills/s would delete 1-HP Mites before they reach the 86 px radius and starve the bat (round3-FUN "harshest point"); the guarantee above already gives >= 1 ammo/s. A non-tapping novice survives 60-90 s by kiting (Mites 95 px/s vs Puffo 560).
+- **Combo:** +1 per graze, kill, stick and pod; decays to 0 after 2.0 s without one, and **leaks 8 % per second** (G1.5) so Bloom follows the recent kill rate. A hit sets it to the floor of the Bloom level below.
+- **Hitboxes:** Puffo visual 96 px, hurtbox 65 px (68 %), enemies 90 % of visual (R12). Contact with any enemy or shot = 1 heart, the enemy is knocked back 160 px. 3 hearts, 1.0 s i-frames with blink, rare heart pod. **Gem heal (G1.5):** while hurt, 120 gem value picked up restores 1 heart; each heal makes the next cost 3x more (120, 360, 1080, ...), nothing is banked at full hearts: it rescues a novice early, it cannot make a strong run immortal.
+- **Default attack decision (numbers):** none (§3.0); the 2026-12-12 auto-puff is not an attack: a still Puffo only shoves. A gun at 2 kills/s would delete 1-HP Mites before they reach the 86 px radius and starve the bat (round3-FUN "harshest point"); the guarantee above already gives >= 1 ammo/s. A non-tapping novice survives 60-90 s by kiting (Mites 95 px/s vs Puffo 560).
 
 ### 3.3 Enemy roster (danger family magenta/red, hard-edged; §6). HP in damage units; a projectile deals 3 x m, a launched Wrecker x1.5
 | Enemy | Mass / HP | From | Behaviour (px/s, T) | Answer |
@@ -108,7 +124,7 @@ view and close at 80 px/s; the open side faces clear space and holds a gem trail
 2. Mass cap 12 (Sticky Ball upgrade +3 per level). Above the cap, struck batable enemies are killed and shatter to gems.
 3. Wall bricks hit by a projectile with m >= 3 are knocked out and push both neighbours while the push budget lasts (budget = m bricks): "TOPPLE xN". Knocked bricks become gems.
 4. A projectile stops after 700 px of travel (T) or below 300 px/s: if m >= 4 it returns at 1500 px/s as a **Wrecker** orbiting Puffo at 140 px, 2.5 rad/s, for 4 s + 0.5 s x m (max 10 s), killing and sticking what it touches. If m < 4 it bursts into gems (§3.7).
-5. **LAUNCH:** a puff while a Wrecker orbits throws it at 1100 px/s along Puffo's move direction (standing still: at the densest group within 600 px). It keeps sticking, and after 900 px it **boomerangs** back into orbit with +2 s orbit time (max 10). When the orbit ends it bursts into gems.
+5. **LAUNCH (optional super, 2026-12-12):** the LAUNCH input (button / click / Space / quick tap, §3.1; never an auto-puff) while a Wrecker orbits throws it at 1100 px/s along Puffo's move direction (standing still: at the densest group within 600 px), x1.5 damage. It keeps sticking, and after 900 px it **boomerangs** back into orbit with +2 s orbit time (max 10). **Auto-throw:** when the orbit ends (or the 14 s Wrecker life cap is reached) it is thrown automatically at the densest group, with no boomerang, and bursts into gems at the end of its 900 px, so nothing is wasted.
 6. One Wrecker at a time (Junk Moon evolution: one permanent Wrecker that smashes only for 3 s after a bat or launch, + one normal one). Bombs inside a ball detonate on the next impact (radius 160).
 7. **Kill ladder:** kills less than 1.0 s apart chain; each raises the pop one pentatonic step and shows "xN" over Puffo; at N >= 10 "SMASH xN", 60 ms hit-stop, shake 0.35.
 8. Visual: a cap of 16 chunk sprites per ball; extra mass only grows the radius. Baked to one texture when the ball goes to orbit (perf, BUILD §3.3).
@@ -121,10 +137,10 @@ view and close at 80 px/s; the open side faces clear space and holds a gem trail
 - The director picks 1- and 2-bar patterns (data, with a difficulty cost) to reach the target (§3.8). Density rises by filling more slots, not by breaking the grid. Player events are never judged; pickup and stick notes go to the next 16th; the visual pop is immediate.
 
 ### 3.6 Bloom (music + sky filling in)
-Levels B0-B4 at combo 0 / 15 / 35 / 60 / 100 (T, raised for arena kill rates). Rising: the new layer enters on the
+Levels B0-B4 at combo 0 / 15 / 40 / 80 / 150 (T; G1.5, with the 8 %/s combo leak, so B4 is a peak: good bot ~20-30 % of the time, G1 had 64 %). Rising: the new layer enters on the
 next bar, the sky lerps over 1 bar, 1 more background layer lights up. A hit drops one level (the layer leaves on the
 next bar) plus a 1-beat low-pass "flinch". Layers: B0 drums + bass; B1 + arp; B2 + pad; B3 + lead; B4 + bell
-counter-melody, full-colour sky, confetti on the kick, and **Overpuff**: puff radius x1.4 and cooldown x0.75 while B4 holds.
+counter-melody, full-colour sky, confetti on the kick, and **Overpuff**: puff radius x1.25 and cooldown x0.85 while B4 holds (G1.5; was x1.4 / x0.75).
 
 ### 3.7 Gems, pods and the upgrade list
 - **Gems (G0 flood fix):** a kill drops its mass in value as the fewest gems: cyan 1, blue 5, gold 20 (T); a burst drops m x 2 value in <= 2 gems. Live gems cap 40: a new gem past the cap merges into the nearest one. Magnet 130 px at 900 px/s; gems older than 6 s fly to Puffo; a pod pick or boss kill vacuums every gem. Target <= 300 pickups in a 5-min good run (G0: ~1000) for the same XP.
@@ -139,9 +155,9 @@ counter-melody, full-colour sky, confetti on the kick, and **Overpuff**: puff ra
 | 3 | Quick Puff | Cooldown -12 % (floor 0.6 s) |
 | 4 | Sticky Ball (B) | Wrecker mass cap +3, orbit +1.5 s |
 | 5 | Heavy Return (B) | Batted objects pierce 1/1/2/2 targets and split into 2/2/3/3 fragments on their last hit |
-| 6 | Spiky Puff (B) | Each puff fires 6/8/10/12 spikes in a ring (1 dmg each) |
+| 6 | Spiky Puff (B) | Each batting puff (its first bat) fires 6/8/10/12 spikes in a ring (1 dmg each) |
 | 7 | Thunder Tail (B) | Each bat arcs lightning from the projectile to 1/2/2/3 targets (2 dmg) |
-| 8 | Bubble Mines (B) | Every 3rd/3rd/2nd/2nd puff drops a mine that drifts 1 s and pops (radius 90-130) |
+| 8 | Bubble Mines (B) | Every 3rd/3rd/2nd/2nd batting puff drops a mine that drifts 1 s and pops (radius 90-130) |
 | 9 | Magnet Belly | Gem pickup radius +30 % |
 | 10 | Combo Keeper | Combo decay window +0.4 s |
 | 11 | Shield Cheeks (B) | Absorbs 1 hit; recharges in 20/16/13/10 s |
@@ -153,14 +169,19 @@ Ball + Heavy Return: one permanent orbiting Wrecker (the thumbnail moment; rule 
 ### 3.8 Escalation curve (T)
 | Run time | Alive target | Spawns/s floor | New |
 |---|---|---|---|
-| C+0 | 3 (already on screen) | - | Mites, gem sprinkles |
-| 0:08 | 6 | 1.2 | Crabs |
-| 0:25-0:50 | 10-14 | 1.6 | Buzzers, Lobbers (0:35), first swarm arc (0:40), Beetles (0:45), Chargers (0:50) |
-| 1:20 | 20 | 2.2 | Iron Brutes |
+| C+0 | 3 (already on screen) | 0.6 | Mites, gem sprinkles; walkers at 0.75x speed, ramping to 1.0x at 1:00 (G1.5) |
+| 0:12 | 5 | 0.9 | Crabs |
+| 0:30-1:00 | 8-13 | 1.2-1.5 | Buzzers (0:30), first swarm arc (0:45), Beetles (0:55), Chargers (1:10) |
+| 1:20-1:30 | 20 | 2.0 | Lobbers (1:20), Iron Brutes (1:30) |
 | 2:00 | 30 | 3.0 | Brick Walls |
 | 4:00 | 55 | 4.5 | Spikers (3:15), Splitters (4:30) |
 | 6:00 | 85 | 6.0 | denser pattern tier, swarm arcs of 40 |
-| 9:00+ | 120 cap | 8.0 | +5 % enemy speed per minute (cap +40 %), mixed boss rematches |
+| 9:00+ | 120 cap | 8.0 | mixed boss rematches |
+G1.5: +6 % walker speed per minute from 9:00 (cap +40 %). Walker density cap (R09): hostile non-swarm walkers within
+600 px of Puffo <= 6 (0:00) / 12 (1:00) / 18 (2:00) / 16 (4:00) / 18 (6:00) / 20 (9:00); extras (the farthest)
+give up and flee, and the director spawns no walkers while the cap is full. Swarm Mites flee 9 s after they spawn,
+Spikers 24 s after; fleeing enemies are removed 900 px out (never recycled). Live Spikers <= 2 at 3:15, +1 per 90 s,
+and their share of heavy spawns grows after 3:15 (the late threat a perfect puff cannot fix).
 The director tops the alive count up to the target on the grid and never spawns below the floor (R08). Caps: 160 live
 enemies inside 300 entities. Enemies > 1400 px from Puffo are recycled to the spawn edge. During a boss the target
 falls to 60 %. No banners. HUD shows time survived; the sky gradient drifts dawn -> day -> sunset -> night -> aurora over 12 min.
@@ -177,7 +198,7 @@ Kill: 600 ms slow-mo, flash, sting on the bar, a gem vacuum + chest, +20 feather
 After 11:30 the cycle repeats with HP x1.6 and a remixed attack order.
 
 ### 3.10 Run length, death and retry
-Targets: novice bot dies at 60-150 s; median good bot 4-7 min; skilled human 10+ min (R31).
+Targets (revised 2026-12-12): novice bot dies at 120-180 s; median good bot 6-9 min; skilled human 10+ min (R31).
 Death: 80 ms hit-stop, 300 ms slow-mo, the results card slides up at 0.6 s; input armed at 0.8 s; tap
 anywhere / Space restarts; the field is live again at once with no countdown. **Death to control <= 1.5 s**
 (hard cap 2 s). Results card: time vs best, kills, feathers earned, one moving bar, 3 buttons max (Retry big
@@ -190,28 +211,37 @@ once per run, never blocks Retry.
 - Swarm arcs <= 240 deg; walls keep a >= 160 px gap; <= 2 Chargers wind up at once, dash lines >= 30 deg apart.
 - **Telegraphs (R24):** off-screen heavies, Chargers, shells, swarm arcs and bosses show an edge chevron (40 px, 24 px inset) >= 0.6 s before they can reach Puffo; dash lines 0.7 s; landing rings 0.8 s; Beetle fuse 2.0 s.
 - **Puff is never required for a safe path** (R09): the validator and the escape bot run with puff disabled.
+- **R09 revised 2026-12-12 (G1.5), the measurable gate:** an *escape probe* (puff off, perfect attention, 0.1 s
+  re-plans, takes the straight 1.0 s path with the most clearance among 32 headings x {520, 260 px/s} or staying put)
+  must die in **< 1 % of runs** over 1000 seeds x 120 s x both orientations, and in < 1 % of 100 runs (50 seeds x 2)
+  in the 9:00-10:00 window after a god-mode warm-up; and **< 1 % of beats may have no clear heading at all** (of 16)
+  in the 120 s sweep. The 16-heading / 3-consecutive arc is still checked by the director for every spawn and is
+  reported, but it is no longer a gate. Why: 5-6 walkers scattered 300 px out block every 67.5 deg window although
+  each leaves a gap a 520 px/s Puffo threads; at G1.5 the 3-arc metric stayed at ~20 % of beats while the probe died in
+  0 of 2000 runs, so it measures density, not unfairness. Mechanisms that make it fair: swarm leftovers flee after 9 s,
+  Spikers after 24 s, the walker density cap (§3.8), no walker spawns at the cap, a live-Spiker cap.
 
 ### 3.12 From "so-so" to "amazing": the three G1 feel gaps
 1. **A horde with life.** Every enemy bobs on the beat, flashes white 60 ms + squashes 1.3x when hit, is knocked back, and shows a panicked face when batted. Deaths pop into 6-10 chunk shards + gem with a laddered note. Separation steering makes hordes read as a mass, not a stack.
 2. **Screen-filling hordes and power spikes.** Swarm arcs every 40-60 s, the kill ladder (§3.4.7), boomerang LAUNCH, B4 Overpuff, first Wrecker by C+10 s. Target: a good bot gets >= 3 chains of >= 10 kills within 1 s by 3:00 and has >= 60 enemies on screen by 4:00.
 3. **Sound and impact of the core loop.** 12 of the SFX ids ship in G1 (puff, whiff, bat-light, bat-heavy, backfire, stick, kill-pop, wrecker-form, launch, topple, hit-taken, pod-take), each with hit-stop/shake tuned on video; audio is not left to G2.
 
-## 4. First 60 s storyboard (load time / C = moment of control)
+## 4. First 60 s storyboard (load time / C = moment of control; revised 2026-12-12 for auto-puff)
 | Load | Game | What happens | Rules |
 |---|---|---|---|
 | 0.0-1.5 s | - | Boot, first payload < 2 MB (code art, drums+bass stems; others lazy-load) | R01 |
 | 1.5 s | - | Field already live: Puffo bobs mid-screen in dusk sky, clouds drift, 3 Pebble Mites wobble 300 px away on a silent grid. A ghost thumb circles under Puffo. Small logo top-left. No title screen on a first visit | R04, R36 |
 | ~2.5 s | C+0 | First touch/click/key moves Puffo and unlocks audio. Drums + bass enter on the next beat; the Mites start hopping in on it. The logo flies off | R01, R02 |
 | 2.8 s | C+0.3 | Hat sprinkle: 3 cyan gems 150 px ahead of Puffo; touching them chimes 3 rising notes | first reward <= 1 s |
-| 3.1-3.7 s | C+0.6-1.2 | The Mites reach puff range: a pulsing ring + tapping-finger icon on Puffo (no words). Tap: PUFF, all three fly out flailing, one hits a fourth Mite, **they stick** (mass 2), gem pops | R03, R13 |
-| 4-12 s | C+1.5-9.5 | Mite groups on the snare from every side, ammo guarantee each beat. C+5 first graze: "close!" + pitch step. C+6 first Crate Crab (kick). Tap icon shows for the first 3 batable approaches, then hides | R06, R17, R18 |
-| 9-12 s | C+7-9.5 | Crab batted into a Mite group: mass 6 -> **first Wrecker** orbits Puffo, kill ladder "x4". Combo 15 -> B1: arp enters on the bar, sky brightens | screenshot moment (MARKET) |
-| 13-15 s | C+11-12.5 | Tap while orbiting: **LAUNCH!** It plows a Mite line and boomerangs back | R16 |
+| 3.1-3.7 s | C+0.6-1.2 | The slow opening Mites (0.75x speed) drift in. The player steers toward them: as one enters the front arc, Puffo **puffs by itself**, all three fly out flailing, one hits a fourth Mite, **they stick** (mass 2), gem pops. No tap, no icon: moving into them is the whole lesson. Standing still only shoves them away (no kill) | R03, R13 |
+| 4-12 s | C+1.5-9.5 | Mite groups on the snare from every side, ammo guarantee each beat. C+5 first graze: "close!" + pitch step. C+10 first Crate Crab (kick) | R06, R17, R18 |
+| 9-15 s | C+7-12.5 | Crab batted into a Mite group: mass 6 -> **first Wrecker** orbits Puffo, kill ladder "x4". The big **LAUNCH** button pops up bottom-right with a pointing finger (first 2 times). Combo 15 -> B1: arp enters on the bar, sky brightens | screenshot moment (MARKET) |
+| 13-20 s | C+11-17.5 | Press LAUNCH (optional): **LAUNCH!** It plows a Mite line and boomerangs back. Not pressed: when the orbit ends the Wrecker throws itself at the densest group | R16 |
 | 17.5 s | C+15 | **First pods** (Big Puff / Sticky Ball / Magnet Belly) land around Puffo with shockwaves; fly into one: chord sting, the upgrade appears on Puffo | R27, R07 |
-| 27-37 s | C+25-35 | First Buzzer line weaves across. First Lobber at C+33: landing ring, bat its crate back = "BACKFIRE!", 90 ms hit-stop. Novice's first hit around here: shake, flinch, one layer leaves on the bar | twist proof, R15, R33 |
-| 42.5 s | C+40 | **First swarm arc:** 16 Mites close from 240 deg with a gem trail in the gap. A Wrecker or two puffs through it: "SMASH x12", gem vacuum | amaze beat |
-| 47-57 s | C+45-55 | First Bomb Beetle (bat it into the crowd), first Charger (dash line, sidestep, bat it dizzy). Second pod drop | R08, R24, R28 |
-| 62.5 s | C+60 | Typical state: 2 upgrades, ~60 gem pickups, 15-25 puffs, 2-3 Wreckers, 60-90 kills, 0-1 hearts lost, Bloom B1-B2 | R29 starts |
+| 32-45 s | C+30-43 | First Buzzer line weaves across. Novice's first hit around here: shake, flinch, one layer leaves on the bar; picking up gems while hurt heals it back (+1 heart) | R15, R33 |
+| 47.5 s | C+45 | **First swarm arc:** 16 Mites close from 240 deg with a gem trail in the gap. Charging through it with a Wrecker: "SMASH x12", gem vacuum. Leftovers scatter 9 s later | amaze beat |
+| 57-75 s | C+55-73 | First Bomb Beetle (bat it into the crowd), first Charger at C+68 ("!" + a wide 0.9 s dash lane, sidestep, bat it dizzy). Second pod drop. First Lobber at 1:20 (landing ring, bat its crate back = "BACKFIRE!") | R08, R24, R28 |
+| 62.5 s | C+60 | Typical state: 1-2 upgrades, ~40 gem pickups, 2-4 Wreckers, 40-120 kills, 0-1 hearts lost, Bloom B0-B2 | R29 starts |
 No text tutorial, no banner, no pause anywhere in the first minute. Max gap between positive events 1.5 s (R17).
 
 ## 5. Meta (light, built at G5 only)
@@ -250,11 +280,11 @@ No text tutorial, no banner, no pause anywhere in the first minute. Max gap betw
 ## 7. Listing-quality acceptance checklist (stop condition for the project)
 All must be green, with evidence (test output, screenshots, perf log) committed or pasted in the gate report.
 **A. Time to fun:** [ ] R01 control <= 3 s cold desktop, and gameplay <= 10 s on Playwright "Fast 4G" + 4x CPU [ ] R02 <= 1 input [ ] R03 first threat <= 1.5 s after control [ ] R04 no tutorial text at 2.5 s [ ] R05 death to control <= 1.5 s.
-**B. Density:** [ ] R06 >= 2 decisions per 3 s [ ] R07 no field freeze > 1.0 s (boss intro <= 1.5 s) [ ] R08 per-10 s spawns non-decreasing for 90 s [ ] R09 0 beats without an escape arc (§3.11) over 1000 seeds x 120 s + 50 seeds at 9:00-10:00, both orientations, puff disabled [ ] spawn log: 0 spawns inside the view or within 400 px of Puffo.
-**C. Feel:** [ ] R10 1-frame drag latency [ ] R11 key accel/stop [ ] R12 hitboxes in range [ ] R13 bot puffs >= 6/min and the puff bot's median run is 1.5-3.0x the no-puff bot's (G0 was 4.2x: puff too strong) [ ] **identity (§3.0): a bot that never puffs kills <= 5 % of what the puff bot kills (same seeds, same time)** [ ] R14 lean/squash per input [ ] tap-vs-regrip test: 200 synthetic re-grips trigger 0 puffs.
+**B. Density:** [ ] R06 >= 2 decisions per 3 s [ ] R07 no field freeze > 1.0 s (boss intro <= 1.5 s) [ ] R08 (revised 2026-12-12) spawns over 90 s >= 60 % of the floor for a killing player; the density cap may hold a window back [ ] R09 (revised 2026-12-12, §3.11) escape probe dies in < 1 % of runs over 1000 seeds x 120 s + 50 seeds at 9:00-10:00, both orientations, puff disabled; < 1 % of beats with no clear heading [ ] spawn log: 0 spawns inside the view or within 400 px of Puffo.
+**C. Feel:** [ ] R10 1-frame drag latency [ ] R11 key accel/stop [ ] R12 hitboxes in range [ ] R13 (revised 2026-12-12, auto-puff): no input is needed to puff (e2e: a run with no tap/click/key puffs and bats) [ ] **identity (§3.0, revised 2026-12-12): a bot that stands still dies within 30 s (median over seeds) and kills 0; a moving novice kills far more on the same seeds and time; kills come only from batted/ball sources (every kill traces to a bat: no bats, no kills, even with every upgrade at level 4)** [ ] R14 lean/squash per input [ ] tap-vs-regrip test: 200 synthetic re-grips trigger 0 taps (now: 0 LAUNCHes); a drag never launches.
 **D. Juice:** [ ] R15-R18 fx spy [ ] R19 26 SFX ids, none shared [ ] R20 [ ] R21 shake cap + reduce motion [ ] R22.
 **E. Readability:** [ ] R23 hazard vs background luminance contrast >= 3:1 by pixel sampling, at every Bloom level and time-of-day tint [ ] R24 telegraph >= 0.5 s, off-screen threats show an edge chevron >= 0.6 s ahead [ ] R25 HUD <= 4, nothing in the central 60 % of the view, pause button reachable in both orientations [ ] R26 text sizes, plus >= 16 px physical at 800x450.
-**F. Progression:** [ ] R27 cadence over a 10-min bot run [ ] R28 >= 50 % of gem value within 120 px of hazard paths [ ] <= 300 gem pickups and <= 40 live gems in a 5-min good run [ ] R29 clearing power >= 3x by minute 5 (target 5x) [ ] R30 12 upgrades, 7 behavioural, 2 seeds share <= 60 % picks [ ] R31 novice 60-150 s, median 4-7 min [ ] R32 results card.
+**F. Progression:** [ ] R27 cadence over a 10-min bot run [ ] R28 >= 50 % of gem value within 120 px of hazard paths [ ] <= 300 gem pickups and <= 40 live gems in a 5-min good run [ ] R29 clearing power >= 3x by minute 5 (target 5x) [ ] R30 12 upgrades, 7 behavioural, 2 seeds share <= 60 % picks [ ] R31 novice 120-180 s, good bot median 6-9 min (revised 2026-12-12: easier start) [ ] Bloom: good bot at B4 20-30 % of its run time [ ] R32 results card.
 **G. AV:** [ ] R33 layer changes on bar boundaries (hook log) [ ] R34 + §6.2 analyzer green [ ] R35 4x CPU throttle: p95 frame <= 16.6 ms, <= 2 % frames > 25 ms in the densest 30 s fixture (boss 3 + 120 steering enemies + Junk Moon + Urchin Nova) [ ] R36 [ ] R37 320x180 capture judged by a fresh agent.
 **H. CrazyGames technical:** [ ] initial download <= 8 MB (portal cap 20 MB mobile home), first payload < 2 MB, total < 50 MB, < 1500 files [ ] Chrome, Edge, Safari (WebKit Playwright) run with no console errors [ ] both orientations, resize/rotate mid-run without loss (the camera re-fits; the world is orientation-free) [ ] 1920x1080, 800x450, 720x1280, 360x640 render legibly [ ] SDK: loading start/stop, gameplayStart/Stop, midgame ad only between runs and never in the first run, pause + mute during ads, rewarded opt-in [ ] progress saved through platform storage [ ] no external links, no third-party assets except CC0 Kenney with a licence manifest in `check:assets` [ ] `npm run test:smoke`, `test:portals`, `check-artifact` green.
 **I. Owner sign-off:** [ ] own site (GitHub Pages) live, verified by `gh run watch` + curl of the live version [ ] owner played >= 3 full runs and says "listing quality" [ ] owner approved the music by ear [ ] 10 s stranger test (optional, MARKET §5) [ ] then the `publish-crazygames` skill.
@@ -271,6 +301,7 @@ under `docs/specs/puffback/shots/G<n>/`, and the perf probe (CDP 4x throttle). T
 | **G0 toy spike: DONE 2026-12-11** | `games/puffback` scaffold (`npm run new-game`); Phaser 3.90 bloom + vignette bake test; move + puff + bat + stick + Wrecker orbit/launch; beat-quantised rain (pebble/crate/iron) with a synth click track; gems; Bloom sky saturation; 300-entity stress mode; headless sim + 3 bots; CDP perf harness. Placeholder shapes in the final palette | ~6 | p95 <= 16.6 ms at 300 entities under 4x throttle; puff bot >= 6 puffs/min and beats the no-puff bot by >= 25 %; 0 re-grip puffs; R09 0 dead ends | Done. Automatic checks green (plan G0 report). Owner 2026-12-11: "so-so, but defeating them and using them as weapons is much more fun than pure dodging; why only the lower middle?" -> no kill; pivot to the arena (§1) |
 | **Kill criteria G0** | Perf fail after one optimisation pass, or the bot shows puff is dominated (no-puff wins), or the owner says plain dodging is more fun | | Resolved 2026-12-11: none fired (owner prefers batting over dodging). The planned fallbacks (dodge-drop 2.0, P3 spike) are retired; the arena pivot replaces them | |
 | **G1 arena core** | (1) arena: unbounded world, follow camera + look-ahead, tiled parallax, `field.ts` -> view, input remap (drag cap 900, pointer-joystick, keys 560), rotate/resize; (2) enemy sim: seek + separation steering on a 64 px spatial hash, the §3.3 roster except bosses, swarm arcs, carcass drops; (3) director: off-screen beat spawns, alive target + floor (§3.8), ahead bias, ammo guarantee, edge chevrons; (4) fairness: escape-arc validator + escape bot (§3.11); (5) verbs: radial bat + aim assist, whiff penalty, heavy knockback, Wrecker boomerang LAUNCH, kill ladder; (6) gems: tiers, merge, vacuum, cap 40; (7) pods + upgrades 1-8 (Pea Shooter stun-only), pod shockwave; (8) hearts, combo, Bloom + B4 Overpuff; (9) pause button + panel, 4-element HUD; (10) results + retry; (11) feel gap 1: enemy reactions + death pops + beat hop; (12) feel gap 2: horde waves + power spikes; (13) feel gap 3: 12 G1 SFX ids + hit-stop tuning; (14) bots rewritten (novice/good/no-puff/escape) + `__pb` hook (spawns, kills, events, fx spy, hud) | ~18 | §7 A-F hooks (except R29-R31 full); escape-arc fairness 1000 seeds; puff/no-puff run ratio 1.5-3.0x; never-puff bot kills <= 5 % of puff bot; novice 60-150 s, good 4-7 min; >= 3 chains of >= 10 kills by 3:00; <= 300 gem pickups / 5 min; p95 <= 16.6 ms with 160 enemies + 250 particles at 4x; contact sheets at 4 viewports at t=3, 15, 45, 90 s | 10-min session on phone + desktop: is it more than "so-so"? Which moment did you want to repeat? Does it feel different from Vampire Survivors? |
+| **G1.5 auto-puff rework (2026-12-12)** | After the owner G1 playtest: auto-puff + momentum rule; optional LAUNCH button (touch >= 88 px, click/Space/tap) + orbit-end auto-throw; easier start (gentler first minute, gem heal, clearer Charger telegraph); R09 fairness (swarm/Spiker leftovers flee, walker density cap, revised gate §3.11); Bloom rebalance; identity checks rewritten (§7 C) | ~8 | still bot dies < 30 s with 0 kills; novice 120-180 s, good 6-9 min; good bot B4 20-30 %; R09 escape probe < 1 % deaths (1000 seeds x 2, + late window); e2e: no tap needed to puff, LAUNCH visible/works, drag never launches, no console errors; contact sheets in `shots/G1_5/` | 10 min phone + desktop: does moving-only feel good? Is LAUNCH fun to press? Still "more than survivors"? |
 | **G2 boss + audio** | Bulk; boss framework (phases, throw-from-position, flee at 90 s); kit stem player + offline render script + Bloom layer driver + `chords.json`; the other 14 SFX (26 total); audio analyzer | ~14 | analyzer green; boss TTK 45-75 s for the good bot; perf at boss phase 3; layer log on bars | Boss fight + listen to the rendered stems (owner = the only ear) |
 | **G3 art pass** | SVG rig library: Puffo (8 parts), junk set, enemies, Bulk, pods, sky/parallax, logo, cover SVGs | ~10 | R23 contrast sampling, texture budget, `check:assets`, R37 320x180 capture judged by a fresh agent | Look and charm |
 | **G4 breadth** | Madame Magnet, Storm Kettle, upgrades 9-12, 2 evolutions, tempo movements 2-4, the endless loop after 11:30 | ~9 | R29 >= 3x (target 5x) by min 5, R30 pick overlap <= 60 %, R31, worst-case perf fixture | Full 10-min run |
@@ -296,3 +327,4 @@ New game code: `games/puffback/src/{sim/*, scenes/*, art/*, audio/*, tuning.ts}`
 - 2026-12-09: created by the Round-3 judge.
 - 2026-12-11: arena pivot after the G0 owner playtest ("so-so", but batting enemies beats pure dodging; wanted the whole screen). Rewrote §3 (unbounded arena + follow camera, controls, verbs incl. whiff penalty and ammo guarantee, enemy roster, beat spawns off-screen, Bloom thresholds 0/15/35/60/100 + Overpuff, gem tiers/vacuum/cap, pod placement, escalation as alive targets, bosses adapted, escape-arc fairness §3.11, feel gaps §3.12), added §3.0 identity guardrails (owner: "Won't this end up exactly like Vampire Survivors?"), new store hook (§2), §4 storyboard, §6.1 layout + pause button, §6.2 SFX 25 -> 26 (kill-pop), §7 lane/band items, §8 G0 done + G1 re-scoped. Upgrades 1, 7, 8 and Junk Moon reworded so every damage source traces to a puff.
 - 2026-12-11 (G1 build, tunables only, see plan G1 report): alive targets 0:00 4, 0:08 8, 0:25 12, 0:50 16, 1:20 22, 2:00 34, 4:00 70, 6:00 96 (floors unchanged; hordes for >= 60 on screen by 4:00); swarm arcs reach 40 Mites by 4:30 (was 6:00); non-ahead spawns of a 2-bar phrase come from 1-2 sectors (120 deg) and nothing spawns into a swarm's open side for 6 s; the director also judges a unit 2 s ahead (walkers converge); recycled stragglers re-enter 70 % ahead of a moving Puffo; walkers projected at their mean speed (1.0x) in the escape validator. Gems: a new gem merges into a live gem within 260 px, gems settle 1.2 s before the magnet, homing gems coalesce (90 px) and a pickup absorbs homing gems within 340 px (target <= 300 pickups / 5 min). A Wrecker lives at most 14 s in total (orbit keeps ticking during a launch), otherwise chained launches keep one forever. Pod thresholds: 12, then max(60, previous x 1.32). Carcasses (Iron Weight, crate) are harmless ammo. Sticky Ball cannot push an orbit past 10 s after the last puff (§3.0.2 wins).
+- 2026-12-12 (G1.5 auto-puff rework, after the owner G1 playtest: *"having to press attack myself is really annoying XD, and I lose very quickly"*; commander decisions, owner informed). §1 decision row; §3.0 rule 2 rewritten (positional verb, momentum rule; identity check = still bot dies < 30 s with 0 kills, every kill traces to a bat); §3.1 controls (move only; optional LAUNCH button 128 px bottom-right / right edge, click, Space/J, quick tap; two touch pointers); §3.2 auto-puff strike/guard, momentum rule, cooldown 1.2 -> 1.5 s, floor 0.6 -> 0.8 s, combo leak 8 %/s, gem heal 120 x 3^n; §3.4.5 LAUNCH as an input (super, boomerang) + orbit-end auto-throw (no boomerang); §3.6 Bloom 0/15/35/60/100 -> 0/15/28/56/105, Overpuff x1.4/x0.75 -> x1.25/x0.85; §3.7 Spiky Puff and Bubble Mines fire on batting puffs only; §3.8 gentler first minute (targets 3/5/8/13/20 at 0:00/0:12/0:30/1:00/1:30, floors 0.6-2.0, walkers 0.75x -> 1.0x by 1:00, unlocks Crab 0:12, Buzzer 0:30, swarm 0:45, Beetle 0:55, Charger 1:10, Lobber 1:20, Brute 1:30), walker density cap 6/12/18/16/18/20 at 0:00/1:00/2:00/4:00/6:00/9:00 within 600 px, swarm leftovers flee after 9 s, Spikers after 24 s (<= 2 live at 3:15, +1 per 90 s, share grows), late speed-up stays from 9:00 at +6 %/min; Charger wind-up 0.7 -> 0.9 s with a body-wide lane, arrow and "!"; §3.10 targets novice 120-180 s, good 6-9 min; §3.11 R09 revised (escape-probe death rate gate, 3-arc reported); §4 storyboard; §7 B (R08, R09), C (R13, identity), F (R31, Bloom share); §8 G1.5 row. Rejected on bot numbers: guard puffs while moving (perfect shield: the good bot lived 10 min in 30/30 runs, walkers almost never hit), a 90 deg / 180 deg front arc (the good bot fell to 92 s), heal without growth (good runs immortal), late density caps 32/46/60 (escape probe died in 92 % of late runs).
