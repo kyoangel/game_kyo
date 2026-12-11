@@ -5,8 +5,8 @@ import {
 } from '../tuning.ts';
 import { bloomLevel, World, type Ent, type SimEvent, type SimInput } from './world.ts';
 
-/** A quiet world: no director spawns, Puffo at (0, 0). */
-const quiet = (seed = 1) => new World({ seed, director: false, opening: false });
+/** A quiet world: no director spawns, Puffo at (0, 0), manual puffs only (auto-puff is covered in autopuff.test.ts). */
+const quiet = (seed = 1) => new World({ seed, director: false, opening: false, autoPuff: false });
 function run(w: World, seconds: number, input: SimInput | ((w: World) => SimInput) = {}): SimEvent[] {
   const ev: SimEvent[] = [];
   const n = Math.round(seconds / SIM_DT);
@@ -208,7 +208,7 @@ describe('sticking and the Wrecker (§3.4)', () => {
     run(w, 2.0);
     expect(w.wrecker?.ballState).toBe('orbit');
     const left = w.wrecker!.orbitLeft;
-    const ev = run(w, SIM_DT, { kx: 1, puff: true });
+    const ev = run(w, SIM_DT, { kx: 1, launch: true });
     expect(types(ev)).toContain('launch');
     expect(b.ballState).toBe('launch');
     expect(Math.hypot(b.vx, b.vy)).toBeCloseTo(LAUNCH_SPEED, 0);
@@ -261,16 +261,23 @@ describe('kill ladder, combo, Bloom (§3.4.7, §3.6)', () => {
     expect(smash?.n).toBe(10);
     expect(smash?.hitstopMs).toBe(60);
   });
-  it('Bloom levels at combo 0/15/35/60/100; B4 = Overpuff (radius x1.4)', () => {
-    expect(BLOOM_THRESHOLDS).toEqual([0, 15, 35, 60, 100]);
+  it('Bloom levels at combo 0/15/28/56/105 (G1.5); B4 = Overpuff (radius x1.25); the combo leaks 8 %/s', () => {
+    expect(BLOOM_THRESHOLDS).toEqual([0, 15, 28, 56, 105]);
     expect(bloomLevel(14)).toBe(0);
     expect(bloomLevel(15)).toBe(1);
-    expect(bloomLevel(100)).toBe(4);
+    expect(bloomLevel(105)).toBe(4);
     const w = quiet();
-    w.combo = 100;
+    w.combo = 120;
     w.step({});
     expect(w.bloom).toBe(4);
-    expect(w.puffRadius).toBeCloseTo(PUFF_RADIUS * 1.4);
+    expect(w.puffRadius).toBeCloseTo(PUFF_RADIUS * 1.25);
+    // with kills every second (never idle 2 s), B4 still fades when the kill rate cannot feed the leak
+    w.combo = 120;
+    for (let i = 0; i < 60 * 4; i++) {
+      w.step({});
+      if (i % 60 === 0) w.comboIdle = 0;
+    }
+    expect(w.combo).toBeLessThan(105);
   });
   it('a graze (in < 30 px, out >= 60 px, no contact) adds combo once per 2 s', () => {
     const w = quiet();
@@ -307,7 +314,7 @@ describe('hearts (§3.2)', () => {
     w.step({});
     w.spawnEnemy('mite', 0, 0);
     run(w, 0.05);
-    expect(w.combo).toBe(15);
+    expect(w.combo).toBeCloseTo(15, 0);
   });
 });
 
@@ -376,15 +383,20 @@ describe('upgrades (§3.7)', () => {
     expect(w.stats.kills).toBe(0);
     expect(w.stats.peaHits).toBeGreaterThan(5);
   });
-  it('Spiky Puff fires a ring of spikes; Bubble Mines drop on every 3rd puff; Thunder arcs on a bat', () => {
+  it('Spiky Puff fires a ring of spikes on a bat; Bubble Mines drop on every 3rd batting puff; Thunder arcs on a bat', () => {
     const w = quiet();
     w.levels.spiky = 1;
+    puff(w);
+    expect(w.ents.filter((e) => e.type === 'spike').length).toBe(0);
+    run(w, 2);
+    w.spawnEnemy('crate', 60, 0);
     const ev = puff(w);
     expect(w.ents.filter((e) => e.type === 'spike').length).toBe(6);
     expect(types(ev)).toContain('puff');
     const w2 = quiet();
     w2.levels.mines = 1;
     for (let i = 0; i < 3; i++) {
+      w2.spawnEnemy('crate', w2.player.x + 60, w2.player.y);
       puff(w2);
       run(w2, 2);
     }
@@ -398,7 +410,7 @@ describe('upgrades (§3.7)', () => {
     expect(ev3.filter((e) => e.type === 'thunder').length).toBe(2);
   });
   it('identity (§3.0): with no puff in the last 10 s nothing Puffo owns can kill', () => {
-    const w = new World({ seed: 9, god: true });
+    const w = new World({ seed: 9, god: true, autoPuff: false });
     w.levels.spiky = 4;
     w.levels.mines = 4;
     w.levels.thunder = 4;

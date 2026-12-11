@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MASS_CAP, ORBIT_MAX_S, PUFF_COOLDOWN, PUFF_COOLDOWN_FLOOR, PUFF_RADIUS } from '../tuning.ts';
+import { MASS_CAP, ORBIT_MAX_S, PUFF_COOLDOWN, PUFF_COOLDOWN_FLOOR, PUFF_RADIUS, OVERPUFF_RADIUS } from '../tuning.ts';
 import { mulberry32 } from './rng.ts';
 import { FIRST_OFFER, emptyLevels, massCap, makeOffer, orbitTime, puffCooldown, puffRadius, UPGRADES, type UpgradeId } from './upgrades.ts';
 
@@ -31,15 +31,15 @@ describe('upgrades 1-8 (+ Magnet Belly for the curated first offer)', () => {
     lv.spiky = 3;
     expect(makeOffer(mulberry32(2), lv, 5)).toEqual(['spiky']);
   });
-  it('puff radius / cooldown math, Overpuff, the 0.6 s floor', () => {
+  it('puff radius / cooldown math, Overpuff, the cooldown floor', () => {
     const lv = emptyLevels();
     expect(puffRadius(lv, false)).toBe(PUFF_RADIUS);
     lv.bigpuff = 2;
     expect(puffRadius(lv, false)).toBeCloseTo(PUFF_RADIUS * 1.3);
-    expect(puffRadius(lv, true)).toBeCloseTo(PUFF_RADIUS * 1.3 * 1.4);
+    expect(puffRadius(lv, true)).toBeCloseTo(PUFF_RADIUS * 1.3 * OVERPUFF_RADIUS);
     expect(puffCooldown(lv, false)).toBe(PUFF_COOLDOWN);
     lv.quickpuff = 4;
-    expect(puffCooldown(lv, false)).toBeCloseTo(PUFF_COOLDOWN * 0.52);
+    expect(puffCooldown(lv, false)).toBeCloseTo(Math.max(PUFF_COOLDOWN_FLOOR, PUFF_COOLDOWN * 0.52));
     expect(puffCooldown(lv, true)).toBe(PUFF_COOLDOWN_FLOOR);
   });
   it('Sticky Ball raises the mass cap and orbit time', () => {

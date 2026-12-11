@@ -39,12 +39,28 @@ export const LEAN_MAX_DEG = 14;
 
 // --- Puff / bat (§3.2) ---
 export const PUFF_WINDOW = 0.3;
-export const PUFF_COOLDOWN = 1.2;
-export const PUFF_COOLDOWN_FLOOR = 0.6;
+export const PUFF_COOLDOWN = 1.5;
+export const PUFF_COOLDOWN_FLOOR = 0.8;
 /** A puff that touches nothing: the next puff is possible this long after it (G0 concern 2). */
 export const WHIFF_COOLDOWN = 1.8;
 export const PUFF_RADIUS = 86;
 export const PUFF_VISUAL_SCALE = 1.8;
+/**
+ * Auto-puff (G1.5, owner playtest 2026-12-12): Puffo puffs on its own; the player only moves.
+ * Strike: a batable enters puff range inside the front arc of motion while Puffo moves >= AUTO_MOVE_MIN px/s.
+ * Guard: any hostile that can be shoved would touch the hurtbox within AUTO_GUARD_T s (or is within AUTO_GUARD_GAP px).
+ * Momentum rule: a puff while moving bats batables inside AUTO_BAT_ARC_DEG around the motion heading (the rest are
+ * shoved); a puff while (nearly) still only shoves. Standing still therefore kills nothing (§3.0).
+ */
+export const AUTO_MOVE_MIN = 120;
+export const AUTO_FRONT_DEG = 120;
+export const AUTO_BAT_ARC_DEG = 240;
+export const AUTO_GUARD_T = 0.12;
+export const AUTO_GUARD_GAP = 10;
+/** A shoved batable flies this far (px / sqrt(mass)) and is stunned STUN_TIME. */
+export const SHOVE_PX = 120;
+/** Guard puffs only while (nearly) still: with them while moving, the puff was a perfect shield (G1.5 bots). */
+export const GUARD_WHILE_MOVING = false;
 export const KNOCK_PX = 120;
 export const STUN_TIME = 0.5;
 export const BAT_SPEED = 950;
@@ -74,9 +90,14 @@ export const GRAZE_IN = 30;
 export const GRAZE_OUT = 60;
 export const GRAZE_REPEAT = 2.0;
 export const COMBO_DECAY = 2.0;
-export const BLOOM_THRESHOLDS = [0, 15, 35, 60, 100] as const;
-export const OVERPUFF_RADIUS = 1.4;
-export const OVERPUFF_COOLDOWN = 0.75;
+/**
+ * Combo leak (G1.5, Bloom rebalance): the combo also loses this fraction per second, so Bloom follows the recent kill
+ * rate and B4 is a peak (good bot ~20-30 % of the time) instead of a state a good run never leaves (G1: 64 %).
+ */
+export const COMBO_LEAK = 0.08;
+export const BLOOM_THRESHOLDS = [0, 15, 28, 56, 105] as const;
+export const OVERPUFF_RADIUS = 1.25;
+export const OVERPUFF_COOLDOWN = 0.85;
 export const CONTACT_KNOCK = 160;
 /** Kill ladder (§3.4.7). */
 export const LADDER_GAP = 1.0;
@@ -99,6 +120,8 @@ export const ORBIT_BASE_S = 4;
 export const ORBIT_PER_MASS_S = 0.5;
 export const ORBIT_MAX_S = 10;
 export const LAUNCH_SPEED = 1100;
+/** Orbit end: the Wrecker is thrown automatically at the densest group (no boomerang), so nothing is wasted. */
+export const AUTO_THROW = true;
 export const LAUNCH_RANGE = 900;
 export const LAUNCH_SEEK_RANGE = 600;
 export const BOOMERANG_BONUS_S = 2;
@@ -163,7 +186,7 @@ export const BEETLE_FUSE_RANGE = 200;
 export const BEETLE_FUSE = 2.0;
 export const CHARGER_MIN = 300;
 export const CHARGER_MAX = 420;
-export const CHARGER_WIND = 0.7;
+export const CHARGER_WIND = 0.9;
 export const CHARGER_DASH_SPEED = 560;
 export const CHARGER_DASH = 0.6;
 export const CHARGER_DIZZY = 0.8;
@@ -176,7 +199,28 @@ export const SWARM_SPEED = 80;
 export const SWARM_ARC_DEG = 240;
 /** Seconds after a swarm arc during which no spawn enters its open side. */
 export const SWARM_GAP_HOLD = 6;
+/** Swarm Mites older than this stop seeking and flee (leftovers disperse after the swarm has passed; R09). */
+export const SWARM_LIFE = 9;
+export const FLEE_SPEED = 130;
+/** A fleeing enemy this far from Puffo is removed (never recycled). */
+export const FLEE_DESPAWN = 900;
+/** Walker density cap around Puffo (R09): [run second, max hostile walkers within NEAR_R]; extras flee. */
+export const NEAR_R = 600;
+export const NEAR_CAP: ReadonlyArray<readonly [number, number]> = [
+  [0, 6],
+  [60, 12],
+  [120, 18],
+  [240, 16],
+  [360, 18],
+  [540, 20],
+];
+/** Gentler start: walkers move at EARLY_SPEED_MUL x speed at 0:00, ramping to 1.0 at EARLY_RAMP_S. */
+export const EARLY_SPEED_MUL = 0.75;
+export const EARLY_RAMP_S = 60;
 export const SPIKER_TURN = 0.6;
+/** Spikers are puff-proof: at most SPIKER_MAX[0] alive at their unlock, +1 per SPIKER_MAX[1] s; each drifts off after SPIKER_LIFE s. */
+export const SPIKER_MAX: readonly [number, number] = [2, 90];
+export const SPIKER_LIFE = 24;
 /** Walkers hop on the beat: speed x (HOP_BASE + HOP_AMP x pulse), pulse 1 -> 0 over a beat (mean 1). */
 export const HOP_BASE = 0.6;
 export const HOP_AMP = 0.8;
@@ -184,21 +228,21 @@ export const HOP_AMP = 0.8;
 // --- Director (§3.5, §3.8) ---
 /** [run second, alive target, spawns/s floor]. */
 export const ESCALATION: ReadonlyArray<readonly [number, number, number]> = [
-  [0, 4, 0.8],
-  [8, 8, 1.2],
-  [25, 12, 1.6],
-  [50, 16, 1.6],
-  [80, 22, 2.2],
+  [0, 3, 0.6],
+  [12, 5, 0.9],
+  [30, 8, 1.2],
+  [60, 13, 1.5],
+  [90, 20, 2.0],
   [120, 34, 3.0],
   [240, 70, 4.5],
   [360, 96, 6.0],
   [540, 120, 8.0],
 ];
 export const LATE_FROM = 540;
-export const LATE_SPEEDUP_PER_MIN = 0.05;
+export const LATE_SPEEDUP_PER_MIN = 0.06;
 export const LATE_SPEEDUP_CAP = 0.4;
 export const UNLOCK: Readonly<Record<EnemyKind | 'swarm' | 'wall', number>> = {
-  mite: 0, crab: 8, buzzer: 25, lobber: 35, swarm: 40, beetle: 45, charger: 50, brute: 80, wall: 120, brick: 120,
+  mite: 0, crab: 12, buzzer: 30, lobber: 80, swarm: 45, beetle: 55, charger: 70, brute: 90, wall: 120, brick: 120,
   spiker: 195, splitter: 270, shell: 0, weight: 0, crate: 0,
 };
 export const SWARM_EVERY: readonly [number, number] = [40, 60];
@@ -257,6 +301,12 @@ export const POD_BURST_AFTER = 1.0;
 export const POD_R = 34;
 export const POD_IDLE_COMBO = 5;
 export const HEART_POD_CHANCE = 0.12;
+/**
+ * Gem regen (G1.5): while hurt, HEAL_XP of gem value picked up restores 1 heart (nothing is banked at full); each heal
+ * makes the next one cost HEAL_XP_GROWTH x more, so it rescues a novice early but cannot make a strong run immortal.
+ */
+export const HEAL_XP = 120;
+export const HEAL_XP_GROWTH = 3;
 export const UPGRADE_MAX_LEVEL = 4;
 
 // --- Upgrades (§3.7, 1-8 + Magnet Belly for the curated first offer) ---

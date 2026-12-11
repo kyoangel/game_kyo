@@ -1,6 +1,6 @@
 import {
   AHEAD_ARC_DEG, AHEAD_SHARE, ESCAPE_WALKER_MUL, AMMO_GUARANTEE_S, AMMO_RANGE, ENEMY, ESCALATION, GEM_SPRINKLE, MAX_DELAY_SLOTS,
-  MAX_ENEMIES, MAX_LOBBERS, MAX_WALLS, SECTOR_DEG, SWARM_GAP_HOLD, RECYCLE_AHEAD, FORECAST_S, FORECAST_MIN, SWARM_ARC_DEG, SWARM_EVERY, SWARM_MAX, SWARM_MAX_AT, SWARM_MIN, UNLOCK,
+  MAX_ENEMIES, NEAR_CAP, SPIKER_MAX, MAX_LOBBERS, MAX_WALLS, SECTOR_DEG, SWARM_GAP_HOLD, RECYCLE_AHEAD, FORECAST_S, FORECAST_MIN, SWARM_ARC_DEG, SWARM_EVERY, SWARM_MAX, SWARM_MAX_AT, SWARM_MIN, UNLOCK,
   WALL_GAP, WALL_SPEED, type EnemyKind,
 } from '../tuning.ts';
 import { eighthLength } from './beat.ts';
@@ -74,6 +74,17 @@ export function escalation(t: number): { target: number; floor: number } {
   }
   const last = rows[rows.length - 1]!;
   return { target: last[1], floor: last[2] };
+}
+
+/** Max hostile non-swarm walkers within NEAR_R of Puffo at run time t (R09 density cap, G1.5). */
+export function nearCap(t: number): number {
+  const rows = NEAR_CAP;
+  for (let i = 0; i < rows.length - 1; i++) {
+    const [ta, na] = rows[i]!;
+    const [tb, nb] = rows[i + 1]!;
+    if (t < tb) return Math.round(na + (nb - na) * Math.max(0, (t - ta) / (tb - ta)));
+  }
+  return rows[rows.length - 1]![1];
 }
 
 const HEAVIES: ReadonlyArray<readonly [EnemyKind | 'wall', number]> = [
@@ -186,16 +197,22 @@ export class Director {
       this.forceAmmo = false;
       return { u: 'group', enemy: 'mite', n: 2 };
     }
-    const want = deficit > 0.5 || this.credit >= 1;
+    // Density cap (R09): with the walkers around Puffo at the cap, only line units (Buzzers, walls) may come.
+    const full = w.nearWalkers >= nearCap(t);
+    const want = (deficit > 0.5 || this.credit >= 1) && !full;
     const late = t > 240 ? 2 : t > 120 ? 1 : 0;
     if (inst === 'kick' || inst === 'crash') {
       // Heavies get first call on the kick, so a passive player still meets the whole roster.
       if (deficit > 0.5 || this.credit >= 0.3) {
-        const h = this.heavy(w, t);
+        const h = this.heavy(w, t, full);
         if (h && this.rng() < 0.75) return h;
       }
       if (want && deficit >= 2) return { u: 'group', enemy: 'mite', n: Math.min(10, Math.max(2 + late, Math.round(deficit / 3))) };
       return undefined;
+    }
+    if (inst === 'hat' && t >= this.nextBuzzer && (deficit > 0.5 || this.credit >= 1)) {
+      this.nextBuzzer = t + 5 + this.rng() * 4;
+      return { u: 'buzzers', n: randInt(this.rng, 3, 5) };
     }
     if (!want) return undefined;
     if (inst === 'snare') {
@@ -206,21 +223,19 @@ export class Director {
       return { u: 'group', enemy: 'mite', n };
     }
     // hats
-    if (t >= this.nextBuzzer) {
-      this.nextBuzzer = t + 5 + this.rng() * 4;
-      return { u: 'buzzers', n: randInt(this.rng, 3, 5) };
-    }
     if (deficit >= 6) return { u: 'group', enemy: 'mite', n: Math.min(6, Math.round(deficit / 4)) };
     if (deficit >= 3) return { u: 'single', enemy: 'mite' };
     return undefined;
   }
 
-  private heavy(w: World, t: number): Unit | undefined {
+  private heavy(w: World, t: number, full = false): Unit | undefined {
     let lobbers = 0;
     let walls = 0;
     let chargers = 0;
+    let spikers = 0;
     for (const e of w.ents) {
       if (e.type !== 'enemy' || e.dead) continue;
+      if (e.kind === 'spiker' && e.state !== 'flee') spikers++;
       if (e.kind === 'lobber') lobbers++;
       else if (e.kind === 'charger') chargers++;
       else if (e.kind === 'brick') walls = Math.max(walls, 1);
@@ -228,12 +243,17 @@ export class Director {
     const opts: Array<[EnemyKind | 'wall', number]> = [];
     for (const [k, wgt] of HEAVIES) {
       if (t < UNLOCK[k]) continue;
+      // At the density cap only units that do not pile up on Puffo (lobbers hold off, spikers drift, walls cross).
+      if (full && k !== 'lobber' && k !== 'spiker' && k !== 'wall') continue;
       if (k === 'lobber' && lobbers >= MAX_LOBBERS) continue;
       if (k === 'charger' && chargers >= 4) continue;
+      if (k === 'spiker' && spikers >= SPIKER_MAX[0] + Math.floor((t - UNLOCK.spiker) / SPIKER_MAX[1])) continue;
       if (k === 'wall' && (walls >= MAX_WALLS || t < this.nextWall)) continue;
       opts.push([k, wgt]);
     }
     if (opts.length === 0) return undefined;
+    // Spikers (puff-proof, must be dodged) grow in share after they unlock: the late threat a perfect puff cannot fix.
+    for (const o of opts) if (o[0] === 'spiker') o[1] *= 1 + Math.max(0, t - UNLOCK.spiker) / 90;
     const total = opts.reduce((a, o) => a + o[1], 0);
     let r = this.rng() * total;
     for (const [k, wgt] of opts) {
@@ -303,7 +323,7 @@ export class Director {
         out.push({ kind: 'buzzer', x: start.x - Math.cos(heading) * 72 * i, y: start.y - Math.sin(heading) * 72 * i, heading });
       }
     } else if (unit.u === 'swarm') {
-      const n = Math.min(MAX_ENEMIES - w.enemyCount, Math.round(SWARM_MIN + (SWARM_MAX - SWARM_MIN) * Math.max(0, Math.min(1, (w.t - 40) / (SWARM_MAX_AT - 40)))));
+      const n = Math.min(MAX_ENEMIES - w.enemyCount, Math.round(SWARM_MIN + (SWARM_MAX - SWARM_MIN) * Math.max(0, Math.min(1, (w.t - UNLOCK.swarm) / (SWARM_MAX_AT - UNLOCK.swarm)))));
       const open = w.escape().bestAngle;
       this.gapAngle = open;
       this.gapUntil = w.t + SWARM_GAP_HOLD;

@@ -1,9 +1,10 @@
 import {
-  AMMO_RUSH_SPEED, AMMO_RUSH_STOP, BALL_HIT_COOLDOWN, BALL_R_PER_SQRT_MASS, BAT_AIM_BEND_DEG, BAT_AIM_CONE_DEG,
+  GUARD_WHILE_MOVING, AUTO_BAT_ARC_DEG, AUTO_FRONT_DEG, AUTO_GUARD_GAP, AUTO_GUARD_T, AUTO_MOVE_MIN, AUTO_THROW, EARLY_RAMP_S,
+  EARLY_SPEED_MUL, FLEE_DESPAWN, FLEE_SPEED, HEAL_XP, HEAL_XP_GROWTH, NEAR_R, SHOVE_PX, SPIKER_LIFE, SWARM_LIFE, AMMO_RUSH_SPEED, AMMO_RUSH_STOP, BALL_HIT_COOLDOWN, BALL_R_PER_SQRT_MASS, BAT_AIM_BEND_DEG, BAT_AIM_CONE_DEG,
   BAT_AIM_RANGE, BAT_INHERIT, BAT_SPEED, BAT_SPEED_PER_MASS, BATTED_BOMB_RADIUS, BEETLE_FUSE, BEETLE_FUSE_RANGE,
   BLOOM_THRESHOLDS, BOMB_DMG, BOMB_RADIUS, BOOMERANG_BONUS_S, BRUTE_KNOCK, BUZZER_AMP, BUZZER_WAVE_HZ, CHARGER_DASH,
   CHARGER_DASH_SPEED, CHARGER_DIZZY, CHARGER_LINE_SEP_DEG, CHARGER_MAX, CHARGER_MAX_WINDING, CHARGER_WIND,
-  COMBO_DECAY, CONTACT_KNOCK, CRAB_SIDESTEP, DMG_PER_MASS, DRAG_CAP, DRAG_GAIN, ENEMY, ESCAPE_WALKER_MUL, ENEMY_HIT_SCALE, FRAGMENT_RANGE,
+  COMBO_DECAY, COMBO_LEAK, CONTACT_KNOCK, CRAB_SIDESTEP, DMG_PER_MASS, DRAG_CAP, DRAG_GAIN, ENEMY, ESCAPE_WALKER_MUL, ENEMY_HIT_SCALE, FRAGMENT_RANGE,
   FRAGMENT_SPEED, GEM_ABSORB_R, GEM_CAP, GEM_COALESCE_R, GEM_HOMING_AGE, GEM_MAGNET_R, GEM_MAGNET_SPEED, GEM_MERGE_R, GEM_PICKUP_R, GEM_SETTLE, GRAZE_IN,
   GRAZE_OUT, GRAZE_REPEAT, HASH_CELL, HEARTS, HEART_POD_CHANCE, HEAVY_FRAGMENTS, HEAVY_PIERCE, HITSTOP_BASE_MS,
   HITSTOP_MAX_MS, HITSTOP_PER_MASS_MS, HOP_AMP, HOP_BASE, HURT_R, IFRAMES, KEY_ACCEL_TIME, KEY_STOP_TIME,
@@ -18,7 +19,7 @@ import {
   WHIFF_COOLDOWN, WRECKER_LIFE_MAX, WRECKER_MIN_MASS, WRECKER_RETURN_SPEED, type EnemyKind,
 } from '../tuning.ts';
 import { barAt, barLength, barStart, bpmAt, eighthLength } from './beat.ts';
-import { Director } from './director.ts';
+import { Director, nearCap } from './director.ts';
 import { escapeArc, type EscapeResult, type Threat } from './fairness.ts';
 import { burstSplit, killSplit } from './gems.ts';
 import { mulberry32, type Rng } from './rng.ts';
@@ -41,6 +42,8 @@ export interface WorldOptions {
   god?: boolean;
   /** Keeps 160 enemies steering around Puffo (perf probe). Implies god. */
   stress?: boolean;
+  /** Puffo puffs on its own (G1.5, default true). Off: only `SimInput.puff` puffs (escape bot, unit tests). */
+  autoPuff?: boolean;
 }
 
 export interface SimInput {
@@ -53,8 +56,10 @@ export interface SimInput {
   /** Pointer joystick: pointer offset from Puffo on screen (logical px). */
   mx?: number;
   my?: number;
-  /** Edge-triggered puff. */
+  /** Edge-triggered manual puff (tests, legacy hook; radial bat). The game itself never sends it. */
   puff?: boolean;
+  /** Edge-triggered LAUNCH (optional super): throws an orbiting Wrecker; boomerangs back. */
+  launch?: boolean;
 }
 
 export type EntType = 'enemy' | 'ball' | 'gem' | 'pod' | 'mine' | 'spike' | 'pea' | 'lob';
@@ -115,6 +120,8 @@ export interface Ent {
   bombs: number;
   bomb: boolean;
   fragment: boolean;
+  /** Thrown automatically at orbit end: bursts at the end of its range instead of boomeranging. */
+  autoThrow: boolean;
   // --- gem / pod / misc
   value: number;
   age: number;
@@ -128,7 +135,7 @@ export type SimEventType =
   | 'puff' | 'whiff' | 'bat' | 'knock' | 'stick' | 'bounce' | 'shatter' | 'kill' | 'smash' | 'wrecker' | 'launch'
   | 'boomerang' | 'burst' | 'gem' | 'graze' | 'hit' | 'death' | 'bloomUp' | 'bloomDown' | 'spawn' | 'swarm'
   | 'topple' | 'backfire' | 'explode' | 'fuse' | 'windup' | 'dash' | 'lob' | 'land' | 'podDrop' | 'podLand'
-  | 'podTake' | 'podBurst' | 'thunder' | 'mine' | 'pea' | 'damage' | 'beat' | 'hop';
+  | 'podTake' | 'podBurst' | 'thunder' | 'mine' | 'pea' | 'damage' | 'beat' | 'hop' | 'heal';
 
 export interface SimEvent {
   type: SimEventType;
@@ -166,6 +173,11 @@ export interface Player {
   puffHit: boolean;
   /** Sim time of the last puff (identity rule §3.0). */
   lastPuff: number;
+  /** How the current puff treats batables: radial (manual), front arc around `puffDir` (moving), shove (still). */
+  puffMode: 'radial' | 'front' | 'shove';
+  puffDir: number;
+  /** Bats made by the current puff (spikes/mines fire on the first one). */
+  puffBats: number;
 }
 
 export interface WorldStats {
@@ -193,6 +205,12 @@ export interface WorldStats {
   mines: number;
   spawned: number;
   maxOnScreen: number;
+  autoPuffs: number;
+  guards: number;
+  shoves: number;
+  autoThrows: number;
+  heals: number;
+  fled: number;
 }
 
 export function bloomLevel(combo: number): number {
@@ -222,7 +240,8 @@ export class World {
   readonly stats: WorldStats = {
     puffs: 0, whiffs: 0, bats: 0, sticks: 0, kills: 0, envKills: 0, wreckers: 0, launches: 0, pickups: 0, gemValue: 0,
     grazes: 0, hits: 0, maxCombo: 0, maxLadder: 0, chain10: [], pods: 0, podsIdle: 0, topples: 0, backfires: 0,
-    peaHits: 0, mines: 0, spawned: 0, maxOnScreen: 0,
+    peaHits: 0, mines: 0, spawned: 0, maxOnScreen: 0, autoPuffs: 0, guards: 0, shoves: 0, autoThrows: 0, heals: 0,
+    fled: 0,
   };
   levels: Levels = emptyLevels();
   t = 0;
@@ -239,6 +258,11 @@ export class World {
   dead = false;
   deathT = 0;
   god: boolean;
+  autoPuff: boolean;
+  /** Gem value picked up while hurt, toward the next heart (HEAL_XP). */
+  healXp = 0;
+  /** Hostile non-swarm walkers within NEAR_R at the last beat (density cap, R09). */
+  nearWalkers = 0;
   enemyCount = 0;
   /** Beat pulse 1 -> 0 over each beat (walker hop). */
   pulse = 1;
@@ -249,6 +273,7 @@ export class World {
   private nextSlotT = 0;
   private slotIdx = 0;
   private podDue = false;
+  private battingPuffs = 0;
   private podGroup = 0;
   private puffTouched = new Set<number>();
   private peaT = 0;
@@ -261,9 +286,10 @@ export class World {
     this.rng = mulberry32(opts.seed * 7919 + 13);
     this.director = new Director(opts.seed);
     this.god = !!(opts.god || opts.stress);
+    this.autoPuff = opts.autoPuff ?? true;
     this.player = {
       x: 0, y: 0, vx: 0, vy: 0, kvx: 0, kvy: 0, hearts: HEARTS, maxHearts: HEARTS, iframes: 0, puffT: 0, cooldown: 0,
-      puffHit: false, lastPuff: -99,
+      puffHit: false, lastPuff: -99, puffMode: 'radial', puffDir: 0, puffBats: 0,
     };
     this.camera.snap(0, 0);
     if (opts.opening ?? opts.director !== false) {
@@ -291,7 +317,7 @@ export class World {
       state: 'walk', aiT: 0, stun: 0, heading: 0, tx: 0, ty: 0, ox: x, oy: y, swarm: false, rush: false, fuse: -1,
       owner: 0, wall: 0, wallIdx: 0, hitAt: -99, hitCool: 0, grazeIn: false, grazeNext: 0, ballState: 'fly',
       travel: 0, orbitLeft: 0, orbitAng: 0, chunks: [], spin: 0, pierce: 0, bombs: 0, bomb: false, fragment: false,
-      value: 0, age: 0, upgrade: 'bigpuff', group: 0, burstAt: 0, range: 0,
+      autoThrow: false, value: 0, age: 0, upgrade: 'bigpuff', group: 0, burstAt: 0, range: 0,
     };
   }
 
@@ -410,10 +436,16 @@ export class World {
     return this.t > LATE_FROM ? 1 + Math.min(LATE_SPEEDUP_CAP, (LATE_SPEEDUP_PER_MIN * (this.t - LATE_FROM)) / 60) : 1;
   }
 
-  /** Alive hostile enemies (carcasses excluded): what the director tops up. */
+  /** Walker speed multiplier: gentle first minute (G1.5) x late speed-up (§3.8). */
+  get speedMul(): number {
+    const early = EARLY_SPEED_MUL + (1 - EARLY_SPEED_MUL) * Math.min(1, this.t / EARLY_RAMP_S);
+    return early * this.lateMul;
+  }
+
+  /** Alive hostile enemies (carcasses and fleeing leftovers excluded): what the director tops up. */
   get alive(): number {
     let n = 0;
-    for (const e of this.ents) if (e.type === 'enemy' && !e.dead && !ENEMY[e.kind].harmless) n++;
+    for (const e of this.ents) if (e.type === 'enemy' && !e.dead && !ENEMY[e.kind].harmless && e.state !== 'flee') n++;
     return n;
   }
 
@@ -456,6 +488,10 @@ export class World {
       const spec = ENEMY[e.kind];
       if (spec.harmless) continue;
       const delay = e.stun;
+      if (e.state === 'flee') {
+        out.push({ kind: 'line', x: e.x, y: e.y, vx: e.vx, vy: e.vy, r: e.r, delay });
+        continue;
+      }
       if (e.kind === 'charger' && (e.state === 'wind' || e.state === 'dash')) {
         const a = Math.atan2(e.ty - e.oy, e.tx - e.ox);
         const wait = e.state === 'wind' ? e.aiT : 0;
@@ -468,7 +504,7 @@ export class World {
       } else if (e.kind === 'shell') {
         out.push({ kind: 'seek', x: e.x, y: e.y, r: e.r, speed: spec.speed, delay: Math.max(delay, e.aiT) });
       } else {
-        const sp = e.swarm ? SWARM_SPEED : spec.speed * this.lateMul;
+        const sp = e.swarm ? SWARM_SPEED : spec.speed * this.speedMul;
         out.push({ kind: 'seek', x: e.x, y: e.y, r: e.r, speed: sp * ESCAPE_WALKER_MUL, delay });
       }
       if (e.kind === 'beetle' && e.fuse >= 0) out.push({ kind: 'zone', x: e.x, y: e.y, r: BOMB_RADIUS - HURT_R, from: e.fuse, to: e.fuse + 0.1 });
@@ -518,7 +554,10 @@ export class World {
     if (beat !== this.beatIndex) {
       this.beatIndex = beat;
       this.emit({ type: 'beat', x: 0, y: 0, n: beat });
-      if (this.opts.director !== false) this.director.onBeat(this, beat);
+      if (this.opts.director !== false) {
+        this.capDensity();
+        this.director.onBeat(this, beat);
+      }
       // Crab sidestep on the snare (beats 2 and 4).
       if (beat % 2 === 1) {
         for (const e of this.ents) {
@@ -621,18 +660,66 @@ export class World {
     }
   }
 
+  /**
+   * Auto-puff trigger (§3.2, G1.5): 'strike' when a batable is inside puff range in the front arc of motion while
+   * moving; 'guard' when a shove-able hostile would touch the hurtbox within AUTO_GUARD_T s. Undefined = hold.
+   */
+  autoTrigger(): 'strike' | 'guard' | undefined {
+    const p = this.player;
+    const R = this.puffRadius;
+    const speed = Math.hypot(p.vx, p.vy);
+    const moving = speed >= AUTO_MOVE_MIN;
+    const head = Math.atan2(p.vy, p.vx);
+    const half = (AUTO_FRONT_DEG / 2) * DEG;
+    let guard = false;
+    for (const e of this.ents) {
+      if (e.type !== 'enemy' || e.dead) continue;
+      const spec = ENEMY[e.kind];
+      const dx = e.x - p.x;
+      const dy = e.y - p.y;
+      const d = Math.hypot(dx, dy) || 1;
+      if (d - e.r > R + 160) continue;
+      if (moving && this.batable(e) && d - e.r < R && Math.abs(angDiff(Math.atan2(dy, dx), head)) <= half) return 'strike';
+      if (guard || spec.harmless || !spec.knock || (moving && !GUARD_WHILE_MOVING)) continue;
+      const gap = d - e.r - HURT_R;
+      const closing = -((e.vx + e.kbx - p.vx) * dx + (e.vy + e.kby - p.vy) * dy) / d;
+      if (gap < AUTO_GUARD_GAP || (closing > 0 && gap < closing * AUTO_GUARD_T)) guard = true;
+    }
+    return guard ? 'guard' : undefined;
+  }
+
   private handlePuff(inp: SimInput): void {
     const p = this.player;
-    if (!inp.puff || p.cooldown > 0 || p.puffT > 0) return;
+    if (inp.launch) {
+      const w = this.wrecker;
+      if (w && (w.ballState === 'orbit' || w.ballState === 'return')) this.launch(w, true);
+    }
+    if (p.cooldown > 0 || p.puffT > 0) return;
+    let mode: Player['puffMode'] = 'radial';
+    if (inp.puff) mode = 'radial';
+    else if (this.autoPuff) {
+      const why = this.autoTrigger();
+      if (!why) return;
+      this.stats.autoPuffs++;
+      if (why === 'guard') this.stats.guards++;
+      mode = Math.hypot(p.vx, p.vy) >= AUTO_MOVE_MIN ? 'front' : 'shove';
+      if (mode === 'shove') this.stats.shoves++;
+    } else return;
+    p.puffMode = mode;
+    p.puffDir = Math.atan2(p.vy, p.vx);
+    p.puffBats = 0;
     p.puffT = PUFF_WINDOW;
     p.cooldown = this.puffCooldown;
     p.puffHit = false;
     p.lastPuff = this.t;
     this.puffTouched.clear();
     this.stats.puffs++;
-    this.emit({ type: 'puff', x: p.x, y: p.y, r: this.puffRadius });
-    const w = this.wrecker;
-    if (w && (w.ballState === 'orbit' || w.ballState === 'return')) this.launch(w);
+    this.emit({ type: 'puff', x: p.x, y: p.y, r: this.puffRadius, kind: mode });
+  }
+
+  /** Batting upgrades (§3.0: every damage upgrade amplifies batting): Spiky Puff and Bubble Mines fire on a puff's first bat. */
+  private onFirstBat(): void {
+    const p = this.player;
     // Spiky Puff: a ring of spikes.
     const sl = this.levels.spiky;
     if (sl > 0) {
@@ -647,9 +734,10 @@ export class World {
         s.range = SPIKE_RANGE;
       }
     }
-    // Bubble Mines: every Nth puff.
+    // Bubble Mines: every Nth batting puff.
+    this.battingPuffs++;
     const ml = this.levels.mines;
-    if (ml > 0 && this.stats.puffs % MINE_EVERY[ml - 1]! === 0) {
+    if (ml > 0 && this.battingPuffs % MINE_EVERY[ml - 1]! === 0) {
       const m = this.alloc('mine', 'mite', p.x, p.y, 22);
       if (m) {
         m.vx = p.vx * 0.3;
@@ -661,10 +749,11 @@ export class World {
     }
   }
 
-  private launch(w: Ent): void {
+  /** LAUNCH (super: along the move direction, boomerangs back) or the orbit-end auto-throw (densest group, no return). */
+  private launch(w: Ent, superLaunch: boolean): void {
     const p = this.player;
     let a: number;
-    if (Math.hypot(p.vx, p.vy) > 60) a = Math.atan2(p.vy, p.vx);
+    if (superLaunch && Math.hypot(p.vx, p.vy) > 60) a = Math.atan2(p.vy, p.vx);
     else {
       // Standing still: at the densest group within 600 px.
       let sx = 0;
@@ -682,13 +771,17 @@ export class World {
       a = n > 0 ? Math.atan2(sy, sx) : Math.atan2(w.y - p.y, w.x - p.x);
     }
     w.ballState = 'launch';
+    w.autoThrow = !superLaunch;
     w.travel = 0;
     w.born = this.t;
     w.vx = Math.cos(a) * LAUNCH_SPEED;
     w.vy = Math.sin(a) * LAUNCH_SPEED;
-    p.puffHit = true;
-    this.stats.launches++;
-    this.emit({ type: 'launch', x: w.x, y: w.y, id: w.id, mass: w.mass, shake: 0.35, hitstopMs: 40 });
+    if (superLaunch) this.stats.launches++;
+    else this.stats.autoThrows++;
+    this.emit({
+      type: 'launch', x: w.x, y: w.y, id: w.id, mass: w.mass, kind: superLaunch ? 'super' : 'auto',
+      shake: superLaunch ? 0.35 : 0.2, hitstopMs: superLaunch ? 40 : 0,
+    });
   }
 
   // ---------------------------------------------------------------- enemies
@@ -725,7 +818,7 @@ export class World {
   private moveEnemies(dt: number): void {
     const p = this.player;
     const hop = HOP_BASE + HOP_AMP * this.pulse;
-    const late = this.lateMul;
+    const late = this.speedMul;
     let winding = 0;
     for (const e of this.hashEnts) if (e.kind === 'charger' && e.state === 'wind') winding++;
     for (const e of this.hashEnts) {
@@ -738,8 +831,25 @@ export class World {
       let vx = 0;
       let vy = 0;
       if (e.hitCool > 0) e.hitCool = Math.max(0, e.hitCool - dt);
+      if (e.kind === 'spiker' && e.state !== 'flee' && e.age >= SPIKER_LIFE) {
+        // Puff-proof hazards drift through and leave; a player who cannot kill them is never buried by them.
+        e.state = 'flee';
+        this.stats.fled++;
+      }
+      if (e.swarm && e.state === 'walk' && e.age >= SWARM_LIFE) {
+        // The swarm has passed: its leftovers disperse instead of lingering as a blob (R09).
+        e.state = 'flee';
+        this.stats.fled++;
+      }
       if (e.stun > 0) {
         e.stun = Math.max(0, e.stun - dt);
+      } else if (e.state === 'flee') {
+        const away = toP + Math.PI;
+        const d = angDiff(away, e.heading);
+        const turn = SEEK_TURN * 2 * dt;
+        e.heading += Math.max(-turn, Math.min(turn, d));
+        vx = Math.cos(e.heading) * FLEE_SPEED;
+        vy = Math.sin(e.heading) * FLEE_SPEED;
       } else if (spec.harmless) {
         // carcass: lies there as ammo
       } else {
@@ -890,7 +1000,7 @@ export class World {
       e.kby *= KB_DECAY;
       if (Math.abs(e.kbx) < 1) e.kbx = 0;
       if (Math.abs(e.kby) < 1) e.kby = 0;
-      if (e.kind !== 'buzzer' && e.kind !== 'brick' && e.kind !== 'shell') {
+      if ((e.kind !== 'buzzer' && e.kind !== 'brick' && e.kind !== 'shell') || e.state === 'flee') {
         e.vx = vx;
         e.vy = vy;
       }
@@ -1002,10 +1112,14 @@ export class World {
     for (const b of this.ents) {
       if (b.type !== 'ball' || b.dead) continue;
       b.spin += dt * 12;
-      // Identity rule (§3.0): nothing Puffo owns outlives its last puff by more than 10 s.
-      if (b.ballState !== 'fly' && (this.t - b.born >= ORBIT_MAX_S || this.t - b.formed >= WRECKER_LIFE_MAX)) {
-        this.burst(b);
-        continue;
+      // Identity rule (§3.0): nothing Puffo owns outlives its last puff by more than 10 s. An orbiting Wrecker at its
+      // limit is thrown (nothing is wasted); a ball already flying out bursts.
+      if (b.ballState !== 'fly' && !b.autoThrow && (this.t - b.born >= ORBIT_MAX_S || this.t - b.formed >= WRECKER_LIFE_MAX)) {
+        if (b.ballState === 'orbit' && AUTO_THROW) this.launch(b, false);
+        else {
+          this.burst(b);
+          continue;
+        }
       }
       // Orbit time keeps running while a launched Wrecker is out.
       if (b.ballState === 'launch' || b.ballState === 'boomerang') b.orbitLeft -= dt;
@@ -1017,6 +1131,10 @@ export class World {
         this.ballHits(b);
         if (b.dead) continue;
         if (b.ballState === 'launch') {
+          if (b.travel >= LAUNCH_RANGE && b.autoThrow) {
+            this.burst(b);
+            continue;
+          }
           if (b.travel >= LAUNCH_RANGE) {
             b.ballState = 'boomerang';
             this.emit({ type: 'boomerang', x: b.x, y: b.y, id: b.id });
@@ -1065,7 +1183,10 @@ export class World {
         b.x = nx;
         b.y = ny;
         this.ballHits(b);
-        if (!b.dead && b.orbitLeft <= 0) this.burst(b);
+        if (!b.dead && b.orbitLeft <= 0) {
+          if (AUTO_THROW) this.launch(b, false);
+          else this.burst(b);
+        }
       }
     }
   }
@@ -1270,8 +1391,21 @@ export class World {
       this.puffTouched.add(e.id);
       const spec = ENEMY[e.kind];
       if (this.batable(e)) {
-        this.bat(e);
+        // Momentum rule (G1.5): a moving auto-puff bats what lies in its front arc; a still one only shoves.
+        const inArc = p.puffMode === 'radial'
+          || (p.puffMode === 'front' && Math.abs(angDiff(Math.atan2(e.y - p.y, e.x - p.x), p.puffDir)) <= (AUTO_BAT_ARC_DEG / 2) * DEG);
+        if (inArc) {
+          this.bat(e);
+          p.puffHit = true;
+          return;
+        }
+        const d = Math.hypot(e.x - p.x, e.y - p.y) || 1;
+        this.kick(e, (e.x - p.x) / d, (e.y - p.y) / d, SHOVE_PX / Math.sqrt(e.mass));
+        e.stun = STUN_TIME;
+        e.hitAt = this.t;
+        if (e.kind === 'beetle' && e.fuse >= 0) e.fuse = Math.max(e.fuse, 0.6);
         p.puffHit = true;
+        this.emit({ type: 'knock', x: e.x, y: e.y, kind: e.kind, mass: e.mass });
         return;
       }
       if (!spec.knock) return;
@@ -1302,6 +1436,7 @@ export class World {
     const kind = e.kind;
     this.killEnemy(e, 'bat');
     this.makeBall(e, Math.cos(a) * sp + p.vx * BAT_INHERIT, Math.sin(a) * sp + p.vy * BAT_INHERIT);
+    if (p.puffBats++ === 0) this.onFirstBat();
     e.owner = fromLobber;
     const hl = this.levels.heavy;
     e.pierce = hl > 0 ? HEAVY_PIERCE[hl - 1]! : 0;
@@ -1569,6 +1704,51 @@ export class World {
     }
   }
 
+  /** Gem regen (G1.5): while hurt, HEAL_XP x 2^heals gem value restores one heart; nothing is banked at full hearts. */
+  private heal(value: number): void {
+    const p = this.player;
+    if (p.hearts >= p.maxHearts) {
+      this.healXp = 0;
+      return;
+    }
+    this.healXp += value;
+    if (this.healXp >= HEAL_XP * HEAL_XP_GROWTH ** this.stats.heals) {
+      this.healXp = 0;
+      p.hearts++;
+      this.stats.heals++;
+      this.emit({ type: 'heal', x: p.x, y: p.y, n: p.hearts });
+    }
+  }
+
+  // ---------------------------------------------------------------- density (R09)
+
+  /**
+   * Walker density cap around Puffo (G1.5, R09): hostile non-swarm walkers within NEAR_R above nearCap(t) give up
+   * (the farthest first) and flee. Hordes still come in swarm arcs and fresh waves, but a player who kills nothing is
+   * never buried by stragglers that pile up.
+   */
+  private capDensity(): void {
+    const p = this.player;
+    const near: Array<[number, Ent]> = [];
+    for (const e of this.ents) {
+      if (e.type !== 'enemy' || e.dead || e.swarm || e.state !== 'walk') continue;
+      const spec = ENEMY[e.kind];
+      if (spec.harmless || e.kind === 'buzzer' || e.kind === 'brick' || e.kind === 'spiker' || e.kind === 'shell') continue;
+      if (e.kind === 'beetle' && e.fuse >= 0) continue;
+      const d = Math.hypot(e.x - p.x, e.y - p.y);
+      if (d < NEAR_R) near.push([d, e]);
+    }
+    const cap = nearCap(this.t);
+    this.nearWalkers = near.length;
+    if (near.length <= cap) return;
+    near.sort((a, b) => b[0] - a[0]);
+    for (let i = 0; i < near.length - cap; i++) {
+      near[i]![1].state = 'flee';
+      this.stats.fled++;
+    }
+    this.nearWalkers = cap;
+  }
+
   // ---------------------------------------------------------------- gems
 
   private moveGems(dt: number): void {
@@ -1597,6 +1777,7 @@ export class World {
           }
         }
         this.xp += g.value;
+        this.heal(g.value);
         this.stats.pickups++;
         this.stats.gemValue += g.value;
         this.emit({ type: 'gem', x: g.x, y: g.y, n: this.stats.pickups, mass: g.value });
@@ -1638,6 +1819,9 @@ export class World {
         if (spec.harmless && this.t - e.born > CARCASS_LIFE) {
           e.dead = true;
           this.enemyCount--;
+        } else if (e.state === 'flee' && d > FLEE_DESPAWN) {
+          e.dead = true;
+          this.enemyCount--;
         } else if (d > RECYCLE_DIST) {
           if (e.kind === 'buzzer' || e.kind === 'brick' || e.kind === 'shell' || spec.harmless) {
             if (d > RECYCLE_DIST + 300 || e.kind !== 'brick') {
@@ -1660,6 +1844,8 @@ export class World {
   private updateCombo(dt: number): void {
     this.comboIdle += dt;
     if (this.combo > 0 && this.comboIdle > COMBO_DECAY) this.combo = 0;
+    // The leak: Bloom tracks the recent kill rate (a negative idle = frozen by the test hook).
+    if (this.comboIdle >= 0) this.combo -= this.combo * COMBO_LEAK * dt;
     const lvl = bloomLevel(this.combo);
     if (lvl !== this.bloom) {
       this.emit({ type: lvl > this.bloom ? 'bloomUp' : 'bloomDown', x: this.player.x, y: this.player.y, level: lvl });

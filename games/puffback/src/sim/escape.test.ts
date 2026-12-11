@@ -3,8 +3,9 @@ import { Bot, BOTS } from './bots.ts';
 import { World } from './world.ts';
 
 /**
- * Escape-arc fairness probe (§3.11, R09), puff disabled. The spec target is 0 beats without a 3-heading arc; the
- * measured G1 numbers (1000 seeds) are in the gate report. Here: regression guards for the director's fairness.
+ * Escape fairness probe (§3.11, R09 revised 2026-12-12), puff disabled: the gate is the escape probe's death rate
+ * (< 1 % of runs over 1000 seeds x 2 orientations, see the plan's G1.5 report); the 3-heading arc share is reported.
+ * Here: regression guards on 8 seeds.
  */
 describe('escape-arc fairness probe', { timeout: 120_000 }, () => {
   let beats = 0;
@@ -14,7 +15,7 @@ describe('escape-arc fairness probe', { timeout: 120_000 }, () => {
   for (let s = 1; s <= 8; s++) {
     it(`seed ${s}`, () => {
       for (const mode of ['portrait', 'landscape'] as const) {
-        const w = new World({ seed: s, mode });
+        const w = new World({ seed: s, mode, autoPuff: false });
         const bot = new Bot(BOTS.escape, s);
         let lb = -1;
         for (let i = 0; i < 120 * 60 && !w.dead; i++) {
@@ -31,14 +32,13 @@ describe('escape-arc fairness probe', { timeout: 120_000 }, () => {
       }
     });
   }
-  it('the escape bot is never trapped for long and rarely lacks the 3-heading arc', () => {
-    console.log(`[puffback escape] ${beats} beats: no 3-arc ${((noArc / beats) * 100).toFixed(1)} %, trapped ${((trapped / beats) * 100).toFixed(2)} %, deaths ${deaths}/16`);
-    expect(trapped / beats).toBeLessThan(0.03);
-    expect(noArc / beats).toBeLessThan(0.2);
-    expect(deaths).toBeLessThanOrEqual(4);
+  it('R09 (revised G1.5): the puff-free escape probe survives; a beat with no clear heading at all is rare', () => {
+    console.log(`[puffback escape] ${beats} beats: no 3-arc ${((noArc / beats) * 100).toFixed(1)} % (reported), no heading ${((trapped / beats) * 100).toFixed(2)} %, deaths ${deaths}/16`);
+    expect(deaths).toBe(0);
+    expect(trapped / beats).toBeLessThan(0.01);
   });
   it('a spawn never lands while it would close the last escape arc (director log + validator)', () => {
-    const w = new World({ seed: 3 });
+    const w = new World({ seed: 3, autoPuff: false });
     const bot = new Bot(BOTS.escape, 3);
     for (let i = 0; i < 90 * 60 && !w.dead; i++) {
       w.step(bot.input(w));
