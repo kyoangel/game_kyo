@@ -7,7 +7,8 @@ describe('G1.5 bots: good-bot run length and Bloom share', { timeout: 120_000 },
   const g: number[] = [];
   const b4: number[] = [];
   for (const s of seeds) {
-    it(`seed ${s}`, () => {
+    it(`seed ${s}`, async () => {
+      await new Promise((r) => setTimeout(r, 0));
       const r = runBot(BOTS.good, s, { maxT: 600 });
       g.push(r.survival);
       b4.push(r.bloomShare[4]!);

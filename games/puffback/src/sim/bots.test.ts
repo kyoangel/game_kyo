@@ -32,7 +32,12 @@ describe('G1.5 bots: identity + novice', { timeout: 120_000 }, () => {
   });
 
   const nov: number[] = [];
-  for (let s = 1; s <= 12; s++) it(`novice seed ${s}`, () => void nov.push(runBot(BOTS.novice, s, { maxT: 400 }).survival));
+  for (let s = 1; s <= 12; s++) {
+    it(`novice seed ${s}`, async () => {
+      await new Promise((r) => setTimeout(r, 0));
+      nov.push(runBot(BOTS.novice, s, { maxT: 400 }).survival);
+    });
+  }
   it('novice run lands near 120-180 s (G1.5 easier start)', () => {
     console.log(`[puffback novice] median ${median(nov).toFixed(1)} s [${nov.map((x) => x.toFixed(0)).join(' ')}]`);
     expect(median(nov)).toBeGreaterThanOrEqual(100);
@@ -41,7 +46,8 @@ describe('G1.5 bots: identity + novice', { timeout: 120_000 }, () => {
 
   const picks: number[] = [];
   for (const s of [1, 2, 3]) {
-    it(`good 5-min run seed ${s}: <= 330 gem pickups, >= 3 chains of >= 10 kills by 3:00`, () => {
+    it(`good 5-min run seed ${s}: <= 330 gem pickups, >= 3 chains of >= 10 kills by 3:00`, async () => {
+      await new Promise((r) => setTimeout(r, 0));
       const r = runBot(BOTS.good, s, { maxT: 300, god: true });
       expect(r.pickups300).toBeLessThanOrEqual(330);
       expect(r.chains180).toBeGreaterThanOrEqual(3);
