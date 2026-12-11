@@ -2,7 +2,7 @@ import { barAt, barLength, barStart, nextSubdivision } from '../sim/beat.ts';
 import type { World } from '../sim/world.ts';
 
 /**
- * G0 placeholder music + SFX, synthesised with WebAudio (no files). The sim clock is the master: audio time =
+ * Placeholder music + SFX (G0/G1), synthesised with WebAudio (no files). The sim clock is the master: audio time =
  * sim time + offset. The drums play the grid, and every scheduled arrival accents its instrument (heavy = kick,
  * trio = snare, single/gems = hat), so the sky audibly falls on the beat. Bloom adds layers on the next bar.
  * Fully optional: no game rule waits on audio (muted-playable).
@@ -34,6 +34,9 @@ export class Synth {
   private barBloom = 0;
   /** Count of notes scheduled (test hook). */
   notes = 0;
+  private accentFrom = 0;
+  /** SFX ids played (test hook: R19 distinct ids). */
+  readonly played = new Map<string, number>();
 
   get running(): boolean {
     return this.ctx?.state === 'running';
@@ -83,6 +86,7 @@ export class Synth {
     this.offset = this.ctx.currentTime + 0.05 - simT;
     this.scheduledUntil = simT;
     this.barBloom = 0;
+    this.accentFrom = simT;
   }
 
   /** Keeps the mapping honest if the main thread stalled (drift > 40 ms). */
@@ -157,17 +161,18 @@ export class Synth {
     this.sync(w.t);
     const end = w.t + LOOKAHEAD;
     let ts = nextSubdivision(this.scheduledUntil + 1e-6, 4);
-    // Arrival accents in the window, keyed by rounded time.
+    // Spawn accents (spec §3.5): kick = heavies, snare = Mite groups, hats = Buzzers / sprinkles, crash = swarm arcs.
+    // Spawns happen on the slot itself, so an accent lands on the next 16th after it (<= one 16th late, on the grid).
     const acc = new Map<number, string>();
-    const arr = w.director.arrivals;
+    const arr = w.director.accents;
     for (let i = arr.length - 1; i >= 0; i--) {
       const a = arr[i]!;
-      if (a.t < ts - 1e-6) break;
-      if (a.t > end) continue;
-      const key = Math.round(a.t * 1000);
-      const kind = a.kind === 'crate' || a.kind === 'iron' ? 'k' : a.kind === 'trio' ? 's' : 'h';
-      if (!acc.has(key) || kind === 'k') acc.set(key, kind);
+      if (a.t < this.accentFrom - 1e-6) break;
+      const key = Math.round(nextSubdivision(a.t + 1e-6, 4) * 1000);
+      const kind = a.inst === 'kick' ? 'k' : a.inst === 'snare' ? 's' : a.inst === 'crash' ? 'c' : 'h';
+      if (!acc.has(key) || kind === 'k' || kind === 'c') acc.set(key, kind);
     }
+    this.accentFrom = Math.max(this.accentFrom, w.t - 0.3);
     while (ts <= end) {
       this.step16(ts, w.bloom, acc.get(Math.round(ts * 1000)));
       this.scheduledUntil = ts;
@@ -185,6 +190,7 @@ export class Synth {
     if (pos === 0) this.barBloom = bloom;
     bloom = this.barBloom;
     // Drums: a soft groove on the grid; arrivals hit hard on their own instrument.
+    if (accent === 'c') this.noise(t, 0.6, 0.35, this.music, 'highpass', 5000);
     if (pos === 0 || pos === 8) this.kick(t, accent === 'k' ? 1 : 0.55);
     else if (accent === 'k') this.kick(t, 0.9);
     if (pos === 4 || pos === 12) this.snare(t, accent === 's' ? 1 : 0.45);
@@ -223,27 +229,89 @@ export class Synth {
     return !!this.ctx && this.ctx.state === 'running';
   }
 
+  private mark(id: string): boolean {
+    this.played.set(id, (this.played.get(id) ?? 0) + 1);
+    return this.ok;
+  }
+
+  /** The 12 G1 SFX ids (spec §3.12, §6.2): one voice per event, none shared. */
+  static readonly G1_IDS = ['puff', 'puff-whiff', 'bat-light', 'bat-heavy', 'backfire', 'stick', 'kill-pop', 'wrecker-form', 'launch', 'topple', 'hit-taken', 'pod-take'] as const;
+
   puff(): void {
-    if (!this.ok) return;
+    if (!this.mark('puff')) return;
     const t = this.ctx!.currentTime;
     this.noise(t, 0.16, 0.5, this.sfx, 'bandpass', 600, 1.2, 2400);
     this.tone('sine', 260, t, 0.12, 0.35, this.sfx, 620);
   }
 
-  bat(mass: number, iron: boolean): void {
-    if (!this.ok) return;
+  whiff(): void {
+    if (!this.mark('puff-whiff')) return;
     const t = this.ctx!.currentTime;
-    const f = iron ? 90 : mass >= 3 ? 140 : 260;
-    this.noise(t, 0.08, 0.6, this.sfx, 'lowpass', 4000);
-    this.tone('square', f * 2, t, iron ? 0.3 : 0.14, 0.3, this.sfx, f);
-    if (iron) this.tone('sawtooth', 70, t, 0.35, 0.3, this.sfx, 40);
+    this.noise(t, 0.22, 0.25, this.sfx, 'bandpass', 1800, 2, 500);
+    this.tone('triangle', 420, t, 0.18, 0.12, this.sfx, 260);
+  }
+
+  batLight(): void {
+    if (!this.mark('bat-light')) return;
+    const t = this.ctx!.currentTime;
+    const j = 1 + (Math.random() - 0.5) * 0.16;
+    this.noise(t, 0.06, 0.55, this.sfx, 'lowpass', 5000);
+    this.tone('square', 520 * j, t, 0.1, 0.25, this.sfx, 260 * j);
+  }
+
+  batHeavy(): void {
+    if (!this.mark('bat-heavy')) return;
+    const t = this.ctx!.currentTime;
+    const j = 1 + (Math.random() - 0.5) * 0.16;
+    this.noise(t, 0.12, 0.7, this.sfx, 'lowpass', 2600);
+    this.tone('square', 300 * j, t, 0.2, 0.3, this.sfx, 120 * j);
+    this.tone('sine', 90, t, 0.22, 0.4, this.sfx, 50);
+  }
+
+  backfire(): void {
+    if (!this.mark('backfire')) return;
+    const t = this.ctx!.currentTime;
+    this.tone('sawtooth', 70, t, 0.4, 0.35, this.sfx, 35);
+    this.noise(t, 0.3, 0.6, this.sfx, 'lowpass', 900);
+    this.tone('square', 880, t + 0.02, 0.12, 0.12, this.sfx, 1320);
   }
 
   stick(simT: number, mass: number): void {
-    if (!this.ok) return;
+    if (!this.mark('stick')) return;
     const m = this.melodic(simT, mass + 2);
-    this.tone('triangle', m.f, m.t, 0.25, 0.32, this.sfx);
+    this.tone('triangle', m.f, m.t, 0.25, 0.3, this.sfx);
     this.noise(this.ctx!.currentTime, 0.05, 0.3, this.sfx, 'bandpass', 900);
+  }
+
+  /** Laddered pop: each kill in a chain one pentatonic step higher (spec §3.4.7). */
+  killPop(simT: number, ladder: number): void {
+    if (!this.mark('kill-pop')) return;
+    const m = this.melodic(simT, Math.min(14, ladder));
+    this.tone('sine', m.f, m.t, 0.12, 0.2, this.sfx, m.f * 1.5);
+    this.noise(this.ctx!.currentTime, 0.04, 0.18, this.sfx, 'highpass', 3000);
+  }
+
+  wreckerForm(): void {
+    if (!this.mark('wrecker-form')) return;
+    const t = this.ctx!.currentTime;
+    this.tone('sine', 400, t, 0.3, 0.3, this.sfx, 110);
+    this.tone('triangle', 200, t + 0.08, 0.3, 0.2, this.sfx, 400);
+  }
+
+  launch(): void {
+    if (!this.mark('launch')) return;
+    const t = this.ctx!.currentTime;
+    this.tone('sawtooth', 120, t, 0.4, 0.3, this.sfx, 900);
+    this.noise(t, 0.35, 0.35, this.sfx, 'bandpass', 400, 1, 3000);
+  }
+
+  topple(n: number): void {
+    if (!this.mark('topple')) return;
+    const t = this.ctx!.currentTime;
+    for (let i = 0; i < Math.min(5, n); i++) {
+      this.noise(t + i * 0.05, 0.12, 0.45, this.sfx, 'lowpass', 1400 - i * 150);
+      this.tone('square', 160 - i * 15, t + i * 0.05, 0.08, 0.15, this.sfx, 80);
+    }
   }
 
   gem(simT: number, n: number): void {
@@ -259,29 +327,16 @@ export class Synth {
     this.tone('square', m.f, m.t, 0.07, 0.12, this.sfx);
   }
 
-  launch(): void {
-    if (!this.ok) return;
-    const t = this.ctx!.currentTime;
-    this.tone('sawtooth', 120, t, 0.4, 0.3, this.sfx, 900);
-    this.noise(t, 0.35, 0.35, this.sfx, 'bandpass', 400, 1, 3000);
-  }
-
-  wrecker(): void {
-    if (!this.ok) return;
-    const t = this.ctx!.currentTime;
-    this.tone('sine', 400, t, 0.3, 0.3, this.sfx, 110);
-  }
-
-  burst(simT: number): void {
-    if (!this.ok) return;
+  podTake(simT: number): void {
+    if (!this.mark('pod-take')) return;
     for (let i = 0; i < 3; i++) {
-      const m = this.melodic(simT + i * 0.07, 6 + i * 2);
-      this.tone('triangle', m.f, m.t, 0.18, 0.18, this.sfx);
+      const m = this.melodic(simT, 7 + i * 2);
+      this.tone('triangle', m.f, m.t + i * 0.06, 0.3, 0.22, this.sfx);
     }
   }
 
-  hit(): void {
-    if (!this.ok) return;
+  hitTaken(): void {
+    if (!this.mark('hit-taken')) return;
     const ctx = this.ctx!;
     const t = ctx.currentTime;
     this.noise(t, 0.3, 0.7, this.sfx, 'lowpass', 1200);

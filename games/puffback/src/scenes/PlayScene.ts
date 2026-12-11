@@ -1,40 +1,64 @@
 import Phaser from 'phaser';
-import { addTrauma, decayTrauma, getKit, shakeOffset, TapTracker, type Kit } from '@gf/game-kit';
-import { artScale, ensureArt } from '../art/textures.ts';
-import { lerpColor, PAL, skyColors } from '../art/palette.ts';
+import { addTrauma, decayTrauma, getKit, markButtonTap, shakeOffset, TapTracker, type Kit } from '@gf/game-kit';
+import { artScale, enemyKey, ensureArt, type Mood } from '../art/textures.ts';
+import { css, lerpColor, PAL, skyAt } from '../art/palette.ts';
 import { getSynth, type Synth } from '../audio/synth.ts';
 import { Bot, BOTS } from '../sim/bots.ts';
 import { ParticleBudget } from '../sim/budget.ts';
-import type { Orientation } from '../sim/field.ts';
+import { tierOf } from '../sim/gems.ts';
+import { pickOrientation, type Orientation } from '../sim/view.ts';
 import { World, type Ent, type SimEvent, type SimInput } from '../sim/world.ts';
 import {
-  DEATH_HITSTOP_MS, DEATH_SLOWMO_MS, DRAG_GAIN, HEARTS, JUNK, LEAN_MAX_DEG, MAX_PARTICLES, MOUSE_MAX_SPEED,
-  PUFF_COOLDOWN, PUFF_RADIUS, PUFF_VISUAL_SCALE, PUFF_WINDOW, RESULTS_AT, RETRY_ARMED_AT, SIM_DT, type JunkKind,
+  BEETLE_FUSE, BOMB_RADIUS, CHARGER_WIND, ENEMY, HEARTS, LEAN_MAX_DEG, LOB_FLIGHT, MAX_PARTICLES, POD_LIFE,
+  PUFF_VISUAL_SCALE, PUFF_WINDOW, RESULTS_AT, RETRY_ARMED_AT, SIM_DT, DEATH_HITSTOP_MS, DEATH_SLOWMO_MS, type EnemyKind,
 } from '../tuning.ts';
 
 type Mode = 'attract' | 'play' | 'dead';
 
 interface BallView {
   core: Phaser.GameObjects.Image;
+  glow: Phaser.GameObjects.Image;
   chunks: Phaser.GameObjects.Image[];
 }
 
-/** URL flags for tests and the perf probe (?stress=1, ?seed=N, ?god=1, ?autopilot=1). */
+interface PodView {
+  bubble: Phaser.GameObjects.Image;
+  icon: Phaser.GameObjects.Image;
+}
+
+/** URL flags for tests and the perf probe (?stress=1, ?seed=N, ?god=1, ?autopilot=1, ?layout=). */
 function flags(): URLSearchParams {
   return new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
 }
 
 const MAX_SHAKE_PX = 18;
 const HINT_SHOWS = 3;
+const CHEV_BUCKETS = 24;
+const CHEV_RANGE = 1150;
+const WALKERS = new Set<EnemyKind>(['mite', 'crab', 'beetle', 'brute', 'splitter', 'charger', 'lobber']);
+const ENEMY_TINT: Record<EnemyKind, number> = {
+  mite: PAL.danger, crab: PAL.danger, buzzer: PAL.danger, lobber: PAL.danger, beetle: PAL.iron, charger: PAL.danger,
+  brute: PAL.iron, brick: 0xe8355c, spiker: PAL.dangerDark, splitter: PAL.danger, shell: 0xe8475f, weight: PAL.iron,
+  crate: 0xe8475f,
+};
+
+let reduceMotion = false;
+try {
+  reduceMotion = typeof localStorage !== 'undefined' && localStorage.getItem('pb.reduceMotion') === '1';
+} catch {
+  reduceMotion = false;
+}
 
 export interface PbHook {
   readonly state: Record<string, unknown>;
   readonly events: Array<{ type: string; t: number }>;
+  readonly hud: Record<string, unknown>;
   kill(): void;
   autopilot(on: boolean): void;
   perf(): Record<string, number>;
-  /** Forces a Bloom level (0-4) at once: screenshots of the sky colours. */
   bloom(level: number): void;
+  swarm(): void;
+  pause(on: boolean): void;
   perfReset(): void;
 }
 
@@ -55,6 +79,8 @@ export class PlayScene extends Phaser.Scene {
   private paused = false;
   private deadAtMs = 0;
   private armed = false;
+  private lastKillSfx = 0;
+  private lastGemSfx = 0;
 
   // input
   private tracker = new TapTracker();
@@ -69,36 +95,43 @@ export class PlayScene extends Phaser.Scene {
   private pool: Phaser.GameObjects.Image[] = [];
   private views = new Map<number, Phaser.GameObjects.Image>();
   private balls = new Map<number, BallView>();
-  private shadowPool: Phaser.GameObjects.Image[] = [];
-  private shadowsUsed = 0;
+  private pods = new Map<number, PodView>();
+  private ticks: Phaser.GameObjects.Image[] = [];
+  private chevs: Phaser.GameObjects.Image[] = [];
   private sky!: Phaser.GameObjects.Graphics;
   private skyKey = -1;
-  private hills: Phaser.GameObjects.TileSprite[] = [];
-  private clouds: Phaser.GameObjects.Image[] = [];
+  private layers: Phaser.GameObjects.TileSprite[] = [];
+  private tele!: Phaser.GameObjects.Graphics;
   private puffo!: Phaser.GameObjects.Image;
-  private puffoShadow!: Phaser.GameObjects.Image;
+  private aura!: Phaser.GameObjects.Image;
   private ring!: Phaser.GameObjects.Graphics;
   private hint!: Phaser.GameObjects.Image;
   private hintRing!: Phaser.GameObjects.Image;
   private hintsLeft = HINT_SHOWS;
   private squash = 0;
   private burstFx!: Phaser.GameObjects.Particles.ParticleEmitter;
+  private shardFx!: Phaser.GameObjects.Particles.ParticleEmitter;
   private trailFx!: Phaser.GameObjects.Particles.ParticleEmitter;
   private budget = new ParticleBudget();
   private pops: Phaser.GameObjects.Text[] = [];
   private popIdx = 0;
+  private ladderText!: Phaser.GameObjects.Text;
   private flashRect!: Phaser.GameObjects.Rectangle;
+  private bolts: Array<{ x1: number; y1: number; x2: number; y2: number; until: number }> = [];
+  private rings: Array<{ x: number; y: number; r: number; color: number; born: number; life: number }> = [];
 
   // HUD
   private hearts: Phaser.GameObjects.Image[] = [];
-  private altitude!: Phaser.GameObjects.Text;
-  private comboText!: Phaser.GameObjects.Text;
+  private timer!: Phaser.GameObjects.Text;
+  private xpBar!: Phaser.GameObjects.Graphics;
+  private pauseBtn!: Phaser.GameObjects.Image;
   private logo!: Phaser.GameObjects.Text;
   private ghost!: Phaser.GameObjects.Image;
+  private panel: Phaser.GameObjects.Container | undefined;
   private card: Phaser.GameObjects.Container | undefined;
-  private pauseText!: Phaser.GameObjects.Text;
+  private strip = 96;
 
-  // perf probe
+  // perf probe + hook
   private frameStart = 0;
   private work: number[] = [];
   private gaps: number[] = [];
@@ -128,6 +161,7 @@ export class PlayScene extends Phaser.Scene {
     this.buildPlayer();
     this.buildFx();
     this.buildHud();
+    this.layoutHud();
     this.bindInput();
     this.bindPerf();
 
@@ -155,12 +189,16 @@ export class PlayScene extends Phaser.Scene {
     this.pool = [];
     this.views.clear();
     this.balls.clear();
-    this.shadowPool = [];
-    this.hills = [];
-    this.clouds = [];
+    this.pods.clear();
+    this.ticks = [];
+    this.chevs = [];
+    this.layers = [];
     this.pops = [];
     this.hearts = [];
+    this.bolts = [];
+    this.rings = [];
     this.card = undefined;
+    this.panel = undefined;
     this.skyKey = -1;
     this.budget = new ParticleBudget();
     this.hintsLeft = HINT_SHOWS;
@@ -176,6 +214,7 @@ export class PlayScene extends Phaser.Scene {
   private newWorld(opts: { god?: boolean; stress?: boolean }): void {
     this.clearViews();
     this.world = new World({ seed: this.seed(), mode: this.orientation, god: opts.god || flags().get('god') === '1', stress: opts.stress });
+    if (opts.stress) for (const k of Object.keys(this.world.levels) as Array<keyof World['levels']>) this.world.levels[k] = 4;
     this.acc = 0;
   }
 
@@ -213,8 +252,9 @@ export class PlayScene extends Phaser.Scene {
     this.slowMs = DEATH_SLOWMO_MS;
     this.synth.death();
     const secs = Math.floor(this.world.t);
+    const best = this.kit.session.best;
     void this.kit.session.gameOver(secs);
-    this.time.delayedCall(RESULTS_AT * 1000, () => this.showCard(secs));
+    this.time.delayedCall(RESULTS_AT * 1000, () => this.showCard(secs, best));
     this.time.delayedCall(RETRY_ARMED_AT * 1000, () => {
       this.armed = true;
     });
@@ -232,27 +272,34 @@ export class PlayScene extends Phaser.Scene {
     this.startRun(false);
   }
 
+  private restartRun(): void {
+    this.closePanel();
+    if (this.mode === 'play') void this.kit.session.gameOver(Math.floor(this.world.t));
+    this.mode = 'dead';
+    this.armed = true;
+    this.retry();
+  }
+
   // ---------------------------------------------------------------- building
 
   private buildBackdrop(): void {
     const { width: w, height: h } = this.scale;
     this.sky = this.add.graphics().setDepth(0).setScrollFactor(0);
-    for (let i = 0; i < 5; i++) {
-      const c = this.add.image(Math.random() * w, Math.random() * h * 0.45, 'pb-cloud').setDepth(1).setScrollFactor(0);
-      c.setScale(artScale(0.6 + Math.random() * 0.7)).setAlpha(0.35 + Math.random() * 0.25);
-      this.clouds.push(c);
-    }
-    const layers: Array<[number, number]> = [[h * 0.52, 0.55], [h * 0.66, 0.75], [h * 0.8, 1]];
-    layers.forEach(([y, s], i) => {
-      const t = this.add.tileSprite(0, y, w / s + 4, 260, `pb-hill-${i}`).setOrigin(0, 0).setDepth(2 + i).setScrollFactor(0);
+    const defs: Array<[string, number, number, number]> = [
+      ['pb-far', 0.2, 1, 0.45],
+      ['pb-isles', 0.5, 2, 0.6],
+      ['pb-near', 0.8, 3, 0.4],
+    ];
+    for (const [tex, , depth, alpha] of defs) {
+      const t = this.add.tileSprite(0, 0, w, h, tex).setOrigin(0, 0).setDepth(depth).setScrollFactor(0).setAlpha(alpha);
       t.setTileScale(artScale(1), artScale(1));
-      t.setScale(s, Math.max(s, (h - y) / 230));
-      this.hills.push(t);
-    });
+      this.layers.push(t);
+    }
+    this.tele = this.add.graphics().setDepth(8);
   }
 
   private buildPlayer(): void {
-    this.puffoShadow = this.add.image(0, 0, 'pb-shadow').setDepth(18).setTint(0x24305e).setAlpha(0.25).setScale(artScale(1.4));
+    this.aura = this.add.image(0, 0, 'pb-disc').setDepth(18).setTint(PAL.feather).setBlendMode(Phaser.BlendModes.ADD).setVisible(false);
     this.puffo = this.add.image(0, 0, 'pb-puffo').setDepth(20).setScale(artScale());
     this.ring = this.add.graphics().setDepth(21);
     this.hintRing = this.add.image(0, 0, 'pb-ring').setDepth(21).setVisible(false).setTint(PAL.friendly);
@@ -270,9 +317,12 @@ export class PlayScene extends Phaser.Scene {
       blendMode: 'ADD',
       maxAliveParticles: MAX_PARTICLES,
     });
-    this.burstFx = this.add.particles(0, 0, 'pb-spark', cfg([90, 460], [260, 600], 1.1)).setDepth(30);
-    this.trailFx = this.add.particles(0, 0, 'pb-spark', { ...cfg([0, 30], [160, 280], 0.8), alpha: { start: 0.6, end: 0 } }).setDepth(13);
-    for (let i = 0; i < 10; i++) {
+    this.burstFx = this.add.particles(0, 0, 'pb-spark', cfg([90, 460], [240, 560], 1.1)).setDepth(30);
+    this.shardFx = this.add.particles(0, 0, 'pb-shard', {
+      ...cfg([140, 420], [300, 560], 1.2), blendMode: 'NORMAL', rotate: { min: 0, max: 360 }, gravityY: 500, alpha: { start: 1, end: 0.2 },
+    }).setDepth(29);
+    this.trailFx = this.add.particles(0, 0, 'pb-spark', { ...cfg([0, 30], [160, 280], 0.9), alpha: { start: 0.6, end: 0 } }).setDepth(13);
+    for (let i = 0; i < 14; i++) {
       const t = this.add
         .text(0, 0, '', { fontFamily: this.kit.theme.font, fontSize: '32px', fontStyle: 'bold', color: '#ffffff', stroke: '#24305E', strokeThickness: 7 })
         .setOrigin(0.5)
@@ -280,46 +330,132 @@ export class PlayScene extends Phaser.Scene {
         .setVisible(false);
       this.pops.push(t);
     }
+    this.ladderText = this.add
+      .text(0, 0, '', { fontFamily: this.kit.theme.font, fontSize: '34px', fontStyle: 'bold', color: '#FFD23F', stroke: '#24305E', strokeThickness: 8 })
+      .setOrigin(0.5)
+      .setDepth(41)
+      .setVisible(false);
     const { width: w, height: h } = this.scale;
     this.flashRect = this.add.rectangle(0, 0, w, h, 0xffffff, 1).setOrigin(0).setDepth(90).setScrollFactor(0).setAlpha(0);
   }
 
   private buildHud(): void {
-    const { width: w, height: h } = this.scale;
     const font = this.kit.theme.font;
-    for (let i = 0; i < HEARTS; i++) {
-      this.hearts.push(this.add.image(42 + i * 46, 46, 'pb-heart').setDepth(100).setScrollFactor(0).setScale(artScale(1.05)));
+    for (let i = 0; i < HEARTS + 2; i++) {
+      this.hearts.push(this.add.image(0, 0, 'pb-heart').setDepth(100).setScrollFactor(0).setScale(artScale(1.05)));
     }
-    this.altitude = this.add
-      .text(w / 2, 46, '0 m', { fontFamily: font, fontSize: '34px', fontStyle: 'bold', color: '#ffffff', stroke: '#24305E', strokeThickness: 7 })
+    this.timer = this.add
+      .text(0, 0, '0:00', { fontFamily: font, fontSize: '38px', fontStyle: 'bold', color: '#ffffff', stroke: '#24305E', strokeThickness: 8 })
       .setOrigin(0.5)
       .setDepth(100)
       .setScrollFactor(0);
-    this.comboText = this.add
-      .text(w / 2, 84, '', { fontFamily: font, fontSize: '28px', fontStyle: 'bold', color: '#FFD23F', stroke: '#24305E', strokeThickness: 6 })
-      .setOrigin(0.5)
-      .setDepth(100)
-      .setScrollFactor(0);
-    const mute = this.kit.addMuteButton(this, w - 48, 46);
-    mute.setDepth(100).setScrollFactor(0);
+    this.xpBar = this.add.graphics().setDepth(101).setScrollFactor(0);
+    this.pauseBtn = this.add.image(0, 0, 'pb-pause').setDepth(102).setScrollFactor(0).setScale(artScale(1));
+    this.pauseBtn.setInteractive({ hitArea: new Phaser.Geom.Circle(64, 64, 64), hitAreaCallback: Phaser.Geom.Circle.Contains, useHandCursor: true });
+    this.pauseBtn.on('pointerdown', () => {
+      markButtonTap(this);
+      if (this.mode === 'play') this.setPaused(!this.paused);
+    });
     this.logo = this.add
-      .text(28, 30, 'PUFFBACK', { fontFamily: font, fontSize: this.orientation === 'portrait' ? '56px' : '50px', fontStyle: 'bold', color: '#FFD23F', stroke: '#24305E', strokeThickness: 10 })
+      .text(0, 0, 'PUFFBACK', { fontFamily: font, fontSize: this.orientation === 'portrait' ? '60px' : '54px', fontStyle: 'bold', color: '#FFD23F', stroke: '#24305E', strokeThickness: 11 })
       .setDepth(100)
       .setScrollFactor(0)
       .setShadow(0, 5, '#24305E', 0, true, true);
-    this.ghost = this.add.image(w / 2, h - 60, 'pb-finger').setDepth(23).setAlpha(0.55).setScale(artScale(1.1));
-    this.pauseText = this.add
-      .text(w / 2, h / 2, this.kit.t('pb.paused'), { fontFamily: font, fontSize: '44px', fontStyle: 'bold', color: '#ffffff', stroke: '#24305E', strokeThickness: 8, align: 'center' })
-      .setOrigin(0.5)
-      .setDepth(300)
-      .setScrollFactor(0)
-      .setVisible(false);
+    this.ghost = this.add.image(0, 0, 'pb-finger').setDepth(23).setAlpha(0.55).setScale(artScale(1.1));
+  }
+
+  /** Positions every screen-space element for the current view size (also after a mid-run rotation). */
+  private layoutHud(): void {
+    const { width: w, height: h } = this.scale;
+    const portrait = h > w;
+    this.strip = portrait ? 96 : 72;
+    const y = this.strip / 2 + 6;
+    this.hearts.forEach((hrt, i) => hrt.setPosition(44 + i * 50, y));
+    this.timer.setPosition(w / 2, y);
+    this.pauseBtn.setPosition(w - 50, y);
+    this.logo.setPosition(28, portrait ? 24 : 16);
+    this.flashRect.setSize(w, h);
+    this.skyKey = -1;
+    for (const l of this.layers) l.setSize(w, h);
   }
 
   private setHudVisible(on: boolean): void {
     for (const hrt of this.hearts) hrt.setVisible(on);
-    this.altitude.setVisible(on);
-    this.comboText.setVisible(on);
+    this.timer.setVisible(on);
+    this.xpBar.setVisible(on);
+    this.pauseBtn.setVisible(on);
+  }
+
+  // ---------------------------------------------------------------- pause panel
+
+  private setPaused(on: boolean): void {
+    if (on === this.paused) return;
+    this.paused = on;
+    if (on) {
+      this.kit.session.pauseGameplay();
+      this.openPanel();
+    } else {
+      this.kit.session.resumeGameplay();
+      this.closePanel();
+    }
+    this.log(on ? 'pause' : 'resume');
+  }
+
+  private button(x: number, y: number, bw: number, bh: number, label: string, primary: boolean, onTap: () => void): Phaser.GameObjects.Container {
+    const g = this.add.graphics();
+    g.fillStyle(primary ? PAL.accent : 0x3a4a86, 1);
+    g.fillRoundedRect(-bw / 2, -bh / 2, bw, bh, 22);
+    g.lineStyle(4, 0xffffff, primary ? 0.9 : 0.35);
+    g.strokeRoundedRect(-bw / 2, -bh / 2, bw, bh, 22);
+    const t = this.add
+      .text(0, 0, label, { fontFamily: this.kit.theme.font, fontSize: primary ? '42px' : '30px', fontStyle: 'bold', color: primary ? '#24305E' : '#FFFFFF' })
+      .setOrigin(0.5);
+    const c = this.add.container(x, y, [g, t]).setSize(bw, bh);
+    c.setInteractive({ useHandCursor: true });
+    c.on('pointerdown', () => {
+      markButtonTap(this);
+      onTap();
+    });
+    return c;
+  }
+
+  private openPanel(): void {
+    this.closePanel();
+    const { width: w, height: h } = this.scale;
+    const font = this.kit.theme.font;
+    const pw = Math.min(520, w - 64);
+    const ph = 600;
+    const dim = this.add.rectangle(0, 0, w, h, 0x101633, 0.6).setOrigin(0).setInteractive();
+    const box = this.add.graphics();
+    box.fillStyle(PAL.panel, 0.97);
+    box.fillRoundedRect(w / 2 - pw / 2, h / 2 - ph / 2, pw, ph, 30);
+    box.lineStyle(4, 0xffffff, 0.25);
+    box.strokeRoundedRect(w / 2 - pw / 2, h / 2 - ph / 2, pw, ph, 30);
+    const title = this.add.text(w / 2, h / 2 - ph / 2 + 56, this.kit.t('pb.paused'), { fontFamily: font, fontSize: '48px', fontStyle: 'bold', color: '#FFFFFF' }).setOrigin(0.5);
+    const onOff = (v: boolean): string => this.kit.t(v ? 'pb.on' : 'pb.off');
+    const bw = pw - 80;
+    const resume = this.button(w / 2, h / 2 - 90, bw, 110, this.kit.t('pb.resume'), true, () => this.setPaused(false));
+    const restart = this.button(w / 2, h / 2 + 22, bw, 78, this.kit.t('pb.restart'), false, () => this.restartRun());
+    const mute = this.button(w / 2, h / 2 + 112, bw, 70, `${this.kit.t('pb.sound')}: ${onOff(!this.kit.audio.muted)}`, false, () => {
+      void this.kit.audio.toggleMute().then(() => this.openPanel());
+    });
+    const motion = this.button(w / 2, h / 2 + 196, bw, 70, `${this.kit.t('pb.motion')}: ${onOff(reduceMotion)}`, false, () => {
+      reduceMotion = !reduceMotion;
+      try {
+        localStorage.setItem('pb.reduceMotion', reduceMotion ? '1' : '0');
+      } catch {
+        /* storage blocked: the toggle still works for this session */
+      }
+      this.openPanel();
+    });
+    this.panel = this.add.container(0, 0, [dim, box, title, resume, restart, mute, motion]).setDepth(300).setScrollFactor(0, 0, true);
+    // Hit tests use each object's own scroll factor: the nested buttons must be screen-locked too.
+    for (const b of [resume, restart, mute, motion]) b.setScrollFactor(0, 0, true);
+  }
+
+  private closePanel(): void {
+    this.panel?.destroy();
+    this.panel = undefined;
   }
 
   // ---------------------------------------------------------------- input
@@ -330,13 +466,16 @@ export class PlayScene extends Phaser.Scene {
     const onKeyDown = (e: KeyboardEvent): void => {
       if (e.metaKey || e.ctrlKey) return;
       if (e.code === 'Escape' || e.code === 'KeyP') {
-        if (this.mode === 'play') this.togglePause();
+        if (this.mode === 'play') this.setPaused(!this.paused);
         return;
       }
-      if (this.paused) {
-        this.togglePause();
+      if (e.code === 'KeyM') {
+        void this.kit.audio.toggleMute().then(() => {
+          if (this.panel) this.openPanel();
+        });
         return;
       }
+      if (this.paused) return;
       this.synth.unlock();
       if (this.mode === 'attract') {
         this.keys.add(e.code);
@@ -353,22 +492,26 @@ export class PlayScene extends Phaser.Scene {
     const onKeyUp = (e: KeyboardEvent): void => {
       this.keys.delete(e.code);
     };
-    const clear = (): void => {
+    const onBlur = (): void => {
       this.keys.clear();
       this.tracker.reset();
       this.primaryTouch = -1;
+      if (this.mode === 'play' && !this.bot) this.setPaused(true);
     };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', clear);
+    window.addEventListener('blur', onBlur);
+    let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+    const onResize = (): void => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => this.onViewport(), 220);
+    };
+    window.addEventListener('resize', onResize);
 
     const onDown = (p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]): void => {
       if (over && over.length > 0) return;
       this.synth.unlock();
-      if (this.paused) {
-        this.togglePause();
-        return;
-      }
+      if (this.paused) return;
       if (p.wasTouch) {
         this.lastTouch.set(p.id, { x: p.x, y: p.y });
         if (this.primaryTouch === -1) this.primaryTouch = p.id;
@@ -406,24 +549,38 @@ export class PlayScene extends Phaser.Scene {
       const tap = this.tracker.up(p.id, p.x, p.y, p.upTime || this.time.now);
       this.lastTouch.delete(p.id);
       if (p.id === this.primaryTouch) this.primaryTouch = -1;
-      if (tap && this.mode === 'play') this.puffQueued = true;
+      if (tap && this.mode === 'play' && !this.paused) this.puffQueued = true;
     };
     this.input.on('pointerdown', onDown);
     this.input.on('pointermove', onMove);
     this.input.on('pointerup', onUp);
     this.input.on('pointerupoutside', onUp);
+    this.input.on('gameout', () => {
+      this.mouse = null;
+    });
     this.events.once('shutdown', () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', clear);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('resize', onResize);
+      clearTimeout(resizeTimer);
     });
   }
 
-  private togglePause(): void {
-    this.paused = !this.paused;
-    this.pauseText.setVisible(this.paused);
-    if (this.paused) this.kit.session.pauseGameplay();
-    else this.kit.session.resumeGameplay();
+  /** Rotation / resize mid-run: the world is orientation-free, so the camera re-fits at once (spec §7 H). */
+  private onViewport(): void {
+    if (this.mode !== 'play') return;
+    const ov = flags().get('layout');
+    const mode: Orientation = ov === 'portrait' || ov === 'landscape' ? ov : pickOrientation(window.innerWidth, window.innerHeight);
+    if (mode === this.orientation) return;
+    this.orientation = mode;
+    const size = mode === 'landscape' ? { width: 1280, height: 720 } : { width: 720, height: 1280 };
+    this.scale.setGameSize(size.width, size.height);
+    this.kit.setFrame({ mode });
+    this.world.setView(mode);
+    this.layoutHud();
+    if (this.panel) this.openPanel();
+    this.log('rotate');
   }
 
   private buildInput(): SimInput {
@@ -433,19 +590,19 @@ export class PlayScene extends Phaser.Scene {
     const ky = (k.has('ArrowDown') || k.has('KeyS') ? 1 : 0) - (k.has('ArrowUp') || k.has('KeyW') ? 1 : 0);
     const inp: SimInput = { puff: this.puffQueued };
     this.puffQueued = false;
-    const p = this.world.player;
     if (kx !== 0 || ky !== 0) {
       inp.kx = kx;
       inp.ky = ky;
-    } else if (this.drag.x !== 0 || this.drag.y !== 0) {
-      inp.tx = p.x + this.drag.x * DRAG_GAIN;
-      inp.ty = p.y + this.drag.y * DRAG_GAIN;
+    } else if (this.primaryTouch !== -1 || this.drag.x !== 0 || this.drag.y !== 0) {
+      inp.dx = this.drag.x;
+      inp.dy = this.drag.y;
       this.drag.x = 0;
       this.drag.y = 0;
     } else if (this.mouse) {
-      inp.tx = this.mouse.x;
-      inp.ty = this.mouse.y;
-      inp.maxSpeed = MOUSE_MAX_SPEED;
+      const cam = this.cameras.main;
+      const p = this.world.player;
+      inp.mx = this.mouse.x - (p.x - cam.scrollX);
+      inp.my = this.mouse.y - (p.y - cam.scrollY);
     }
     return inp;
   }
@@ -474,6 +631,7 @@ export class PlayScene extends Phaser.Scene {
           this.handle(this.world.drainEvents());
         } else {
           this.world.step({});
+          this.world.drainEvents();
         }
         this.acc -= SIM_DT;
         steps++;
@@ -488,83 +646,159 @@ export class PlayScene extends Phaser.Scene {
 
   private log(type: string): void {
     this.eventLog.push({ type, t: this.world ? this.world.t : 0 });
-    if (this.eventLog.length > 400) this.eventLog.splice(0, this.eventLog.length - 400);
+    if (this.eventLog.length > 600) this.eventLog.splice(0, this.eventLog.length - 600);
+  }
+
+  private hitstop(ms: number): void {
+    this.freezeMs = Math.max(this.freezeMs, ms);
+    this.log('fx:hitstop');
   }
 
   private handle(events: SimEvent[]): void {
     const attract = this.mode === 'attract';
+    const sfx = !attract;
     for (const e of events) {
-      this.log(e.type);
+      if (e.type !== 'beat' && e.type !== 'damage') this.log(e.type);
       switch (e.type) {
         case 'puff':
           this.squash = 1;
-          if (!attract) this.synth.puff();
-          this.ringFlash();
+          if (sfx) this.synth.puff();
+          this.ringFlash(e.r ?? 86);
           break;
-        case 'bat':
-          this.freezeMs = Math.max(this.freezeMs, e.hitstopMs ?? 50);
+        case 'whiff':
+          if (sfx) this.synth.whiff();
+          break;
+        case 'bat': {
+          const heavy = (e.mass ?? 1) >= 3;
+          this.hitstop(e.hitstopMs ?? 50);
           this.shake(e.shake ?? 0.25);
-          this.burst(e.x, e.y, PAL.friendly, 14);
+          this.burst(e.x, e.y, PAL.friendly, 12);
           this.burst(e.x, e.y, 0xffffff, 6);
-          if (!attract) this.synth.bat(e.mass ?? 1, e.kind === 'iron');
-          if (e.kind === 'iron') this.pop(e.x, e.y - 30, this.kit.t('pb.backfire'), PAL.accent, 40);
+          if (sfx) {
+            if (e.kind === 'weight') this.synth.backfire();
+            else if (heavy) this.synth.batHeavy();
+            else this.synth.batLight();
+          }
           if (this.hintsLeft > 0 && !attract) this.hintsLeft--;
           break;
-        case 'stick':
-          this.burst(e.x, e.y, PAL.friendly, 10);
-          this.burst(e.x, e.y, PAL.danger, 6);
-          if (!attract) this.synth.stick(this.world.t, e.mass ?? 1);
-          break;
-        case 'bounce':
-          this.burst(e.x, e.y, 0xffffff, 8);
-          this.shake(0.15);
-          break;
-        case 'shatter':
-          this.burst(e.x, e.y, PAL.danger, 12);
-          break;
-        case 'wrecker':
-          this.pop(Math.min(this.scale.width - 120, Math.max(120, e.x)), 150, this.kit.t('pb.wrecker'), PAL.friendly, 40);
-          if (!attract) this.synth.wrecker();
-          break;
-        case 'launch':
-          this.freezeMs = Math.max(this.freezeMs, e.hitstopMs ?? 40);
-          this.shake(e.shake ?? 0.35);
-          this.burst(e.x, e.y, PAL.friendly, 20);
-          this.pop(e.x, e.y - 50, this.kit.t('pb.launch'), PAL.accent, 44);
-          if (!attract) this.synth.launch();
-          break;
-        case 'burst':
-          this.burst(e.x, Math.max(40, e.y), PAL.friendly, 18);
-          this.burst(e.x, Math.max(40, e.y), PAL.feather, 8);
-          if (!attract) this.synth.burst(this.world.t);
-          break;
-        case 'gem':
-          this.burst(e.x, e.y, PAL.friendly, 3);
-          if (!attract) this.synth.gem(this.world.t, e.n ?? 0);
-          break;
-        case 'graze': {
-          const c = e.close ?? 0;
-          this.pop(e.x, e.y - 70, this.kit.t('pb.close'), 0xffffff, 28 + Math.round(c * 12));
+        }
+        case 'knock':
           this.burst(e.x, e.y, 0xffffff, 5);
-          if (!attract) this.synth.graze(this.world.t, this.world.combo);
+          break;
+        case 'stick':
+          this.burst(e.x, e.y, PAL.friendly, 8);
+          if (sfx) this.synth.stick(this.world.t, e.mass ?? 1);
+          break;
+        case 'kill': {
+          const kind = (e.kind ?? 'mite') as EnemyKind;
+          this.shards(e.x, e.y, ENEMY_TINT[kind] ?? PAL.danger, 6 + Math.min(4, ENEMY[kind]?.mass ?? 1));
+          this.burst(e.x, e.y, 0xffffff, 3);
+          const n = e.n ?? 1;
+          if (sfx && this.time.now - this.lastKillSfx > 35) {
+            this.lastKillSfx = this.time.now;
+            this.synth.killPop(this.world.t, n);
+          }
+          if (n >= 3) this.ladder(n);
           break;
         }
-        case 'hit':
-          this.freezeMs = Math.max(this.freezeMs, e.hitstopMs ?? 70);
+        case 'smash':
+          this.hitstop(e.hitstopMs ?? 60);
+          this.shake(e.shake ?? 0.35);
+          this.flash(PAL.feather, 0.12);
+          break;
+        case 'bounce':
+          this.burst(e.x, e.y, 0xffffff, 6);
+          this.shake(0.12);
+          break;
+        case 'shatter':
+          this.shards(e.x, e.y, e.kind === 'brick' ? 0xe8355c : PAL.danger, 6);
+          break;
+        case 'wrecker':
+          this.pop(e.x, e.y - 50, this.kit.t('pb.wrecker'), PAL.friendly, 40);
+          if (sfx) this.synth.wreckerForm();
+          break;
+        case 'launch':
+          this.hitstop(e.hitstopMs ?? 40);
+          this.shake(e.shake ?? 0.35);
+          this.burst(e.x, e.y, PAL.friendly, 18);
+          this.pop(this.world.player.x, this.world.player.y + 120, this.kit.t('pb.launch'), PAL.accent, 44);
+          if (sfx) this.synth.launch();
+          break;
+        case 'boomerang':
+          this.burst(e.x, e.y, PAL.friendly, 8);
+          break;
+        case 'burst':
+          this.burst(e.x, e.y, PAL.friendly, 12);
+          this.burst(e.x, e.y, PAL.feather, 6);
+          break;
+        case 'topple':
+          this.hitstop(e.hitstopMs ?? 60);
+          this.shake(e.shake ?? 0.35);
+          this.pop(e.x, e.y - 40, `${this.kit.t('pb.topple')} x${e.n ?? 1}`, PAL.accent, 44);
+          if (sfx) this.synth.topple(e.n ?? 1);
+          break;
+        case 'backfire':
+          this.hitstop(e.hitstopMs ?? 90);
           this.shake(e.shake ?? 0.5);
-          this.burst(e.x, e.y, PAL.danger, 18);
-          this.flash(PAL.danger, 0.35);
-          this.synth.hit();
+          this.pop(e.x, e.y - 50, this.kit.t('pb.backfire'), PAL.accent, 46);
+          if (sfx) this.synth.backfire();
+          break;
+        case 'explode':
+          this.shake(e.shake ?? 0.4);
+          this.burst(e.x, e.y, 0xffa040, 22);
+          this.burst(e.x, e.y, 0xffffff, 10);
+          this.ringFx(e.x, e.y, e.r ?? BOMB_RADIUS, 0xffa040, 320);
+          break;
+        case 'mine':
+          this.burst(e.x, e.y, 0x9ee7ff, 14);
+          this.ringFx(e.x, e.y, e.r ?? 100, 0x9ee7ff, 260);
+          break;
+        case 'thunder':
+          this.bolts.push({ x1: e.x, y1: e.y, x2: e.x2 ?? e.x, y2: e.y2 ?? e.y, until: this.time.now + 140 });
+          break;
+        case 'gem':
+          if (sfx && this.time.now - this.lastGemSfx > 45) {
+            this.lastGemSfx = this.time.now;
+            this.synth.gem(this.world.t, e.n ?? 0);
+          }
+          this.burst(e.x, e.y, (e.mass ?? 1) >= 20 ? PAL.accent : PAL.friendly, 3);
+          break;
+        case 'graze':
+          this.pop(e.x, e.y - 60, this.kit.t('pb.close'), 0xffffff, 30);
+          if (sfx) this.synth.graze(this.world.t, this.world.combo);
+          break;
+        case 'podLand':
+          this.ringFx(e.x, e.y, e.r ?? 200, 0xffffff, 380);
+          this.shake(0.15);
+          break;
+        case 'podTake': {
+          const id = e.kind ?? 'bigpuff';
+          const lv = e.level ?? 0;
+          this.pop(this.world.player.x, this.world.player.y + 140, `${this.kit.t(`pb.u.${id}`)}${lv > 0 ? ` ${lv}` : ''}`, PAL.feather, 38);
+          this.burst(e.x, e.y, PAL.feather, 16);
+          this.flash(0xffffff, 0.15);
+          if (sfx) this.synth.podTake(this.world.t);
+          break;
+        }
+        case 'podBurst':
+          this.burst(e.x, e.y, 0xffffff, 6);
+          break;
+        case 'hit':
+          this.hitstop(e.hitstopMs ?? 70);
+          this.shake(e.shake ?? 0.5);
+          this.burst(e.x, e.y, PAL.danger, 16);
+          this.flash(PAL.danger, 0.3);
+          this.synth.hitTaken();
           break;
         case 'death':
-          this.burst(e.x, e.y, PAL.danger, 30);
+          this.burst(e.x, e.y, PAL.danger, 26);
           this.burst(e.x, e.y, PAL.puffoBody, 20);
           this.shake(0.7);
           this.onDeath();
           break;
         case 'bloomUp':
-          this.flash(0xffffff, 0.18);
-          if ((e.level ?? 0) >= 4) for (let i = 0; i < 6; i++) this.burst(Math.random() * this.scale.width, 120 + Math.random() * 200, [PAL.danger, PAL.friendly, PAL.feather][i % 3]!, 6);
+          this.flash(0xffffff, 0.14);
+          if ((e.level ?? 0) >= 4) this.pop(this.world.player.x, this.world.player.y + 170, 'OVERPUFF!', PAL.feather, 40);
           break;
         default:
           break;
@@ -573,36 +807,63 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private burst(x: number, y: number, color: number, want: number): void {
-    const n = this.budget.request(want, 600, this.time.now);
+    const n = this.budget.request(reduceMotion ? Math.ceil(want / 2) : want, 560, this.time.now);
     if (n <= 0) return;
     this.burstFx.setParticleTint(color);
     this.burstFx.explode(n, x, y);
   }
 
+  /** Death pops: chunk shards in the enemy's colour (spec §3.12.1). */
+  private shards(x: number, y: number, color: number, want: number): void {
+    const n = this.budget.request(want, 560, this.time.now);
+    if (n <= 0) return;
+    this.shardFx.setParticleTint(color);
+    this.shardFx.explode(n, x, y);
+  }
+
   private shake(amount: number): void {
+    if (reduceMotion) return;
     this.trauma = addTrauma(this.trauma, amount);
+    this.log('fx:shake');
   }
 
   private flash(color: number, alpha: number): void {
-    this.flashRect.setFillStyle(color, 1).setAlpha(alpha);
+    this.flashRect.setFillStyle(color, 1).setAlpha(reduceMotion ? alpha * 0.4 : alpha);
     this.tweens.add({ targets: this.flashRect, alpha: 0, duration: 220 });
   }
 
-  private ringFlash(): void {
+  private ringFlash(radius: number): void {
     const p = this.world.player;
-    const r = this.add.image(p.x, p.y, 'pb-ring').setDepth(21).setTint(0xffffff).setAlpha(0.9);
+    const r = this.add.image(p.x, p.y, 'pb-ring').setDepth(21).setTint(0xffffff).setAlpha(0.95);
     r.setScale(artScale(0.6));
     this.tweens.add({
-      targets: r, scale: artScale((PUFF_RADIUS * 2) / 128 * 1.05), alpha: 0, duration: PUFF_WINDOW * 1000, ease: 'Cubic.easeOut',
+      targets: r, scale: artScale(((radius * 2) / 128) * 1.05), alpha: 0, duration: PUFF_WINDOW * 1000, ease: 'Cubic.easeOut',
+      onUpdate: () => r.setPosition(this.world.player.x, this.world.player.y),
       onComplete: () => r.destroy(),
     });
+  }
+
+  private ringFx(x: number, y: number, r: number, color: number, lifeMs: number): void {
+    this.rings.push({ x, y, r, color, born: this.time.now, life: lifeMs });
   }
 
   private pop(x: number, y: number, text: string, color: number, size: number): void {
     const t = this.pops[this.popIdx++ % this.pops.length]!;
     this.tweens.killTweensOf(t);
-    t.setText(text).setPosition(x, y).setColor(`#${color.toString(16).padStart(6, '0')}`).setFontSize(size).setAlpha(1).setScale(1.3).setVisible(true);
-    this.tweens.add({ targets: t, y: y - 60, scale: 1, alpha: 0, duration: 750, ease: 'Cubic.easeOut', onComplete: () => t.setVisible(false) });
+    t.setText(text).setPosition(x, y).setColor(css(color)).setFontSize(size).setAlpha(1).setScale(1.35).setVisible(true);
+    this.tweens.add({ targets: t, y: y - 60, scale: 1, alpha: 0, duration: 800, ease: 'Cubic.easeOut', onComplete: () => t.setVisible(false) });
+    this.log(`fx:pop`);
+  }
+
+  /** Kill ladder over Puffo: "x7", and at 10+ "SMASH x12" (diegetic, not HUD). */
+  private ladder(n: number): void {
+    const t = this.ladderText;
+    const big = n >= 10;
+    this.tweens.killTweensOf(t);
+    t.setText(big ? `${this.kit.t('pb.smash')} x${n}` : `x${n}`).setFontSize(big ? 46 : 34).setColor(big ? '#FFD23F' : '#FFFFFF');
+    t.setAlpha(1).setScale(big ? 1.5 : 1.3).setVisible(true);
+    this.tweens.add({ targets: t, scale: 1, duration: 160, ease: 'Back.easeOut' });
+    this.tweens.add({ targets: t, alpha: 0, delay: 900, duration: 300, onComplete: () => t.setVisible(false) });
   }
 
   // ---------------------------------------------------------------- render
@@ -610,16 +871,18 @@ export class PlayScene extends Phaser.Scene {
   private clearViews(): void {
     for (const img of this.views.values()) this.release(img);
     this.views.clear();
-    for (const b of this.balls.values()) {
-      this.release(b.core);
-      for (const c of b.chunks) this.release(c);
-    }
+    for (const b of this.balls.values()) this.releaseBall(b);
     this.balls.clear();
+    for (const p of this.pods.values()) {
+      this.release(p.bubble);
+      this.release(p.icon);
+    }
+    this.pods.clear();
   }
 
   private take(tex: string): Phaser.GameObjects.Image {
     const img = this.pool.pop() ?? this.add.image(0, 0, tex);
-    img.setTexture(tex).setVisible(true).setAlpha(1).clearTint().setRotation(0);
+    img.setTexture(tex).setVisible(true).setAlpha(1).clearTint().setRotation(0).setFlipX(false).setBlendMode(Phaser.BlendModes.NORMAL).setOrigin(0.5);
     return img;
   }
 
@@ -628,12 +891,28 @@ export class PlayScene extends Phaser.Scene {
     this.pool.push(img);
   }
 
+  private releaseBall(b: BallView): void {
+    this.release(b.core);
+    this.release(b.glow);
+    for (const c of b.chunks) this.release(c);
+  }
+
   private render(real: number): void {
     const w = this.world;
     const { width, height } = this.scale;
+    const cam = this.cameras.main;
+    let sx = w.camera.x - width / 2;
+    let sy = w.camera.y - height / 2;
+    if (this.trauma > 0) {
+      const o = shakeOffset(this.trauma, MAX_SHAKE_PX, Math.random);
+      sx += o.x;
+      sy += o.y;
+      this.trauma = decayTrauma(this.trauma, real);
+    }
+    cam.setScroll(sx, sy);
 
-    // Sky: Bloom saturation (muted dusk -> full colour), lerped over a bar in the sim.
-    const sc = skyColors(w.bloomVis);
+    // Sky: Bloom colour (lerped over a bar in the sim) drifting with run time.
+    const sc = skyAt(w.bloomVis, w.t);
     const key = sc.top * 31 + sc.bottom;
     if (key !== this.skyKey) {
       this.skyKey = key;
@@ -641,77 +920,115 @@ export class PlayScene extends Phaser.Scene {
       this.sky.fillGradientStyle(sc.top, sc.top, sc.bottom, sc.bottom, 1);
       this.sky.fillRect(0, 0, width, height);
     }
-    const bloomK = w.bloomVis / 4;
-    const hillTints = [lerpColor(0x7f97a8, PAL.hillA, bloomK), lerpColor(0x6a8a8f, 0x83d6b4, bloomK), lerpColor(0x56786f, PAL.hillB, bloomK)];
-    this.hills.forEach((hl, i) => {
-      hl.tilePositionX += real * (12 + i * 14) * (1 + w.t / 240);
-      hl.setTint(hillTints[i]!);
+    const bk = w.bloomVis / 4;
+    const tints = [lerpColor(0xc9d3ea, 0xffffff, bk), lerpColor(0x86a89a, PAL.hillA, bk), lerpColor(0xd9e2f2, 0xffffff, bk)];
+    const factors = [0.2, 0.5, 0.8];
+    this.layers.forEach((l, i) => {
+      l.tilePositionX = w.camera.x * factors[i]! * 2;
+      l.tilePositionY = w.camera.y * factors[i]! * 2;
+      l.setTint(tints[i]!);
     });
-    for (const c of this.clouds) {
-      c.y += real * 18 * c.scale * 2;
-      c.x += real * 6;
-      if (c.y > height * 0.5) {
-        c.y = -60;
-        c.x = Math.random() * width;
-      }
-    }
 
+    this.tele.clear();
     this.renderEnts();
+    this.renderTelegraphs();
     this.renderPuffo(real);
+    this.renderChevrons();
     this.renderHud();
+  }
 
-    // Shake (trauma squared, capped at 18 px; HUD and sky are scroll-locked).
-    if (this.trauma > 0) {
-      const o = shakeOffset(this.trauma, MAX_SHAKE_PX, Math.random);
-      this.cameras.main.setScroll(o.x, o.y);
-      this.trauma = decayTrauma(this.trauma, real);
-      if (this.trauma <= 0) this.cameras.main.setScroll(0, 0);
-    }
+  private moodOf(e: Ent): Mood {
+    const spec = ENEMY[e.kind];
+    if (spec.harmless) return 'dazed';
+    if (e.kind === 'charger' && e.state === 'dizzy') return 'dizzy';
+    return 'angry';
   }
 
   private renderEnts(): void {
     const w = this.world;
-    const f = w.field;
+    const p = w.player;
     const seen = new Set<number>();
-    this.shadowsUsed = 0;
-    // One lane shadow per arrival (a pebble trio shares its arrival time): widest extent, strongest telegraph.
-    const lanes = new Map<number, { x0: number; x1: number; k: number; iron: boolean }>();
+    const phase = 1 - w.pulse;
+    const lift = Math.sin(Math.min(1, phase * 2.4) * Math.PI);
+    const R = w.puffRadius;
+    let ticksUsed = 0;
     for (const e of w.ents) {
       seen.add(e.id);
       if (e.type === 'ball') {
         this.renderBall(e);
         continue;
       }
+      if (e.type === 'pod') {
+        this.renderPod(e);
+        continue;
+      }
       let img = this.views.get(e.id);
       if (!img) {
-        img = this.take(e.type === 'gem' ? 'pb-gem' : `pb-${e.kind}`);
-        img.setDepth(e.type === 'gem' ? 10 : 12).setScale(artScale());
+        const tex =
+          e.type === 'enemy' ? enemyKey(e.kind, this.moodOf(e))
+          : e.type === 'gem' ? `pb-gem-${tierOf(e.value)}`
+          : e.type === 'mine' ? 'pb-mine'
+          : e.type === 'spike' ? 'pb-spike'
+          : e.type === 'pea' ? 'pb-pea'
+          : enemyKey('shell', 'angry');
+        img = this.take(tex);
+        img.setDepth(e.type === 'gem' ? 9 : e.type === 'enemy' ? 12 : e.type === 'lob' ? 16 : 14).setScale(artScale());
         this.views.set(e.id, img);
       }
-      img.setPosition(e.x, e.y);
-      if (e.type === 'gem') {
-        img.setScale(artScale(1 + Math.sin(w.t * 9 + e.id) * 0.08));
-      } else {
-        img.setRotation(e.kind === 'iron' ? Math.sin(w.t * 3 + e.id) * 0.06 : e.spin * w.t * (e.kind === 'pebble' ? 1.6 : 0.4));
-        // Lane shadow in the band >= its lead time before the junk reaches the band top (R24).
-        if (e.vy > 0 && e.y < f.h) {
-          const tta = (f.bandTop - e.y) / e.vy;
-          const lead = e.shadow;
-          if (tta < lead) {
-            const k = Math.min(1, 1 - tta / lead);
-            const half = JUNK[e.kind as JunkKind].size * 0.55;
-            const key = e.arriveAt ?? -e.id;
-            const l = lanes.get(key);
-            if (l) {
-              l.x0 = Math.min(l.x0, e.x - half);
-              l.x1 = Math.max(l.x1, e.x + half);
-            } else lanes.set(key, { x0: e.x - half, x1: e.x + half, k, iron: e.kind === 'iron' });
+      if (e.type === 'enemy') {
+        const spec = ENEMY[e.kind];
+        const tex = enemyKey(e.kind, this.moodOf(e));
+        if (img.texture.key !== tex) img.setTexture(tex);
+        const sinceHit = w.t - e.hitAt;
+        const hitK = Math.max(0, 1 - sinceHit / 0.15);
+        const walker = WALKERS.has(e.kind) && e.stun <= 0 && !spec.harmless && e.state === 'walk';
+        // Beat hop (spec §3.12.1): walkers lift on the beat and squash as they land.
+        const hy = walker && !reduceMotion ? -lift * (5 + spec.size * 0.05) : 0;
+        const bobX = 1 + (walker ? (1 - lift) * 0.06 : Math.sin(w.t * 6 + e.id) * 0.03);
+        const bobY = 1 - (walker ? (1 - lift) * 0.08 : Math.sin(w.t * 6 + e.id) * 0.03);
+        const sq = 1 + hitK * 0.3;
+        img.setPosition(e.x, e.y + hy);
+        img.setScale(artScale(bobX * sq), artScale(bobY / (1 + hitK * 0.15)));
+        let rot = 0;
+        if (e.kind === 'spiker') rot = w.t * 2 + e.id;
+        else if (e.stun > 0) rot = Math.sin(w.t * 30 + e.id) * 0.18;
+        else if (e.kind === 'brick') rot = 0;
+        else rot = Math.max(-0.2, Math.min(0.2, e.vx / 600));
+        img.setRotation(rot);
+        if (e.kind === 'charger') img.setFlipX((e.state === 'wind' || e.state === 'dash' ? e.tx - e.ox : p.x - e.x) < 0);
+        else if (e.kind !== 'brick' && e.kind !== 'spiker') img.setFlipX(e.vx < -5);
+        // Hit flash 60 ms (white), Charger wind-up glow, Beetle fuse flashing faster as it burns.
+        if (sinceHit < 0.06 && !reduceMotion) img.setTintFill(0xffffff);
+        else if (e.kind === 'charger' && e.state === 'wind') img.setTint(Math.floor(w.t * 14) % 2 ? 0xffffff : 0xffb0c0);
+        else if (e.kind === 'beetle' && e.fuse >= 0) img.setTint(Math.floor(w.t * (4 + (BEETLE_FUSE - e.fuse) * 8)) % 2 ? 0xffffff : 0xff7a3d);
+        else img.clearTint();
+        // Batable glint inside puff range (spec §6.1): a thin cyan tick, never on Spikers/Lobbers/Brutes.
+        const batable = spec.bat === 'yes' || (spec.bat === 'dizzy' && e.state === 'dizzy');
+        if (batable && this.mode === 'play' && Math.hypot(e.x - p.x, e.y - p.y) - e.r < R + 20) {
+          let tk = this.ticks[ticksUsed];
+          if (!tk) {
+            tk = this.add.image(0, 0, 'pb-tick').setDepth(13).setScale(artScale());
+            this.ticks.push(tk);
           }
+          ticksUsed++;
+          tk.setVisible(true).setPosition(e.x + e.r * 0.6, e.y - e.r * 0.9 + hy);
         }
+      } else if (e.type === 'gem') {
+        const tex = `pb-gem-${tierOf(e.value)}`;
+        if (img.texture.key !== tex) img.setTexture(tex);
+        const pop = Math.min(1, e.age / 0.15);
+        img.setPosition(e.x, e.y).setScale(artScale((0.4 + 0.6 * pop) * (1 + Math.sin(w.t * 9 + e.id) * 0.08)));
+      } else if (e.type === 'lob') {
+        // Airborne crate shell on an arc toward its landing ring.
+        const k = 1 - Math.max(0, e.burstAt - w.t) / LOB_FLIGHT;
+        img.setPosition(e.x, e.y - Math.sin(k * Math.PI) * 160).setRotation(k * 6).setScale(artScale(0.8 + Math.sin(k * Math.PI) * 0.3));
+      } else if (e.type === 'mine') {
+        img.setPosition(e.x, e.y).setScale(artScale(1 + Math.sin(w.t * 20) * 0.08));
+      } else if (e.type === 'spike' || e.type === 'pea') {
+        img.setPosition(e.x, e.y).setRotation(Math.atan2(e.vy, e.vx));
       }
     }
-    for (const l of lanes.values()) this.laneShadow((l.x0 + l.x1) / 2, l.x1 - l.x0, l.k, l.iron);
-    for (let i = this.shadowsUsed; i < this.shadowPool.length; i++) this.shadowPool[i]!.setVisible(false);
+    for (let i = ticksUsed; i < this.ticks.length; i++) this.ticks[i]!.setVisible(false);
     for (const [id, img] of this.views) {
       if (!seen.has(id)) {
         this.release(img);
@@ -720,23 +1037,17 @@ export class PlayScene extends Phaser.Scene {
     }
     for (const [id, b] of this.balls) {
       if (!seen.has(id)) {
-        this.release(b.core);
-        for (const c of b.chunks) this.release(c);
+        this.releaseBall(b);
         this.balls.delete(id);
       }
     }
-  }
-
-  private laneShadow(x: number, width: number, k: number, iron: boolean): void {
-    const f = this.world.field;
-    let s = this.shadowPool[this.shadowsUsed];
-    if (!s) {
-      s = this.add.image(0, 0, 'pb-lane').setOrigin(0.5, 0).setDepth(5);
-      this.shadowPool.push(s);
+    for (const [id, pv] of this.pods) {
+      if (!seen.has(id)) {
+        this.release(pv.bubble);
+        this.release(pv.icon);
+        this.pods.delete(id);
+      }
     }
-    this.shadowsUsed++;
-    const bandH = f.h - f.bandTop;
-    s.setVisible(true).setPosition(x, f.bandTop).setDisplaySize(width, bandH).setTint(iron ? 0xff2e63 : 0x3a0f2e).setAlpha((iron ? 0.4 : 0.22) * k);
   }
 
   private renderBall(e: Ent): void {
@@ -747,28 +1058,32 @@ export class PlayScene extends Phaser.Scene {
         this.release(old);
         this.views.delete(e.id);
       }
-      v = { core: this.take('pb-core').setDepth(14), chunks: [] };
+      v = {
+        glow: this.take('pb-disc').setDepth(13).setTint(PAL.friendly).setBlendMode(Phaser.BlendModes.ADD),
+        core: this.take('pb-core').setDepth(14),
+        chunks: [],
+      };
       this.balls.set(e.id, v);
     }
     while (v.chunks.length < e.chunks.length) {
       const c = e.chunks[v.chunks.length]!;
-      v.chunks.push(this.take(`pb-${c.kind}-f`).setDepth(15));
+      v.chunks.push(this.take(enemyKey(c.kind, 'panic')).setDepth(15));
     }
-    const coreR = e.r * 0.8;
-    v.core.setPosition(e.x, e.y).setScale(artScale((coreR * 2) / 64));
     const single = e.chunks.length === 1;
+    const big = e.ballState !== 'fly';
+    v.glow.setPosition(e.x, e.y).setScale(artScale(((e.r * 2.6) / 64) * (big ? 1.2 : 0.9))).setAlpha(big ? 0.55 : 0.35);
+    v.core.setPosition(e.x, e.y).setScale(artScale((e.r * 1.6) / 64)).setVisible(!single).setRotation(e.spin * 0.5);
     e.chunks.forEach((c, i) => {
       const img = v!.chunks[i]!;
       const dist = single || i === 0 ? 0 : e.r * 0.62;
-      const a = c.ang + e.spin;
+      const a = c.ang + e.spin * 0.5;
       img.setPosition(e.x + Math.cos(a) * dist, e.y + Math.sin(a) * dist);
-      img.setRotation(a + i);
-      img.setScale(artScale(single ? 1 : i === 0 ? 0.85 : 0.72));
+      // The batted enemy spins at 12 rad/s with a panicked face; stuck chunks ride the ball.
+      img.setRotation(single ? e.spin : a + i);
+      img.setScale(artScale(single ? (e.fragment ? 0.6 : 1) : i === 0 ? 0.8 : 0.62));
     });
-    v.core.setVisible(!single);
-    // Batted trail (cyan), budgeted.
-    if (e.ballState !== 'orbit' || this.time.now % 3 < 1) {
-      const n = this.budget.request(1, 300, this.time.now);
+    if (!reduceMotion) {
+      const n = this.budget.request(e.ballState === 'orbit' ? (this.time.now % 3 < 1 ? 1 : 0) : 1, 280, this.time.now);
       if (n > 0) {
         this.trailFx.setParticleTint(PAL.friendly);
         this.trailFx.explode(n, e.x + (Math.random() - 0.5) * e.r, e.y + (Math.random() - 0.5) * e.r);
@@ -776,95 +1091,254 @@ export class PlayScene extends Phaser.Scene {
     }
   }
 
+  private renderPod(e: Ent): void {
+    let v = this.pods.get(e.id);
+    if (!v) {
+      v = { bubble: this.take('pb-pod').setDepth(17), icon: this.take(`pb-icon-${e.upgrade}`).setDepth(18) };
+      this.pods.set(e.id, v);
+    }
+    const w = this.world;
+    const falling = e.state === 'fall';
+    const k = falling ? Math.min(1, e.age / 0.5) : 1;
+    const drop = falling ? (1 - k) * -220 : 0;
+    const bob = Math.sin(w.t * 5 + e.id) * 4;
+    const bursting = e.burstAt > 0;
+    const s = bursting ? Math.max(0.3, (e.burstAt - w.t) / 1.0) : 0.6 + 0.4 * k;
+    const blink = !bursting && e.age > POD_LIFE - 0.5 && Math.floor(w.t * 10) % 2 === 0 ? 0.5 : 1;
+    v.bubble.setPosition(e.x, e.y + drop + bob).setScale(artScale(s * (1 + Math.sin(w.t * 8 + e.id) * 0.04))).setAlpha(blink);
+    v.icon.setPosition(e.x, e.y + drop + bob).setScale(artScale(s)).setAlpha(blink);
+    // Level pips (the next level filled gold).
+    if (!falling && !bursting && e.upgrade !== 'heart') {
+      const lv = w.levels[e.upgrade];
+      for (let i = 0; i < 4; i++) {
+        const px = e.x - 27 + i * 18;
+        const py = e.y + 50 + bob;
+        this.tele.fillStyle(i < lv ? 0xffffff : i === lv ? PAL.accent : 0x24305e, i <= lv ? 1 : 0.6);
+        this.tele.fillCircle(px, py, 6);
+      }
+    }
+  }
+
+  private renderTelegraphs(): void {
+    const w = this.world;
+    const g = this.tele;
+    const now = this.time.now;
+    for (const e of w.ents) {
+      if (e.dead) continue;
+      if (e.type === 'enemy' && e.kind === 'charger' && e.state === 'wind') {
+        // Dash line 0.7 s (spec §3.11), brightening as it fires.
+        const k = 1 - e.aiT / CHARGER_WIND;
+        const a = Math.atan2(e.ty - e.oy, e.tx - e.ox);
+        const len = 560 * 0.6 + 40;
+        g.lineStyle(10 + k * 8, PAL.danger, 0.18 + k * 0.35);
+        g.lineBetween(e.x, e.y, e.x + Math.cos(a) * len, e.y + Math.sin(a) * len);
+        g.lineStyle(3, 0xffffff, 0.3 + k * 0.5);
+        g.lineBetween(e.x, e.y, e.x + Math.cos(a) * len, e.y + Math.sin(a) * len);
+      } else if (e.type === 'lob') {
+        // Landing ring 0.8 s: closes onto the landing spot.
+        const k = 1 - Math.max(0, e.burstAt - w.t) / LOB_FLIGHT;
+        g.lineStyle(5, PAL.danger, 0.5 + k * 0.4);
+        g.strokeCircle(e.tx, e.ty, 30 + (1 - k) * 60);
+        g.fillStyle(PAL.danger, 0.12 + k * 0.18);
+        g.fillCircle(e.tx, e.ty, 30);
+      } else if (e.type === 'enemy' && e.kind === 'beetle' && e.fuse >= 0 && e.fuse < 1.2) {
+        g.lineStyle(4, 0xff7a3d, 0.25 + (1.2 - e.fuse) * 0.5);
+        g.strokeCircle(e.x, e.y, BOMB_RADIUS);
+      }
+    }
+    // Thunder bolts and fx rings.
+    this.bolts = this.bolts.filter((b) => b.until > now);
+    for (const b of this.bolts) {
+      g.lineStyle(4, PAL.feather, 0.95);
+      g.beginPath();
+      g.moveTo(b.x1, b.y1);
+      for (let i = 1; i < 6; i++) {
+        const k = i / 6;
+        g.lineTo(b.x1 + (b.x2 - b.x1) * k + (Math.random() - 0.5) * 24, b.y1 + (b.y2 - b.y1) * k + (Math.random() - 0.5) * 24);
+      }
+      g.lineTo(b.x2, b.y2);
+      g.strokePath();
+    }
+    this.rings = this.rings.filter((r) => now - r.born < r.life);
+    for (const r of this.rings) {
+      const k = (now - r.born) / r.life;
+      g.lineStyle(8 * (1 - k) + 2, r.color, 0.8 * (1 - k));
+      g.strokeCircle(r.x, r.y, r.r * (0.4 + 0.6 * k));
+    }
+  }
+
+  /** Edge chevrons for off-screen heavies, Chargers and swarm arcs (spec §3.11): one per direction bucket. */
+  private renderChevrons(): void {
+    const w = this.world;
+    const { width: W, height: H } = this.scale;
+    const cam = this.cameras.main;
+    const cx = cam.scrollX + W / 2;
+    const cy = cam.scrollY + H / 2;
+    const buckets = new Map<number, { a: number; heavy: number; young: boolean; n: number }>();
+    if (this.mode !== 'attract') {
+      for (const e of w.ents) {
+        if (e.type !== 'enemy' || e.dead) continue;
+        const spec = ENEMY[e.kind];
+        if (!spec.tele && !e.swarm) continue;
+        if (Math.abs(e.x - cx) < W / 2 && Math.abs(e.y - cy) < H / 2) continue;
+        if (Math.hypot(e.x - w.player.x, e.y - w.player.y) > CHEV_RANGE) continue;
+        const a = Math.atan2(e.y - cy, e.x - cx);
+        const b = Math.round(((a + Math.PI) / (Math.PI * 2)) * CHEV_BUCKETS) % CHEV_BUCKETS;
+        const cur = buckets.get(b) ?? { a, heavy: 0, young: false, n: 0 };
+        cur.heavy = Math.max(cur.heavy, e.swarm ? 1 : spec.mass);
+        cur.young = cur.young || e.age < 0.35;
+        cur.n++;
+        buckets.set(b, cur);
+      }
+    }
+    let used = 0;
+    const top = this.strip + 26;
+    const inset = 28;
+    for (const c of buckets.values()) {
+      let ch = this.chevs[used];
+      if (!ch) {
+        ch = this.add.image(0, 0, 'pb-chev').setDepth(95).setScrollFactor(0);
+        this.chevs.push(ch);
+      }
+      used++;
+      const dx = Math.cos(c.a);
+      const dy = Math.sin(c.a);
+      const hw = W / 2 - inset;
+      const hhTop = H / 2 - top;
+      const hhBot = H / 2 - inset;
+      const tx = Math.abs(dx) > 1e-6 ? hw / Math.abs(dx) : Infinity;
+      const ty = dy < 0 ? hhTop / -dy : dy > 0 ? hhBot / dy : Infinity;
+      const t = Math.min(tx, ty);
+      const s = (0.8 + Math.min(0.6, c.heavy * 0.08) + Math.min(0.4, c.n * 0.03)) * (c.young ? 1.35 : 1);
+      const pulse = 0.75 + 0.25 * Math.sin(this.time.now / 90);
+      ch.setVisible(true).setPosition(W / 2 + dx * t, H / 2 + dy * t).setRotation(c.a).setScale(artScale(s)).setAlpha(pulse);
+    }
+    for (let i = used; i < this.chevs.length; i++) this.chevs[i]!.setVisible(false);
+  }
+
   private renderPuffo(real: number): void {
     const w = this.world;
     const p = w.player;
     const puffing = p.puffT > 0;
     const hurt = p.iframes > 0.75;
-    this.puffo.setTexture(puffing ? 'pb-puffo-puff' : hurt ? 'pb-puffo-hurt' : 'pb-puffo');
+    this.puffo.setTexture(puffing ? 'pb-puffo-puff' : hurt ? 'pb-puffo-hurt' : p.hearts === 1 && this.mode === 'play' ? 'pb-puffo-nervous' : w.combo >= 20 ? 'pb-puffo-smug' : 'pb-puffo');
     this.squash = Math.max(0, this.squash - real * 5);
     const bob = this.mode === 'attract' ? Math.sin(this.time.now / 260) * 4 : 0;
-    const lean = Math.max(-1, Math.min(1, p.vx / 640)) * LEAN_MAX_DEG;
-    // Squash on stop / stretch while moving vertically (R14); puff = 1.8x visual (hurtbox unchanged).
     const speed = Math.hypot(p.vx, p.vy);
-    const stretch = Math.min(0.12, speed / 6000);
-    const base = puffing ? PUFF_VISUAL_SCALE * (96 / 120) : 1;
+    const lean = Math.max(-1, Math.min(1, p.vx / 560)) * LEAN_MAX_DEG;
+    const stretch = Math.min(0.12, speed / 5000);
+    const base = puffing ? PUFF_VISUAL_SCALE * (96 / 120) * (w.puffRadius / 86) ** 0.35 : 1;
     const pop = this.squash * 0.25;
     this.puffo
       .setPosition(p.x, p.y + bob)
       .setRotation((lean * Math.PI) / 180)
       .setScale(artScale(base * (1 + stretch * 0.5 + pop)), artScale(base * (1 - stretch * 0.3 + pop * 0.6)));
     this.puffo.setAlpha(p.iframes > 0 && Math.floor(p.iframes * 12) % 2 === 0 && this.mode !== 'dead' ? 0.35 : 1);
-    this.puffoShadow.setPosition(p.x, p.y + 52).setVisible(this.mode !== 'dead');
     this.puffo.setVisible(this.mode !== 'dead' || this.time.now - this.deadAtMs < 300);
+    // Overpuff (B4) aura.
+    this.aura.setVisible(w.overpuff && this.mode === 'play').setPosition(p.x, p.y).setScale(artScale(4.2 + Math.sin(this.time.now / 120) * 0.3)).setAlpha(0.35);
 
     // Cooldown ring on the body.
     this.ring.clear();
-    if (p.cooldown > 0 && this.mode === 'play') {
-      const k = 1 - p.cooldown / PUFF_COOLDOWN;
-      this.ring.lineStyle(6, 0xffffff, 0.85);
+    if (p.cooldown > 0 && this.mode === 'play' && p.puffT <= 0) {
+      const total = p.cooldown > w.puffCooldown + 0.01 ? 1.5 : w.puffCooldown;
+      const k = Math.max(0, 1 - p.cooldown / total);
+      this.ring.lineStyle(6, 0xffffff, 0.75);
       this.ring.beginPath();
       this.ring.arc(p.x, p.y, 60, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2);
       this.ring.strokePath();
     }
+    this.ladderText.setPosition(p.x, p.y - 96);
 
     // Tap hint (first 3 batable approaches): pulsing ring + finger, no words.
     let near = false;
     if (this.mode === 'play' && this.hintsLeft > 0 && p.cooldown === 0 && !this.bot) {
       for (const e of w.ents) {
-        if (e.type === 'junk' && e.y < p.y && Math.hypot(e.x - p.x, e.y - p.y) - e.r < PUFF_RADIUS + 60) {
+        if (e.type === 'enemy' && ENEMY[e.kind].bat === 'yes' && Math.hypot(e.x - p.x, e.y - p.y) - e.r < w.puffRadius + 50) {
           near = true;
           break;
         }
       }
     }
     const pulse = 0.5 + 0.5 * Math.sin(this.time.now / 90);
-    this.hintRing.setVisible(near).setPosition(p.x, p.y).setAlpha(0.4 + pulse * 0.5).setScale(artScale(((PUFF_RADIUS * 2) / 128) * (0.95 + pulse * 0.08)));
+    this.hintRing.setVisible(near).setPosition(p.x, p.y).setAlpha(0.4 + pulse * 0.5).setScale(artScale(((w.puffRadius * 2) / 128) * (0.95 + pulse * 0.08)));
     this.hint.setVisible(near).setPosition(p.x + 70, p.y + 40 + pulse * 10);
-
-    // Ghost thumb (attract): slides under Puffo.
-    if (this.ghost.visible) this.ghost.setPosition(p.x + 10, Math.min(this.scale.height - 50, p.y + 105));
+    if (this.ghost.visible) this.ghost.setPosition(p.x + 10, p.y + 110 + Math.sin(this.time.now / 300) * 10);
   }
 
   private renderHud(): void {
     const w = this.world;
     if (this.mode === 'attract') return;
-    this.hearts.forEach((h, i) => h.setTexture(i < w.player.hearts ? 'pb-heart' : 'pb-heart-empty'));
-    this.altitude.setText(`${Math.floor(w.t * 12)} m`);
-    this.comboText.setText(w.combo >= 3 ? `x${w.combo}` : '');
+    const max = w.player.maxHearts;
+    this.hearts.forEach((h, i) => h.setVisible(i < max).setTexture(i < w.player.hearts ? 'pb-heart' : 'pb-heart-empty'));
+    const s = Math.floor(w.t);
+    this.timer.setText(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+    // XP bar: a thin rim along the top edge.
+    const { width } = this.scale;
+    const span = w.nextPodXp - (w.nextPodXp - w.podStep);
+    const k = Math.max(0, Math.min(1, 1 - (w.nextPodXp - w.xp) / Math.max(1, span)));
+    this.xpBar.clear();
+    this.xpBar.fillStyle(0x24305e, 0.55);
+    this.xpBar.fillRect(0, 0, width, 9);
+    this.xpBar.fillStyle(PAL.friendly, 1);
+    this.xpBar.fillRect(0, 0, width * k, 9);
+    this.xpBar.fillStyle(0xffffff, 0.6);
+    this.xpBar.fillRect(0, 0, width * k, 3);
   }
 
-  private showCard(secs: number): void {
+  private showCard(secs: number, bestBefore: number): void {
     if (this.mode !== 'dead') return;
     const { width: w, height: h } = this.scale;
     const font = this.kit.theme.font;
-    const cw = Math.min(560, w - 64);
-    const ch = 430;
-    const c = this.add.container(w / 2, h + ch).setDepth(200).setScrollFactor(0);
+    const cw = Math.min(580, w - 64);
+    const ch = 500;
+    const c = this.add.container(w / 2, h + ch).setDepth(200).setScrollFactor(0, 0, true);
     const g = this.add.graphics();
-    g.fillStyle(PAL.panel, 0.94);
-    g.fillRoundedRect(-cw / 2, -ch / 2, cw, ch, 28);
+    g.fillStyle(PAL.panel, 0.95);
+    g.fillRoundedRect(-cw / 2, -ch / 2, cw, ch, 30);
     g.lineStyle(4, 0xffffff, 0.25);
-    g.strokeRoundedRect(-cw / 2, -ch / 2, cw, ch, 28);
-    const fmt = (s: number): string => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-    const best = this.kit.session.best;
+    g.strokeRoundedRect(-cw / 2, -ch / 2, cw, ch, 30);
+    const fmt = (v: number): string => `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`;
+    const best = Math.max(bestBefore, secs);
+    const isNew = secs > bestBefore && secs > 0;
     const s = this.world.stats;
     const txt = (y: number, str: string, size: number, color = '#ffffff'): Phaser.GameObjects.Text =>
       this.add.text(0, y, str, { fontFamily: font, fontSize: `${size}px`, fontStyle: 'bold', color, align: 'center', stroke: '#24305E', strokeThickness: 4 }).setOrigin(0.5);
+    // One moving bar: this run vs best.
+    const barW = cw - 100;
+    const bar = this.add.graphics();
+    bar.fillStyle(0x101633, 1);
+    bar.fillRoundedRect(-barW / 2, -46, barW, 22, 11);
+    const fill = this.add.graphics();
     const btn = this.add.graphics();
     btn.fillStyle(PAL.accent, 1);
-    btn.fillRoundedRect(-170, 92, 340, 92, 26);
+    btn.fillRoundedRect(-185, 120, 370, 100, 28);
+    btn.lineStyle(5, 0xffffff, 0.9);
+    btn.strokeRoundedRect(-185, 120, 370, 100, 28);
     c.add([
       g,
-      txt(-160, fmt(secs), 72),
-      txt(-90, `${this.kit.t('pb.best')} ${fmt(Math.max(best, secs))}`, 30, '#FFD23F'),
-      txt(-30, `${this.kit.t('pb.gems')} ${s.gems}   ${this.kit.t('pb.puffs')} ${s.puffs}   ${this.kit.t('pb.wreckers')} ${s.wreckers}`, 28),
-      txt(40, this.kit.t('pb.tapRetry'), 26, '#C9D3F5'),
+      txt(-178, fmt(secs), 84),
+      txt(-104, isNew ? this.kit.t('pb.newBest') : `${this.kit.t('pb.best')} ${fmt(best)}`, 32, '#FFD23F'),
+      bar,
+      fill,
+      txt(26, `${this.kit.t('pb.kills')} ${s.kills}   ${this.kit.t('pb.wreckers')} ${s.wreckers}`, 30),
+      txt(84, this.kit.t('pb.tapRetry'), 26, '#C9D3F5'),
       btn,
-      this.add.text(0, 138, this.kit.t('pb.retry'), { fontFamily: font, fontSize: '44px', fontStyle: 'bold', color: '#24305E' }).setOrigin(0.5),
+      this.add.text(0, 170, this.kit.t('pb.retry'), { fontFamily: font, fontSize: '50px', fontStyle: 'bold', color: '#24305E' }).setOrigin(0.5),
     ]);
     this.card = c;
     this.tweens.add({ targets: c, y: h / 2, duration: 260, ease: 'Back.easeOut' });
+    const target = best > 0 ? Math.min(1, secs / best) : 1;
+    const prog = { k: 0 };
+    this.tweens.add({
+      targets: prog, k: target, delay: 250, duration: 600, ease: 'Cubic.easeOut',
+      onUpdate: () => {
+        fill.clear();
+        fill.fillStyle(isNew ? PAL.accent : PAL.friendly, 1);
+        fill.fillRoundedRect(-barW / 2, -46, Math.max(22, barW * prog.k), 22, 11);
+      },
+    });
+    this.log('card');
   }
 
   // ---------------------------------------------------------------- perf + hook
@@ -900,13 +1374,21 @@ export class PlayScene extends Phaser.Scene {
         const w = scene.world;
         return {
           mode: scene.mode, t: w.t, hearts: w.player.hearts, combo: w.combo, bloom: w.bloom, bloomVis: w.bloomVis,
-          entities: w.ents.length, particlesAlive: scene.burstFx.getAliveParticleCount() + scene.trailFx.getAliveParticleCount(),
-          particlesPeak: scene.budget.peak, stats: { ...w.stats }, player: { x: w.player.x, y: w.player.y }, armed: scene.armed,
-          orientation: scene.orientation, audio: scene.synth.running, notes: scene.synth.notes, paused: scene.paused,
+          entities: w.ents.length, enemies: w.enemyCount, onScreen: w.onScreen(),
+          particlesAlive: scene.burstFx.getAliveParticleCount() + scene.trailFx.getAliveParticleCount() + scene.shardFx.getAliveParticleCount(),
+          particlesPeak: scene.budget.peak, stats: { ...w.stats, chain10: w.stats.chain10.length }, player: { x: w.player.x, y: w.player.y },
+          armed: scene.armed, orientation: scene.orientation, audio: scene.synth.running, notes: scene.synth.notes, paused: scene.paused,
+          levels: { ...w.levels }, xp: w.xp, ladder: w.ladder, sfx: Object.fromEntries(scene.synth.played), reduceMotion,
         };
       },
       get events() {
         return scene.eventLog.slice();
+      },
+      get hud() {
+        return {
+          hearts: scene.hearts.filter((h) => h.visible).length, timer: scene.timer.text, pauseVisible: scene.pauseBtn.visible,
+          pauseXY: { x: scene.pauseBtn.x, y: scene.pauseBtn.y }, strip: scene.strip, panel: !!scene.panel, card: !!scene.card,
+        };
       },
       kill() {
         const w = scene.world;
@@ -914,7 +1396,7 @@ export class PlayScene extends Phaser.Scene {
         w.player.hearts = 1;
         w.player.iframes = 0;
         w.god = false;
-        w.spawnJunk('crate', w.player.x, w.player.y - 20, 300);
+        w.spawnEnemy('crab', w.player.x + 10, w.player.y);
       },
       autopilot(on: boolean) {
         scene.autopilot = on;
@@ -926,15 +1408,22 @@ export class PlayScene extends Phaser.Scene {
           workP50: pct(scene.work, 0.5), workP95: pct(scene.work, 0.95), workP99: pct(scene.work, 0.99),
           gapP50: pct(scene.gaps, 0.5), gapP95: pct(scene.gaps, 0.95),
           over25: scene.gaps.filter((g) => g > 25).length / Math.max(1, scene.gaps.length),
-          entities: scene.world.ents.length,
+          entities: scene.world.ents.length, enemies: scene.world.enemyCount,
         };
       },
       bloom(level: number) {
         const w = scene.world;
-        w.combo = [0, 10, 20, 35, 50][Math.max(0, Math.min(4, level))]!;
+        w.combo = [0, 15, 35, 60, 100][Math.max(0, Math.min(4, level))]!;
         w.comboIdle = -30;
         w.bloom = level;
         w.bloomVis = level;
+      },
+      swarm() {
+        const w = scene.world;
+        (w.director as unknown as { nextSwarm: number }).nextSwarm = 0;
+      },
+      pause(on: boolean) {
+        if (scene.mode === 'play') scene.setPaused(on);
       },
       perfReset() {
         scene.work = [];

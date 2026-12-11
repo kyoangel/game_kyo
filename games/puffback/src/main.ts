@@ -1,6 +1,6 @@
 import { defineGame } from '@gf/game-kit';
 import manifest from '../game.json';
-import { pickOrientation, type Orientation } from './sim/field.ts';
+import { pickOrientation, type Orientation } from './sim/view.ts';
 import { PAL } from './art/palette.ts';
 import { PlayScene } from './scenes/PlayScene.ts';
 import { strings } from './strings.ts';

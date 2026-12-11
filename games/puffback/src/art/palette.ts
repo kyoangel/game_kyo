@@ -45,3 +45,32 @@ export function skyColors(bloom: number): { top: number; bottom: number } {
   const k = Math.max(0, Math.min(4, bloom)) / 4;
   return { top: lerpColor(PAL.skyB0Top, PAL.skyB4Top, k), bottom: lerpColor(PAL.skyB0Bottom, PAL.skyB4Bottom, k) };
 }
+
+const SUNSET = { top: hex('#6B4C9A'), bottom: hex('#FF8FA3') };
+const NIGHT = { top: hex('#1B1F4B'), bottom: hex('#3A7CA5') };
+const AURORA = { top: hex('#1B1F4B'), bottom: hex('#2E9C8C') };
+
+/** Sky for a Bloom level and run time: the Bloom gradient drifts dawn -> day -> sunset -> night -> aurora over 12 min. */
+export function skyAt(bloom: number, t: number): { top: number; bottom: number } {
+  const base = skyColors(bloom);
+  const keys: Array<[number, { top: number; bottom: number } | null, number]> = [
+    [0, null, 0], [180, null, 0], [330, SUNSET, 0.42], [540, NIGHT, 0.48], [720, AURORA, 0.42],
+  ];
+  let a = keys[0]!;
+  let b = keys[keys.length - 1]!;
+  for (let i = 0; i < keys.length - 1; i++) {
+    if (t >= keys[i]![0] && t < keys[i + 1]![0]) {
+      a = keys[i]!;
+      b = keys[i + 1]!;
+      break;
+    }
+  }
+  if (t >= keys[keys.length - 1]![0]) a = b;
+  const k = a === b ? 1 : (t - a[0]) / (b[0] - a[0]);
+  const tintOf = (key: typeof a): { top: number; bottom: number; w: number } => key[1] ? { ...key[1], w: key[2] } : { ...base, w: 0 };
+  const ta = tintOf(a);
+  const tb = tintOf(b);
+  const top = lerpColor(lerpColor(base.top, ta.top, ta.w), lerpColor(base.top, tb.top, tb.w), k);
+  const bottom = lerpColor(lerpColor(base.bottom, ta.bottom, ta.w), lerpColor(base.bottom, tb.bottom, tb.w), k);
+  return { top, bottom };
+}

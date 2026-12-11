@@ -22,3 +22,16 @@ describe('palette', () => {
     expect(skyColors(9)).toEqual(skyColors(4));
   });
 });
+
+describe('sky drift (§3.8: dawn -> day -> sunset -> night over 12 min)', () => {
+  it('t = 0 is the plain Bloom sky; later the sky tints toward sunset and night but never fully', async () => {
+    const { skyAt } = await import('./palette.ts');
+    expect(skyAt(2, 0)).toEqual(skyColors(2));
+    const sunset = skyAt(0, 330);
+    expect(sunset.top).not.toBe(skyColors(0).top);
+    const night = skyAt(0, 600);
+    expect(night.top).not.toBe(sunset.top);
+    // capped tint keeps hazards readable
+    expect(skyAt(4, 99999).top).not.toBe(0x1b1f4b);
+  });
+});
