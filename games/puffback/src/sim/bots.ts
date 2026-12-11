@@ -1,13 +1,14 @@
-import { ENEMY, HURT_R, POINTER_DEAD, POINTER_RANGE, POINTER_SPEED, SIM_DT } from '../tuning.ts';
+import { ENEMY, POINTER_DEAD, POINTER_RANGE, POINTER_SPEED, SIM_DT } from '../tuning.ts';
 import { pathClearance, type Threat } from './fairness.ts';
 import { mulberry32, type Rng } from './rng.ts';
 import type { Orientation } from './view.ts';
 import { World, type Ent, type SimInput, type WorldStats } from './world.ts';
 
 /**
- * Headless bots (audio off) for the G1 gate (spec §8): novice, good (puffs), no-puff (the same player, never puffs)
- * and escape (puff disabled, steers into the widest escape arc: the fairness check). They read only the World and
- * steer through the pointer joystick, like a mouse player.
+ * Headless bots (audio off) for the gates (spec §8). G1.5: Puffo auto-puffs, so a bot only moves (and may press the
+ * optional LAUNCH). novice (slow, tunnel vision, never launches), good (hunts batables into its front arc, launches
+ * into crowds), still (never moves: the identity check) and escape (auto-puff off, steers into the widest escape arc:
+ * the R09 fairness probe). They read only the World and steer through the pointer joystick, like a mouse player.
  */
 export interface BotProfile {
   name: string;
@@ -21,12 +22,13 @@ export interface BotProfile {
   horizon: number;
   /** Extra clearance wanted (px). */
   margin: number;
-  puff: 'never' | 'smart' | 'mash';
-  /** 0..1: chance a planned puff is actually pressed in time (human imprecision). */
-  accuracy: number;
-  /** Goes after batable enemies (keeps them near the puff radius). */
+  /** The optional LAUNCH button: never (orbit-end auto-throw only) or into crowds. */
+  launch: 'never' | 'smart';
+  /** Goes after batable enemies (steers them into the front arc). */
   hunt: boolean;
   escape?: boolean;
+  /** Never moves (identity check: standing still kills nothing and dies fast). */
+  still?: boolean;
   /** Tunnel vision: only threats this close are seen (novice). */
   vision?: number;
   /** Attention: only the nearest N seen threats are tracked. */
@@ -35,13 +37,12 @@ export interface BotProfile {
   lapse: number;
 }
 
-export const BOTS: Record<'novice' | 'good' | 'nopuff' | 'escape', BotProfile> = {
-  novice: { name: 'novice', speed: 380, reaction: 0.36, noise: 0.6, horizon: 0.5, margin: 2, puff: 'mash', accuracy: 0.5, hunt: false, vision: 380, attention: 5, lapse: 0.12 },
-  // good and nopuff are the same human-like player (0.2 s reaction, 520 px/s) except for the puff.
-  good: { name: 'good', speed: 520, reaction: 0.2, noise: 0.18, horizon: 0.8, margin: 14, puff: 'smart', accuracy: 0.75, hunt: true, attention: 10, lapse: 0.1 },
-  nopuff: { name: 'nopuff', speed: 520, reaction: 0.2, noise: 0.18, horizon: 0.8, margin: 14, puff: 'never', accuracy: 0.75, hunt: false, attention: 10, lapse: 0.1 },
-  // Fairness probe (§3.11): the no-puff planner with perfect attention, no lapses, fast replans.
-  escape: { name: 'escape', speed: 520, reaction: 0.1, noise: 0, horizon: 1.0, margin: 14, puff: 'never', accuracy: 1, hunt: false, attention: 999, lapse: 0 },
+export const BOTS: Record<'novice' | 'good' | 'still' | 'escape', BotProfile> = {
+  novice: { name: 'novice', speed: 380, reaction: 0.36, noise: 0.6, horizon: 0.5, margin: 2, launch: 'never', hunt: false, vision: 380, attention: 5, lapse: 0.12 },
+  good: { name: 'good', speed: 520, reaction: 0.2, noise: 0.18, horizon: 0.8, margin: 14, launch: 'smart', hunt: true, attention: 10, lapse: 0.1 },
+  still: { name: 'still', speed: 0, reaction: 1, noise: 0, horizon: 0, margin: 0, launch: 'never', hunt: false, attention: 0, lapse: 0, still: true },
+  // Fairness probe (§3.11): perfect attention, no lapses, fast replans, auto-puff off (puff is never required).
+  escape: { name: 'escape', speed: 520, reaction: 0.1, noise: 0, horizon: 1.0, margin: 14, launch: 'never', hunt: false, attention: 999, lapse: 0, escape: true },
 };
 
 const HEADINGS = 16;
@@ -52,9 +53,10 @@ export class Bot {
   private nextPlan = 0;
   private heading = 0;
   private go = 0;
-  private puffAt = -1;
-  /** After a missed press the bot cannot react again for a reaction time. */
-  private blindUntil = 0;
+  private goSpeed = 0;
+  /** Fairness scripts set this during a god-mode warm-up (cheap planner). */
+  warmup = false;
+  private launchAt = -1;
 
   constructor(profile: BotProfile, seed: number) {
     this.profile = profile;
@@ -65,9 +67,15 @@ export class Bot {
     const p = w.player;
     const pr = this.profile;
     if (pr.escape) {
-      const esc = w.escape();
-      this.heading = esc.bestAngle;
-      this.go = esc.run === 16 ? 0 : 1;
+      if (this.warmup) {
+        // God-mode warm-up (late fairness windows): the cheap arc-steering is enough to shape the horde.
+        const esc = w.escape();
+        this.heading = esc.bestAngle;
+        this.go = esc.run === 16 ? 0 : 1;
+        this.goSpeed = this.profile.speed;
+        return;
+      }
+      this.planEscape(w);
       return;
     }
     // A human sees the view (plus a margin) and the edge chevrons of telegraphed threats, nothing else.
@@ -86,7 +94,7 @@ export class Bot {
     let best = -Infinity;
     let bestH = this.heading;
     let bestGo = 1;
-    const ready = p.cooldown <= 0.25 && pr.puff !== 'never';
+    const ready = p.cooldown <= 0.25;
     const huntT = pr.hunt && ready ? this.huntTarget(w) : undefined;
     for (let i = 0; i <= HEADINGS; i++) {
       const stay = i === HEADINGS;
@@ -119,6 +127,46 @@ export class Bot {
     this.go = bestGo;
   }
 
+  /**
+   * Fairness probe (§3.11): a perfect dodger that never puffs. Every 0.1 s it tries 32 headings at full and half speed
+   * (and staying put) and takes the path with the most clearance from every projected threat over the next 1.0 s,
+   * preferring headings that lead away from the crowd. Dying means no straight path stayed clear: an unfair moment.
+   */
+  private planEscape(w: World): void {
+    const p = w.player;
+    const threats = w.threats();
+    let cx = 0;
+    let cy = 0;
+    let n = 0;
+    for (const t of threats) {
+      const d = Math.hypot(t.x - p.x, t.y - p.y);
+      if (d > 900) continue;
+      const k = 1 / (1 + d / 200);
+      cx += (t.x - p.x) * k;
+      cy += (t.y - p.y) * k;
+      n += k;
+    }
+    const away = n > 0 ? Math.atan2(-cy, -cx) : this.heading;
+    let best = -Infinity;
+    let bestH = this.heading;
+    let bestGo = 0;
+    for (let i = 0; i <= 64; i++) {
+      const stay = i === 64;
+      const a = ((i % 32) / 32) * Math.PI * 2;
+      const sp = stay ? 0 : i < 32 ? this.profile.speed : this.profile.speed * 0.5;
+      const clr = pathClearance(p.x, p.y, a, sp, threats, 1.0, 20);
+      const score = Math.min(clr, 160) + (stay ? 0 : Math.cos(a - away) * 12 + Math.cos(a - this.heading) * 4);
+      if (score > best) {
+        best = score;
+        bestH = a;
+        bestGo = stay ? 0 : sp;
+      }
+    }
+    this.heading = bestH;
+    this.go = bestGo > 0 ? 1 : 0;
+    this.goSpeed = bestGo;
+  }
+
   private huntTarget(w: World): Ent | undefined {
     const p = w.player;
     let best: Ent | undefined;
@@ -136,71 +184,40 @@ export class Bot {
     return best;
   }
 
-  private wantsPuff(w: World): boolean {
-    const p = w.player;
-    const pr = this.profile;
-    if (p.cooldown > 0 || p.puffT > 0 || pr.puff === 'never') return false;
-    const R = w.puffRadius;
-    let inRange = 0;
-    let danger = false;
-    for (const e of w.ents) {
-      if (e.type !== 'enemy' || e.dead) continue;
-      const spec = ENEMY[e.kind];
-      if (spec.harmless && pr.puff !== 'mash') {
-        if (Math.hypot(e.x - p.x, e.y - p.y) - e.r < R - 10) inRange++;
-        continue;
-      }
-      // Anticipate: where the gap will be ~0.15 s from now (closing speed), like a player timing the tap.
-      const dx = e.x - p.x;
-      const dy = e.y - p.y;
-      const d = Math.hypot(dx, dy) || 1;
-      const closing = ((e.vx + e.kbx - p.vx) * dx + (e.vy + e.kby - p.vy) * dy) / d;
-      const edge = Math.min(d - e.r, d - e.r + closing * 0.15);
-      const batable = spec.bat === 'yes' || (spec.bat === 'dizzy' && e.state === 'dizzy');
-      if (edge < R - 10 && batable) inRange++;
-      if (edge < HURT_R + 26 && spec.knock) danger = true;
-    }
-    if (pr.puff === 'mash') {
-      if (inRange > 0 || danger) return this.rng() < 0.08;
-      return this.rng() < 0.004;
-    }
+  /** LAUNCH into a crowd ahead (the orbit-end auto-throw covers the rest). */
+  private wantsLaunch(w: World): boolean {
     const wr = w.wrecker;
-    if (wr && wr.ballState === 'orbit') {
-      if (wr.orbitLeft < 0.7) return true;
-      let ahead = 0;
-      for (const e of w.ents) if (e.type === 'enemy' && !e.dead && Math.hypot(e.x - p.x, e.y - p.y) < 520) ahead++;
-      if (ahead >= 7) return true;
-    }
-    return inRange > 0 || danger;
+    if (this.profile.launch === 'never' || !wr || wr.ballState !== 'orbit') return false;
+    const p = w.player;
+    let ahead = 0;
+    for (const e of w.ents) if (e.type === 'enemy' && !e.dead && Math.hypot(e.x - p.x, e.y - p.y) < 520) ahead++;
+    return ahead >= 7;
   }
 
   input(w: World): SimInput {
     const pr = this.profile;
+    if (pr.still) return {};
     if (w.t >= this.nextPlan) {
       this.plan(w);
       this.nextPlan = w.t + pr.reaction * (0.8 + this.rng() * 0.4);
+      // A human presses LAUNCH a beat after seeing the crowd.
+      if (this.launchAt < 0 && this.wantsLaunch(w)) this.launchAt = w.t + 0.1 + this.rng() * 0.15;
     }
-    let puff = false;
-    if (this.puffAt >= 0 && w.t >= this.puffAt) {
-      puff = true;
-      this.puffAt = -1;
-    } else if (this.puffAt < 0 && w.t >= this.blindUntil && this.wantsPuff(w)) {
-      if (this.rng() >= pr.accuracy) this.blindUntil = w.t + pr.reaction;
-      else {
-        // A human presses a little late: 40-110 ms after seeing it (novice later).
-        this.puffAt = w.t + (pr.puff === 'mash' ? 0.12 : 0.04) + this.rng() * 0.07;
-      }
+    let launch = false;
+    if (this.launchAt >= 0 && w.t >= this.launchAt) {
+      launch = true;
+      this.launchAt = -1;
     }
-    let sp = pr.speed;
+    let sp = pr.escape ? this.goSpeed : pr.speed;
     if (pr.hunt) {
-      // Ease in near enemies: a player slows down to time the tap instead of ramming the target.
+      // Ease in near enemies: a player slows down near the horde instead of ramming it (still fast enough to bat).
       let nd = Infinity;
       for (const e of w.ents) if (e.type === 'enemy' && !e.dead) nd = Math.min(nd, Math.hypot(e.x - w.player.x, e.y - w.player.y) - e.r);
       if (nd < 190) sp = Math.min(sp, 300);
     }
     const k = this.go ? sp / POINTER_SPEED : 0;
     const off = this.go ? POINTER_DEAD + k * POINTER_RANGE : 0;
-    return { mx: Math.cos(this.heading) * off, my: Math.sin(this.heading) * off, puff };
+    return { mx: Math.cos(this.heading) * off, my: Math.sin(this.heading) * off, launch };
   }
 }
 
@@ -221,11 +238,13 @@ export interface BotRun {
   bloomShare: number[];
   firstPodT: number;
   podTimes: number[];
+  /** What hit Puffo (enemy kind, or 'blast'). */
+  hitKinds: Record<string, number>;
 }
 
 export function runBot(profile: BotProfile, seed: number, opts: { maxT?: number; mode?: Orientation; god?: boolean } = {}): BotRun {
   const maxT = opts.maxT ?? 600;
-  const w = new World({ seed, mode: opts.mode ?? 'portrait', god: opts.god });
+  const w = new World({ seed, mode: opts.mode ?? 'portrait', god: opts.god, autoPuff: !profile.escape });
   const bot = new Bot(profile, seed);
   const steps = Math.round(maxT / SIM_DT);
   let kills300 = 0;
@@ -233,9 +252,13 @@ export function runBot(profile: BotProfile, seed: number, opts: { maxT?: number;
   let onScreen240 = 0;
   const bloomT = [0, 0, 0, 0, 0];
   const podTimes: number[] = [];
+  const hitKinds: Record<string, number> = {};
   for (let i = 0; i < steps && !w.dead; i++) {
     w.step(bot.input(w));
-    for (const e of w.drainEvents()) if (e.type === 'podDrop') podTimes.push(e.t);
+    for (const e of w.drainEvents()) {
+      if (e.type === 'podDrop') podTimes.push(e.t);
+      else if (e.type === 'hit') hitKinds[e.kind ?? 'blast'] = (hitKinds[e.kind ?? 'blast'] ?? 0) + 1;
+    }
     bloomT[w.bloom]! += SIM_DT;
     if (w.t <= 300) {
       kills300 = w.stats.kills;
@@ -248,7 +271,7 @@ export function runBot(profile: BotProfile, seed: number, opts: { maxT?: number;
   return {
     bot: profile.name, seed, survival, puffs: w.stats.puffs, puffsPerMin: w.stats.puffs / (survival / 60), stats: { ...w.stats },
     kills300, pickups300, onScreen240, chains180: w.stats.chain10.filter((t) => t <= 180).length,
-    bloomShare: bloomT.map((b) => b / total), firstPodT: podTimes[0] ?? -1, podTimes,
+    bloomShare: bloomT.map((b) => b / total), firstPodT: podTimes[0] ?? -1, podTimes, hitKinds,
   };
 }
 

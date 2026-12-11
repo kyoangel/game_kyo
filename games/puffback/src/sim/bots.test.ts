@@ -2,30 +2,41 @@ import { describe, expect, it } from 'vitest';
 import { BOTS, median, runBot } from './bots.ts';
 
 /**
- * G1 bot gate (spec §8, headless, audio off). The full 32-seed numbers live in the plan's gate report
- * (`node games/puffback/scripts/bots.ts 32 600`); here a smaller sample guards against regressions.
+ * Bot gates (spec §7 C, §8; headless, audio off). G1.5: Puffo auto-puffs, so the identity checks compare a Puffo that
+ * stands still with one that moves. The full gate numbers (40 seeds) live in the plan's gate report
+ * (`node games/puffback/scripts/bots.ts 40 600`); here a smaller sample guards against regressions.
  */
-describe('G1 bots: identity + novice', { timeout: 120_000 }, () => {
-  it('identity (§3.0): a never-puffing bot kills <= 5 % of what the puff bot kills (same seeds, same time)', () => {
-    let good = 0;
-    let never = 0;
-    for (let s = 1; s <= 6; s++) {
-      good += runBot(BOTS.good, s, { maxT: 120, god: true }).stats.kills;
-      never += runBot(BOTS.nopuff, s, { maxT: 120, god: true }).stats.kills;
-    }
-    console.log(`[puffback identity] 6 seeds x 120 s: puff bot ${good} kills, never-puff bot ${never} kills`);
-    expect(good).toBeGreaterThan(200);
-    expect(never).toBeLessThanOrEqual(good * 0.05);
+describe('G1.5 bots: identity + novice', { timeout: 120_000 }, () => {
+  it('identity (§3.0): a Puffo that stands still dies within 30 s and kills nothing', () => {
+    const runs = [1, 2, 3, 4, 5, 6].map((s) => runBot(BOTS.still, s, { maxT: 120 }));
+    console.log(`[puffback still] survival ${runs.map((r) => r.survival.toFixed(1)).join(' ')}; kills ${runs.map((r) => r.stats.kills).join(' ')}`);
+    expect(median(runs.map((r) => r.survival))).toBeLessThan(30);
+    for (const r of runs) expect(r.stats.kills).toBe(0);
   });
 
-  it('novice run lands near 60-150 s; the puff bot puffs >= 6 / min (R13)', () => {
+  it('identity (§3.0): kills come only from batting; a moving Puffo kills far more than a still one (same seeds, 60 s, god)', () => {
+    let moving = 0;
+    let still = 0;
+    for (let s = 1; s <= 4; s++) {
+      const m = runBot(BOTS.good, s, { maxT: 60, god: true });
+      moving += m.stats.kills;
+      // every kill traces to a bat: no bats, no kills
+      if (m.stats.bats === 0) expect(m.stats.kills).toBe(0);
+      const st = runBot(BOTS.still, s, { maxT: 60, god: true });
+      expect(st.stats.bats).toBe(0);
+      still += st.stats.kills;
+    }
+    console.log(`[puffback identity] 4 seeds x 60 s: moving (good bot) ${moving} kills, still ${still}`);
+    expect(moving).toBeGreaterThan(100);
+    expect(still).toBe(0);
+  });
+
+  it('novice run lands near 120-180 s (G1.5 easier start)', () => {
     const nov = [];
     for (let s = 1; s <= 12; s++) nov.push(runBot(BOTS.novice, s, { maxT: 400 }).survival);
-    const g = runBot(BOTS.good, 3, { maxT: 120, god: true });
-    console.log(`[puffback novice] median ${median(nov).toFixed(1)} s; good puffs/min ${g.puffsPerMin.toFixed(1)}`);
-    expect(median(nov)).toBeGreaterThanOrEqual(45);
-    expect(median(nov)).toBeLessThanOrEqual(180);
-    expect(g.puffsPerMin).toBeGreaterThanOrEqual(6);
+    console.log(`[puffback novice] median ${median(nov).toFixed(1)} s [${nov.map((x) => x.toFixed(0)).join(' ')}]`);
+    expect(median(nov)).toBeGreaterThanOrEqual(100);
+    expect(median(nov)).toBeLessThanOrEqual(200);
   });
 
   it('<= 300 gem pickups in a 5-min good run, >= 3 chains of >= 10 kills by 3:00', () => {
