@@ -721,7 +721,7 @@ export class PlayScene extends Phaser.Scene {
           this.hitstop(e.hitstopMs ?? 40);
           this.shake(e.shake ?? 0.35);
           this.burst(e.x, e.y, PAL.friendly, 18);
-          this.pop(this.world.player.x, this.world.player.y + 120, this.kit.t('pb.launch'), PAL.accent, 44);
+          this.pop(this.world.player.x, this.world.player.y + 165, this.kit.t('pb.launch'), PAL.accent, 44);
           if (sfx) this.synth.launch();
           break;
         case 'boomerang':
@@ -798,7 +798,7 @@ export class PlayScene extends Phaser.Scene {
           break;
         case 'bloomUp':
           this.flash(0xffffff, 0.14);
-          if ((e.level ?? 0) >= 4) this.pop(this.world.player.x, this.world.player.y + 170, 'OVERPUFF!', PAL.feather, 40);
+          if ((e.level ?? 0) >= 4) this.pop(this.world.player.x, this.world.player.y + 215, 'OVERPUFF!', PAL.feather, 40);
           break;
         default:
           break;
