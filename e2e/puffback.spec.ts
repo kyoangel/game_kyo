@@ -1,39 +1,55 @@
+import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 const SLUG = 'puffback';
-const SHOTS = 'docs/specs/puffback/shots/G0';
+const SHOTS = 'docs/specs/puffback/shots/G1';
 type PbState = {
-  mode: 'attract' | 'play' | 'dead'; t: number; hearts: number; entities: number; particlesAlive: number; particlesPeak: number;
-  player: { x: number; y: number }; armed: boolean; orientation: string; stats: Record<string, number>;
+  mode: 'attract' | 'play' | 'dead'; t: number; hearts: number; entities: number; enemies: number; onScreen: number;
+  particlesAlive: number; particlesPeak: number; player: { x: number; y: number }; armed: boolean; orientation: string;
+  stats: Record<string, number>; paused: boolean; sfx: Record<string, number>;
 };
-type W = { __pb?: { state: PbState; events: Array<{ type: string; t: number }>; kill(): void; autopilot(on: boolean): void; bloom(l: number): void }; __gk?: { activeScenes: string[]; state: string } };
+type PbHud = { hearts: number; timer: string; pauseVisible: boolean; pauseXY: { x: number; y: number }; strip: number; panel: boolean; card: boolean };
+type W = {
+  __pb?: {
+    state: PbState; hud: PbHud; events: Array<{ type: string; t: number }>; kill(): void; autopilot(on: boolean): void;
+    bloom(l: number): void; swarm(): void; pause(on: boolean): void;
+  };
+  __gk?: { activeScenes: string[]; state: string };
+};
 
 function watch(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(`console: ${m.text()}`);
+  });
   return errors;
 }
 const state = (page: Page) => page.evaluate(() => (window as unknown as W).__pb!.state);
+const hud = (page: Page) => page.evaluate(() => (window as unknown as W).__pb!.hud);
 const waitMode = (page: Page, mode: string, timeout = 10_000) =>
   page.waitForFunction((m) => (window as unknown as W).__pb?.state.mode === m, mode, { timeout });
-const waitT = (page: Page, t: number) =>
-  page.waitForFunction((x) => ((window as unknown as W).__pb?.state.t ?? 0) >= x, t, { timeout: 40_000 });
+const waitT = (page: Page, t: number, timeout = 80_000) =>
+  page.waitForFunction((x) => ((window as unknown as W).__pb?.state.t ?? 0) >= x, t, { timeout });
+const evTypes = (page: Page) => page.evaluate(() => (window as unknown as W).__pb!.events.map((e) => e.type));
 
-test('puffback: opens on a live field (no title), first input gives control, no console errors', async ({ page }) => {
+async function canvasMap(page: Page, logicalW: number, logicalH: number) {
+  const box = (await page.locator('canvas').boundingBox())!;
+  return (gx: number, gy: number) => ({ x: box.x + (gx / logicalW) * box.width, y: box.y + (gy / logicalH) * box.height });
+}
+
+test('puffback: opens on a live field (no title), first input gives control, mouse joystick + Space puff, no console errors', async ({ page }) => {
   const errors = watch(page);
   await page.setViewportSize({ width: 720, height: 1280 });
   await page.goto(`/${SLUG}/?seed=42`);
   await waitMode(page, 'attract');
   expect(await page.evaluate(() => (window as unknown as W).__gk!.activeScenes)).not.toContain('GKTitle');
-  // The field is already live: the attract world advances before any input.
   const t0 = (await state(page)).t;
   await page.waitForTimeout(400);
   expect((await state(page)).t).toBeGreaterThan(t0);
 
-  const box = (await page.locator('canvas').boundingBox())!;
-  const at = (gx: number, gy: number) => ({ x: box.x + (gx / 720) * box.width, y: box.y + (gy / 1280) * box.height });
-  const c = at(360, 1000);
+  const at = await canvasMap(page, 720, 1280);
+  const c = at(360, 640);
   await page.mouse.move(c.x, c.y);
   const started = Date.now();
   await page.mouse.down();
@@ -41,16 +57,14 @@ test('puffback: opens on a live field (no title), first input gives control, no 
   await waitMode(page, 'play', 2000);
   expect(Date.now() - started).toBeLessThan(1000);
   expect(await page.evaluate(() => (window as unknown as W).__gk!.state)).toBe('playing');
-
-  // Mouse follow moves Puffo; Space puffs.
-  const left = at(120, 1000);
+  // Pointer as joystick: the mouse far left of Puffo flies it left, anywhere in the unbounded sky.
+  const left = at(40, 640);
   await page.mouse.move(left.x, left.y);
-  await page.waitForTimeout(400);
-  expect((await state(page)).player.x).toBeLessThan(250);
+  await page.waitForTimeout(600);
+  expect((await state(page)).player.x).toBeLessThan(-120);
   await page.keyboard.press('Space');
-  await page.waitForTimeout(100);
-  const events = await page.evaluate(() => (window as unknown as W).__pb!.events.map((e) => e.type));
-  expect(events).toContain('puff');
+  await page.waitForTimeout(150);
+  expect(await evTypes(page)).toContain('puff');
   expect(errors).toEqual([]);
 });
 
@@ -73,33 +87,138 @@ test('puffback: death to control <= 1.5 s with one key press', async ({ page }) 
   expect(errors).toEqual([]);
 });
 
-const VIEWPORTS: Array<[number, number]> = [[1920, 1080], [800, 450], [720, 1280], [360, 640]];
-for (const [vw, vh] of VIEWPORTS) {
-  test(`puffback: screenshots ${vw}x${vh} at t~3 s and t~15 s`, async ({ page }) => {
-    test.setTimeout(60_000);
+for (const [vw, vh] of [[720, 1280], [1280, 720]] as const) {
+  test(`puffback: pause button (${vw}x${vh}) freezes the field; Resume and Esc work`, async ({ page }) => {
     const errors = watch(page);
     await page.setViewportSize({ width: vw, height: vh });
-    await page.goto(`/${SLUG}/?seed=11&autopilot=1`);
+    await page.goto(`/${SLUG}/?seed=5&god=1`);
     await waitMode(page, 'attract');
-    await page.waitForTimeout(800);
-    await page.screenshot({ path: `${SHOTS}/${vw}x${vh}-attract.png` });
-    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowUp');
     await waitMode(page, 'play');
-    await waitT(page, 3);
-    await page.screenshot({ path: `${SHOTS}/${vw}x${vh}-t03.png` });
-    await waitT(page, 15);
-    await page.screenshot({ path: `${SHOTS}/${vw}x${vh}-t15.png` });
-    // Full Bloom (B4) sky, forced through the hook: the muted-visible reward.
-    await page.evaluate(() => (window as unknown as W).__pb!.bloom(4));
-    await page.waitForTimeout(250);
-    await page.screenshot({ path: `${SHOTS}/${vw}x${vh}-bloom4.png` });
-    const s = await state(page);
-    expect(s.orientation).toBe(vw / vh >= 1.15 ? 'landscape' : 'portrait');
-    expect(s.entities).toBeLessThanOrEqual(300);
-    expect(s.particlesPeak).toBeLessThanOrEqual(250);
+    await page.waitForTimeout(500);
+    const h = await hud(page);
+    expect(h.pauseVisible).toBe(true);
+    const lw = vw > vh ? 1280 : 720;
+    const lh = vw > vh ? 720 : 1280;
+    // Reachable: inside the top strip, at the right edge, 64 px target.
+    expect(h.pauseXY.y).toBeLessThanOrEqual(h.strip);
+    expect(h.pauseXY.x).toBeGreaterThan(lw - 80);
+    const at = await canvasMap(page, lw, lh);
+    const b = at(h.pauseXY.x, h.pauseXY.y);
+    await page.mouse.click(b.x, b.y);
+    await page.waitForFunction(() => (window as unknown as W).__pb!.state.paused);
+    expect((await hud(page)).panel).toBe(true);
+    const t1 = (await state(page)).t;
+    // Field input is ignored while paused.
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(400);
+    expect((await state(page)).t).toBeCloseTo(t1, 5);
+    // Resume (big button, centre of the panel).
+    const r = at(lw / 2, lh / 2 - 90);
+    await page.mouse.click(r.x, r.y);
+    await page.waitForFunction(() => !(window as unknown as W).__pb!.state.paused);
+    await page.waitForTimeout(200);
+    expect((await state(page)).t).toBeGreaterThan(t1);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => (window as unknown as W).__pb!.state.paused);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !(window as unknown as W).__pb!.state.paused);
     expect(errors).toEqual([]);
   });
 }
+
+test('puffback: rotating mid-run re-fits the camera without losing the run', async ({ page }) => {
+  const errors = watch(page);
+  await page.setViewportSize({ width: 720, height: 1280 });
+  await page.goto(`/${SLUG}/?seed=8&god=1&autopilot=1`);
+  await waitMode(page, 'attract');
+  await page.keyboard.press('ArrowUp');
+  await waitMode(page, 'play');
+  await waitT(page, 3);
+  const before = await state(page);
+  expect(before.orientation).toBe('portrait');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.waitForFunction(() => (window as unknown as W).__pb!.state.orientation === 'landscape', undefined, { timeout: 5000 });
+  const after = await state(page);
+  expect(after.mode).toBe('play');
+  expect(after.t).toBeGreaterThan(before.t);
+  expect(after.stats.kills).toBeGreaterThanOrEqual(before.stats.kills);
+  expect(errors).toEqual([]);
+});
+
+const VIEWPORTS: Array<[number, number]> = [[1920, 1080], [800, 450], [720, 1280], [360, 640]];
+for (const [vw, vh] of VIEWPORTS) {
+  test(`puffback: contact sheet ${vw}x${vh} (t 3/15/45, swarm, pause, results)`, async ({ page, browser }) => {
+    test.setTimeout(150_000);
+    const errors = watch(page);
+    mkdirSync(SHOTS, { recursive: true });
+    await page.setViewportSize({ width: vw, height: vh });
+    await page.goto(`/${SLUG}/?seed=11&autopilot=1&god=1`);
+    await waitMode(page, 'attract');
+    await page.keyboard.press('ArrowRight');
+    await waitMode(page, 'play');
+    const shots: Array<{ label: string; png: Buffer }> = [];
+    const snap = async (label: string) => {
+      const png = await page.screenshot({ path: `${SHOTS}/${vw}x${vh}-${label}.png` });
+      shots.push({ label, png });
+    };
+    let peakOn = 0;
+    for (const t of [3, 15, 45]) {
+      await waitT(page, t);
+      await snap(`t${String(t).padStart(2, '0')}`);
+      peakOn = Math.max(peakOn, (await state(page)).onScreen);
+    }
+    // A swarm moment: force an arc now and catch it closing in.
+    await page.evaluate(() => (window as unknown as W).__pb!.swarm());
+    await page.waitForFunction(() => (window as unknown as W).__pb!.events.some((e) => e.type === 'swarm' && e.t > 45), undefined, { timeout: 20_000 });
+    const ts = (await state(page)).t;
+    await waitT(page, ts + 2.6);
+    await snap('swarm');
+    await page.evaluate(() => (window as unknown as W).__pb!.pause(true));
+    await page.waitForTimeout(200);
+    await snap('pause');
+    await page.evaluate(() => (window as unknown as W).__pb!.pause(false));
+    await page.evaluate(() => (window as unknown as W).__pb!.autopilot(false));
+    await page.evaluate(() => (window as unknown as W).__pb!.kill());
+    await waitMode(page, 'dead', 5000);
+    await page.waitForFunction(() => (window as unknown as W).__pb!.hud.card, undefined, { timeout: 5000 });
+    await page.waitForTimeout(900);
+    await snap('results');
+    const s = await state(page);
+    expect(s.orientation).toBe(vw / vh >= 1.15 ? 'landscape' : 'portrait');
+    expect(s.entities).toBeLessThanOrEqual(300);
+    expect(s.enemies).toBeLessThanOrEqual(160);
+    expect(s.particlesPeak).toBeLessThanOrEqual(250);
+    expect(errors).toEqual([]);
+    console.log(`[puffback ${vw}x${vh}] peak on-screen ${peakOn}, kills ${s.stats.kills}`);
+    // Contact sheet: all shots in one image (spec §8).
+    const sheet = await browser.newPage({ viewport: { width: 1800, height: 1000 } });
+    const cells = shots
+      .map((x) => `<figure><img src="data:image/png;base64,${x.png.toString('base64')}"><figcaption>${vw}x${vh} ${x.label}</figcaption></figure>`)
+      .join('');
+    await sheet.setContent(
+      `<html><body style="margin:0;background:#141a33;font:600 18px system-ui;color:#fff">` +
+        `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:12px">${cells}</div>` +
+        `<style>figure{margin:0}img{width:100%;display:block;border-radius:8px}figcaption{padding:4px 2px}</style></body></html>`,
+    );
+    await sheet.screenshot({ path: `${SHOTS}/${vw}x${vh}-sheet.png`, fullPage: true });
+    await sheet.close();
+  });
+}
+
+test('puffback: G1 SFX ids fire on their events (R19: one id per event)', async ({ page }) => {
+  test.setTimeout(60_000);
+  const errors = watch(page);
+  await page.goto(`/${SLUG}/?seed=4&autopilot=1&god=1`);
+  await waitMode(page, 'attract');
+  await page.keyboard.press('ArrowUp');
+  await waitMode(page, 'play');
+  await waitT(page, 25);
+  const sfx = (await state(page)).sfx;
+  console.log(`[puffback sfx] ${JSON.stringify(sfx)}`);
+  for (const id of ['puff', 'bat-light', 'stick', 'kill-pop', 'wrecker-form', 'pod-take']) expect(sfx[id], id).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});
 
 test.describe('puffback touch', () => {
   test.use({ hasTouch: true, viewport: { width: 360, height: 640 } });
@@ -111,7 +230,7 @@ test.describe('puffback touch', () => {
     const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', pts: Array<{ x: number; y: number }>) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
     await page.touchscreen.tap(180, 560);
     await waitMode(page, 'play');
-    await page.waitForTimeout(1300); // let the start tap's cooldown-free state settle
+    await page.waitForTimeout(1900); // let any start-tap cooldown (incl. a whiff) clear
     const puffs = async () => (await page.evaluate(() => (window as unknown as W).__pb!.events.filter((e) => e.type === 'puff').length));
     const before = await puffs();
     const x0 = (await state(page)).player.x;
@@ -124,10 +243,9 @@ test.describe('puffback touch', () => {
     await touch('touchEnd', []);
     await page.waitForTimeout(150);
     const x1 = (await state(page)).player.x;
-    // 120 css px = 240 logical px at this size, x drag gain 1.5 = 360 px (clamped by the field edge).
-    expect(x1 - x0).toBeGreaterThan(200);
+    // 120 css px = 240 logical px at this size, x drag gain 1.5 = 360 px, but capped at 900 px/s (~270 px in 0.3 s).
+    expect(x1 - x0).toBeGreaterThan(150);
     expect(await puffs()).toBe(before);
-    // A quick still tap puffs.
     await page.touchscreen.tap(60, 300);
     await page.waitForTimeout(150);
     expect(await puffs()).toBe(before + 1);

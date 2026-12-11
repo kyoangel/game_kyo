@@ -1,19 +1,19 @@
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
 /**
- * PUFFBACK G0 perf probe (spec §8, R35): ?stress=1 keeps 300 live entities, a bot puffs and launches Wreckers,
- * CDP throttles the CPU 4x, and we sample per-frame main-thread work (prestep -> postrender) and frame gaps.
- * Numbers are written to docs/specs/puffback/shots/G0/perf.json; the target (p95 <= 16.6 ms) is reported, and
- * only the pool caps are asserted (headless rendering differs from a real phone).
+ * PUFFBACK G1 perf probe (spec §8 G1, R35): ?stress=1 = the densest G1 fixture: 160 steering enemies topped up around
+ * Puffo, every upgrade at level 4 (spikes, mines, thunder, peas, Heavy Return fragments), the good bot puffing and
+ * launching Wreckers, particles at the 250 cap. CDP throttles the CPU 4x; we sample per-frame main-thread work
+ * (prestep -> postrender) and frame gaps. Numbers go to docs/specs/puffback/shots/G1/perf.json.
  */
-// Headless-shell Chromium renders WebGL with SwiftShader (software): ~50 ms frames even unthrottled, which measures
-// the rasteriser, not the game. Use the full Chromium build with the GPU (Metal on macOS); the renderer is recorded.
+// Headless-shell Chromium renders WebGL with SwiftShader (software), which measures the rasteriser, not the game.
+// Use the full Chromium build with the GPU (Metal on macOS); the renderer is recorded.
 test.use({ channel: 'chromium', launchOptions: { args: ['--enable-gpu', '--use-angle=metal', '--ignore-gpu-blocklist'] } });
 
 type W = { __pb?: { state: Record<string, unknown>; perf(): Record<string, number>; perfReset(): void } };
 
-test('puffback perf probe: 300 entities under 4x CPU throttle', async ({ page }) => {
+test('puffback perf probe: 160 enemies + 250 particles under 4x CPU throttle', async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 720, height: 1280 });
   const cdp = await page.context().newCDPSession(page);
@@ -31,12 +31,17 @@ test('puffback perf probe: 300 entities under 4x CPU throttle', async ({ page })
     const ext = c?.getExtension('WEBGL_debug_renderer_info');
     return ext ? String(c!.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : 'unknown';
   });
-  const out = { date: new Date().toISOString(), throttle: 4, viewport: '720x1280', renderer, ...perf, particlesPeak: s.particlesPeak, liveEntities: s.entities, target: { workP95: 16.6 } };
-  writeFileSync('docs/specs/puffback/shots/G0/perf.json', `${JSON.stringify(out, null, 2)}\n`);
+  const out = {
+    date: new Date().toISOString(), throttle: 4, viewport: '720x1280', renderer, ...perf, particlesPeak: s.particlesPeak,
+    liveEntities: s.entities, liveEnemies: s.enemies, target: { workP95: 16.6 },
+  };
+  mkdirSync('docs/specs/puffback/shots/G1', { recursive: true });
+  writeFileSync('docs/specs/puffback/shots/G1/perf.json', `${JSON.stringify(out, null, 2)}\n`);
   console.log(`[puffback perf] ${JSON.stringify(out)}`);
-  test.info().annotations.push({ type: 'perf', description: `work p95 ${perf.workP95?.toFixed(2)} ms, gap p95 ${perf.gapP95?.toFixed(2)} ms` });
   expect(perf.frames).toBeGreaterThan(30);
-  expect(s.entities as number).toBeGreaterThanOrEqual(280);
+  expect(s.enemies as number).toBeGreaterThanOrEqual(150);
+  expect(s.enemies as number).toBeLessThanOrEqual(160);
   expect(s.entities as number).toBeLessThanOrEqual(300);
   expect(s.particlesPeak as number).toBeLessThanOrEqual(250);
+  expect(perf.workP95).toBeLessThanOrEqual(16.6);
 });
