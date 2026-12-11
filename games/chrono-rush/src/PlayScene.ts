@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { addButton, ensureTextures, getKit, type Fx, type GameInput, type Kit } from '@gf/game-kit';
 import { ensureBiomeTile, ensureExtraArt } from './art.ts';
+import { addRpgButton, drawRpgPanel } from './rpgUi.ts';
 import { BALANCE, diagnoseDefeat, FEATURES, medalForTimeLeft } from './balance.ts';
 import { createBossEvoRig, formatBossName, getBossEvo, type BossEvoRig, type BossEvoSpec } from './bossEvo.ts';
 import { formatChapterTitle, getBossRushStage, getChapterForLoop, resolveObstacleCollision, type ChapterStageInfo, type MapPoiDef, type VillagePlacement } from './chapters.ts';
@@ -81,7 +82,7 @@ interface EnemyEntity {
 }
 
 interface BossFireball {
-  obj: Phaser.GameObjects.Arc;
+  obj: Phaser.GameObjects.Image;
   glow: Phaser.GameObjects.Arc;
   x: number;
   y: number;
@@ -151,6 +152,11 @@ export class PlayScene extends Phaser.Scene {
   private fireballs: BossFireball[] = [];
 
   private timeLeft: number = RUN_DURATION_SEC;
+  private awaitingFirstInput = false;
+  private dashGhostTimer = 0;
+  private muteIcon?: Phaser.GameObjects.Image;
+  private realmBarTrack?: Phaser.GameObjects.Container;
+  private realmHeroDot?: Phaser.GameObjects.Arc;
   private kills = 0;
   private animClock = 0;
   private dashTimeLeft = 0;
@@ -234,6 +240,8 @@ export class PlayScene extends Phaser.Scene {
     this.runEnded = false;
     this.ready = false;
     this.timeLeft = RUN_DURATION_SEC;
+    this.awaitingFirstInput = false;
+    this.dashGhostTimer = 0;
     this.kills = 0;
     this.animClock = 0;
     this.dashTimeLeft = 0;
@@ -351,14 +359,11 @@ export class PlayScene extends Phaser.Scene {
       if (this.isBossRush) {
         this.enterBossArena(false);
       } else {
-        this.showEpisodeTitleCard();
         if (this.meta.loop === 1) {
+          this.awaitingFirstInput = true;
           this.showVisualControlsGuide();
-          this.showOnboardingTip(this.kit.t('onboard.loop1'));
-        } else if (this.meta.loop === 2) {
-          this.showOnboardingTip(this.kit.t('onboard.loop2'));
-        } else if (this.meta.loop <= 5 && this.meta.equippedWeapon === 'wood') {
-          this.showOnboardingTip(this.kit.t('onboard.campGear'));
+        } else {
+          this.showEpisodeTitleCard();
         }
       }
       this.syncMusicIntensity();
@@ -559,6 +564,13 @@ export class PlayScene extends Phaser.Scene {
           g.fillRect(sx, b.y + 26, 28, b.h - 52);
         }
       }
+    }
+
+    // Northern decorative treeline border so the top HUD bar never clips playable space
+    const borderTreeKind =
+      ch.id === 'frost-chronicle' ? 'px-tree-snow' : ch.id === 'inferno-saga' ? 'px-magma-pillar' : 'px-tree-dark';
+    for (let tx = 48; tx < WORLD_W - 40; tx += 96) {
+      this.add.image(tx, 102 + ((tx / 96) % 2) * 10, borderTreeKind).setAlpha(0.75).setDepth(3);
     }
 
     // Solid Chapter Obstacles (trees, rocks, ice crystals, magma pillars)
@@ -771,28 +783,8 @@ export class PlayScene extends Phaser.Scene {
     });
   }
 
-  private showOnboardingTip(msg: string): void {
-    if (this.onboardTipBanner?.active) this.onboardTipBanner.destroy();
-    const { width } = this.scale;
-    const y = this.isMobile ? 124 : 112;
-    const bg = this.add.rectangle(0, 0, Math.min(width - 48, 760), 42, 0x13092b, 0.92).setStrokeStyle(2, 0x38bdf8);
-    const txt = this.add
-      .text(0, 0, msg, {
-        fontFamily: this.kit.theme.font,
-        fontSize: this.isMobile ? '17px' : '16px',
-        fontStyle: 'bold',
-        color: '#fef08a',
-        stroke: '#09050f',
-        strokeThickness: 3,
-      })
-      .setOrigin(0.5);
-    const box = this.add.container(width / 2, y, [bg, txt]).setScrollFactor(0).setDepth(104).setAlpha(0);
-    this.onboardTipBanner = box;
-    this.tweens.add({ targets: box, alpha: 1, duration: 240 });
-    this.time.delayedCall(4400, () => {
-      if (!box.active) return;
-      this.tweens.add({ targets: box, alpha: 0, duration: 360, onComplete: () => box.destroy() });
-    });
+  private showOnboardingTip(_msg: string): void {
+    // Visual-first onboarding replaces intrusive text-wall banners (prevents covering Ironhold Town & Boss HP bar).
   }
 
   private createEnemyEntity(id: OverworldMobId, x: number, y: number): EnemyEntity {
@@ -807,13 +799,13 @@ export class PlayScene extends Phaser.Scene {
     const hpBg = this.add.rectangle(x, barY, barW, m ? 8 : 6, 0x09050f).setDepth(15);
     const hpFill = this.add.rectangle(x - barW / 2 + 1, barY, barW - 2, m ? 6 : 4, 0xef4444).setOrigin(0, 0.5).setDepth(16);
     const label = this.add
-      .text(x, barY - (m ? 15 : 11), `HP ${spec.hp}`, {
+      .text(x, barY - (m ? 16 : 13), `HP ${spec.hp}`, {
         fontFamily: this.kit.theme.font,
-        fontSize: m ? '17px' : '12px',
+        fontSize: m ? '18px' : '16px',
         fontStyle: 'bold',
-        color: '#e2e8f0',
+        color: '#f8fafc',
         stroke: '#09050f',
-        strokeThickness: m ? 4 : 3,
+        strokeThickness: 4,
       })
       .setOrigin(0.5)
       .setDepth(16);
@@ -859,29 +851,51 @@ export class PlayScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(102);
 
-    this.add.rectangle(24, m ? 66 : 58, 220, m ? 24 : 18, 0x1e1b4b).setOrigin(0, 0.5).setScrollFactor(0).setDepth(101);
-    this.hpBarFill = this.add.rectangle(26, m ? 66 : 58, 216, m ? 20 : 14, 0x22c55e).setOrigin(0, 0.5).setScrollFactor(0).setDepth(102);
+    this.add.rectangle(24, m ? 66 : 58, 220, m ? 24 : 20, 0x1e1b4b).setOrigin(0, 0.5).setScrollFactor(0).setDepth(101);
+    this.hpBarFill = this.add.rectangle(26, m ? 66 : 58, 216, m ? 20 : 16, 0x22c55e).setOrigin(0, 0.5).setScrollFactor(0).setDepth(102);
     this.hpBarText = this.add
-      .text(134, m ? 66 : 58, '', { fontFamily: font, fontSize: m ? '16px' : '13px', fontStyle: 'bold', color: '#ffffff', stroke: '#09050f', strokeThickness: 3 })
+      .text(134, m ? 66 : 58, '', { fontFamily: font, fontSize: '16px', fontStyle: 'bold', color: '#ffffff', stroke: '#09050f', strokeThickness: 3 })
       .setOrigin(0.5)
       .setScrollFactor(0)
       .setDepth(103);
 
-    this.add.rectangle(256, m ? 66 : 58, 150, m ? 18 : 14, 0x1e1b4b).setOrigin(0, 0.5).setScrollFactor(0).setDepth(101);
+    this.add.rectangle(256, m ? 66 : 58, 134, m ? 18 : 14, 0x1e1b4b).setOrigin(0, 0.5).setScrollFactor(0).setDepth(101);
     this.xpBarFill = this.add.rectangle(258, m ? 66 : 58, 0, m ? 14 : 10, 0xa78bfa).setOrigin(0, 0.5).setScrollFactor(0).setDepth(102);
 
-    // Pause button cleanly placed between XP bar and center Timer
-    const pauseBtn = addButton(this, 474, barH / 2, '⏸', {
-      width: m ? 64 : 54,
-      height: m ? 58 : 50,
+    // Beveled RPG Pause + In-Game Mute buttons cleanly between XP bar and center Timer
+    addRpgButton(this, 434, barH / 2, '', {
+      width: m ? 56 : 46,
+      height: m ? 54 : 46,
       fill: 0x312e81,
-      fontSize: m ? 28 : 24,
+      border: 0x818cf8,
+      iconKey: 'px-icon-pause',
+      iconScale: 1,
+      depth: 102,
+      scrollFactor: 0,
       onClick: () => {
         if (this.pausedByUser) this.closePauseMenu();
         else if (!this.activeVillage && !this.runEnded) this.openPauseMenu();
       },
     });
-    pauseBtn.setScrollFactor(0).setDepth(102);
+
+    const muteBtn = addRpgButton(this, 490, barH / 2, '', {
+      width: m ? 56 : 46,
+      height: m ? 54 : 46,
+      fill: 0x1e293b,
+      border: 0x38bdf8,
+      depth: 102,
+      scrollFactor: 0,
+      onClick: () => {
+        void this.kit.audio.toggleMute().then(() => {
+          this.muteIcon?.setTexture(this.kit.audio.muted ? 'px-icon-sound-off' : 'px-icon-sound-on');
+        });
+      },
+    });
+    this.muteIcon = this.add
+      .image(490, barH / 2, this.kit.audio.muted ? 'px-icon-sound-off' : 'px-icon-sound-on')
+      .setScrollFactor(0)
+      .setDepth(103);
+    void muteBtn;
 
     this.timerBadge = this.add
       .rectangle(width / 2, barH / 2, m ? 220 : 196, m ? 72 : 64, 0x1e1b4b, 0.96)
@@ -941,37 +955,65 @@ export class PlayScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(102);
 
-    const dashW = m ? 188 : 144;
-    const dashH = m ? 74 : 56;
-    const dashX = m ? width - 116 : width - 96;
-    const dashY = m ? height - 74 : height - 64;
-    const dashBtn = addButton(this, dashX, dashY, this.kit.t('dash'), {
-      width: dashW,
-      height: dashH,
-      fill: 0x0284c7,
-      fontSize: m ? 28 : 22,
-      onClick: () => {
-        // Desktop click fallback; on touch/pointerdown we trigger immediately below for zero latency!
-        if (!this.isMobile) this.tryDash();
-      },
-    });
+    // Sleek bottom-center Horizontal Realm Progress Bar (Oakvale -> Villages -> Demon Castle)
+    if (!this.isBossRush) {
+      const rw = 360;
+      const rx = width / 2;
+      const ry = height - 28;
+      const barItems: Phaser.GameObjects.GameObject[] = [
+        this.add.rectangle(0, 0, rw + 28, 30, 0x0e081f, 0.88).setStrokeStyle(2, 0x475569),
+        this.add.rectangle(0, 0, rw, 6, 0x334155),
+      ];
+      for (const v of this.stage.chapter.villages) {
+        const vx = -rw / 2 + (v.x / CASTLE_POS.x) * rw;
+        barItems.push(this.add.rectangle(vx, 0, 8, 12, 0xfacc15).setStrokeStyle(1, 0x09050f));
+      }
+      barItems.push(this.add.image(rw / 2 + 2, 0, 'px-icon-skull').setScale(0.95));
+      this.realmHeroDot = this.add.circle(-rw / 2, 0, 7, 0x38bdf8).setStrokeStyle(2, 0xffffff);
+      barItems.push(this.realmHeroDot);
+      this.realmBarTrack = this.add.container(rx, ry, barItems).setScrollFactor(0).setDepth(102);
+    }
+
+    const dashW = m ? 188 : 152;
+    const dashH = m ? 74 : 52;
+    const dashX = m ? width - 116 : width - 98;
+    const dashY = m ? height - 74 : height - 62;
+    const dashBtn = m
+      ? addButton(this, dashX, dashY, this.kit.t('dash'), {
+          width: dashW,
+          height: dashH,
+          fill: 0x0284c7,
+          fontSize: 28,
+          onClick: () => {},
+        })
+      : addRpgButton(this, dashX, dashY, this.kit.t('dash'), {
+          width: dashW,
+          height: dashH,
+          fill: 0x0284c7,
+          border: 0x38bdf8,
+          fontSize: 18,
+          keycap: 'SPC',
+          depth: 102,
+          scrollFactor: 0,
+          onClick: () => this.tryDash(),
+        });
     dashBtn.setScrollFactor(0).setDepth(102);
-    // Fire Dash immediately on pointerdown (fixes multi-touch & scrolled-camera mobile taps!)
-    dashBtn.on('pointerdown', () => {
-      if (this.isMobile) this.tryDash();
-    });
-    this.add.rectangle(dashX, m ? height - 24 : height - 26, dashW - 8, m ? 10 : 8, 0x1e1b4b).setScrollFactor(0).setDepth(101);
+    if (m) {
+      dashBtn.on('pointerdown', () => this.tryDash());
+    }
+    this.add.rectangle(dashX, m ? height - 24 : height - 24, dashW - 8, m ? 10 : 8, 0x1e1b4b).setScrollFactor(0).setDepth(101);
     this.dashBarFill = this.add
-      .rectangle(dashX - (dashW - 8) / 2, m ? height - 24 : height - 26, dashW - 8, m ? 8 : 6, 0x38bdf8)
+      .rectangle(dashX - (dashW - 8) / 2, m ? height - 24 : height - 24, dashW - 8, m ? 8 : 6, 0x38bdf8)
       .setOrigin(0, 0.5)
       .setScrollFactor(0)
       .setDepth(102);
 
     this.controlsHintText = this.add
-      .text(24, height - 28, this.kit.t(m ? 'touchControlsHint' : 'controlsHint'), {
+      .text(24, height - 28, m ? this.kit.t('touchControlsHint') : 'WASD: Move  •  SPACE: Dash  •  ESC: Pause', {
         fontFamily: font,
-        fontSize: m ? '19px' : '15px',
-        color: '#e2e8f0',
+        fontSize: '16px',
+        fontStyle: 'bold',
+        color: '#cbd5e1',
         stroke: '#09050f',
         strokeThickness: 3,
       })
@@ -1020,14 +1062,16 @@ export class PlayScene extends Phaser.Scene {
       return;
     }
 
-    this.timeLeft = Math.max(0, this.timeLeft - dt);
-    if (this.timeLeft <= 0) {
-      this.endRun('timeUp');
-      return;
+    if (!this.awaitingFirstInput) {
+      this.timeLeft = Math.max(0, this.timeLeft - dt);
+      if (this.timeLeft <= 0) {
+        this.endRun('timeUp');
+        return;
+      }
     }
 
     this.dashTimeLeft = Math.max(0, this.dashTimeLeft - dt);
-    this.dashCooldownLeft = Math.max(0, this.dashCooldownLeft - delta);
+    this.dashCooldownLeft = Math.max(0, this.dashCooldownLeft - dt * 1000);
     this.invulnLeft = Math.max(0, this.invulnLeft - dt);
     this.villageReentryCooldown = Math.max(0, this.villageReentryCooldown - dt);
     this.castleReentryCooldown = Math.max(0, this.castleReentryCooldown - dt);
@@ -1036,6 +1080,12 @@ export class PlayScene extends Phaser.Scene {
       this.updateBossArena(dt);
     } else {
       this.updateOverworld(dt);
+    }
+
+    if (this.realmBarTrack) this.realmBarTrack.setVisible(this.mode === 'overworld');
+    if (this.realmHeroDot && this.heroSprite) {
+      const pct = Phaser.Math.Clamp(this.heroSprite.x / CASTLE_POS.x, 0, 1);
+      this.realmHeroDot.setX(-180 + pct * 360);
     }
 
     this.syncMusicIntensity();
@@ -1047,10 +1097,12 @@ export class PlayScene extends Phaser.Scene {
     let vx = vec.x;
     let vy = vec.y;
     if (Math.hypot(vx, vy) > 0.1) {
+      this.awaitingFirstInput = false;
       this.dashDir = { x: vx, y: vy };
       this.dismissVisualControlsGuide();
     }
     if (this.dashTimeLeft > 0) {
+      this.awaitingFirstInput = false;
       vx = this.dashDir.x;
       vy = this.dashDir.y;
     }
@@ -1061,10 +1113,10 @@ export class PlayScene extends Phaser.Scene {
     this.heroPrevY = prevY;
     const speed = this.hero.moveSpeed * (this.dashTimeLeft > 0 ? 2.15 : 1);
     const rawX = Phaser.Math.Clamp(prevX + vx * speed * dt, 36, WORLD_W - 36);
-    const rawY = Phaser.Math.Clamp(prevY + vy * speed * dt, 108, WORLD_H - 40);
+    const rawY = Phaser.Math.Clamp(prevY + vy * speed * dt, 148, WORLD_H - 48);
     const resolved = resolveObstacleCollision(rawX, rawY, 18, this.stage.chapter.obstacles, this.stage.chapter.barriers ?? []);
     const nx = Phaser.Math.Clamp(resolved.x, 36, WORLD_W - 36);
-    const ny = Phaser.Math.Clamp(resolved.y, 108, WORLD_H - 40);
+    const ny = Phaser.Math.Clamp(resolved.y, 148, WORLD_H - 48);
     this.heroSprite.setPosition(nx, ny);
     this.heroShadow.setPosition(nx, ny + 22);
     this.heroHpBg.setPosition(nx, ny - 36);
@@ -1075,9 +1127,18 @@ export class PlayScene extends Phaser.Scene {
     if (Math.hypot(vx, vy) > 0.1) {
       this.animClock += dt * (this.dashTimeLeft > 0 ? 18 : 11);
       this.heroSprite.setTexture(this.heroFrames[Math.floor(this.animClock) % 2]);
-      if (this.dashTimeLeft > 0 && Math.random() < 0.55) this.spawnDashAfterimage(this.heroSprite, false);
+      if (this.dashTimeLeft > 0) {
+        this.dashGhostTimer += dt;
+        if (this.dashGhostTimer >= 0.035) {
+          this.dashGhostTimer = 0;
+          this.spawnDashAfterimage(this.heroSprite, false);
+        }
+      } else {
+        this.dashGhostTimer = 0;
+      }
     } else {
       this.heroSprite.setTexture(this.heroFrames[0]);
+      this.dashGhostTimer = 0;
     }
     this.heroSprite.setAlpha(this.invulnLeft > 0 ? (Math.floor(this.time.now / 60) % 2 === 0 ? 0.5 : 1) : 1);
 
@@ -1264,10 +1325,11 @@ export class PlayScene extends Phaser.Scene {
     }
 
     if (!this.isBossRush) {
-      addA(this.add.rectangle(26, ARENA_GROUND_Y - 68, 48, 136, 0x09050f, 0.9).setStrokeStyle(3, 0x38bdf8), 43);
+      // Gothic Stone-Arch Retreat Portal (replaces plain black rectangle!)
+      addA(this.add.image(44, ARENA_GROUND_Y - 52, 'px-retreat-portal').setScale(1.05), 43);
       addA(
         this.add
-          .text(28, ARENA_GROUND_Y - 150, this.kit.t('retreat'), {
+          .text(44, ARENA_GROUND_Y - 120, this.kit.t('retreat'), {
             fontFamily: font,
             fontSize: '16px',
             fontStyle: 'bold',
@@ -1275,22 +1337,23 @@ export class PlayScene extends Phaser.Scene {
             stroke: '#09050f',
             strokeThickness: 4,
           })
-          .setOrigin(0, 0.5),
+          .setOrigin(0.5),
         44,
       );
     }
 
     const barW = 540;
-    addA(this.add.rectangle(width / 2, 118, barW + 8, 28, 0x09050f, 0.92).setStrokeStyle(3, ch.arenaAccent), 60);
+    addA(drawRpgPanel(this, width / 2, 122, barW + 32, 42, { fill: 0x09050f, border: ch.arenaAccent, rivets: false, depth: 60, scrollFactor: 0 }), 60);
     this.arenaBossHpFill = addA(
-      this.add.rectangle(width / 2 - barW / 2, 118, barW * (this.bossHp / this.bossMaxHp), 20, ch.arenaAccent).setOrigin(0, 0.5),
+      this.add.rectangle(width / 2 - barW / 2, 122, barW * (this.bossHp / this.bossMaxHp), 22, ch.arenaAccent).setOrigin(0, 0.5),
       61,
     );
+    addA(this.add.image(width / 2 - barW / 2 - 4, 122, 'px-icon-skull').setScale(1.1), 62);
     this.arenaBossHpText = addA(
       this.add
-        .text(width / 2, 118, `${bossName}  ${this.bossHp} / ${this.bossMaxHp}`, {
+        .text(width / 2, 122, `${bossName}  ${this.bossHp} / ${this.bossMaxHp}`, {
           fontFamily: font,
-          fontSize: '16px',
+          fontSize: '17px',
           fontStyle: 'bold',
           color: '#ffffff',
           stroke: '#09050f',
@@ -1302,7 +1365,7 @@ export class PlayScene extends Phaser.Scene {
 
     this.arenaComboText = addA(
       this.add
-        .text(width / 2, 158, '', {
+        .text(width / 2, 166, '', {
           fontFamily: font,
           fontSize: '26px',
           fontStyle: 'bold',
@@ -1314,16 +1377,16 @@ export class PlayScene extends Phaser.Scene {
       63,
     );
 
-    // Boss attack telegraph lane & warning badge (hidden until boss charges)
+    // Clean pulsing ground telegraph lane (zero text colliding with the hero's face!)
     this.arenaTelegraphLine = addA(
-      this.add.rectangle(ARENA_BOSS_X / 2, ARENA_GROUND_Y - 26, ARENA_BOSS_X - 40, 14, ch.arenaAccent, 0.32).setVisible(false),
+      this.add.rectangle(ARENA_BOSS_X / 2, ARENA_GROUND_Y - 26, ARENA_BOSS_X - 40, 18, ch.arenaAccent, 0.36).setVisible(false),
       51,
     );
     this.arenaTelegraphWarn = addA(
       this.add
-        .text(ARENA_BOSS_X - 110, ARENA_GROUND_Y - 62, this.kit.t('bossWarn'), {
+        .text(ARENA_BOSS_X, ARENA_BOSS_Y - 122, '', {
           fontFamily: font,
-          fontSize: '20px',
+          fontSize: '18px',
           fontStyle: 'bold',
           color: '#fef08a',
           stroke: '#991b1b',
@@ -1334,14 +1397,14 @@ export class PlayScene extends Phaser.Scene {
       64,
     );
 
-    this.arenaHeroShadow = addA(this.add.ellipse(230, ARENA_GROUND_Y + 4, 64, 18, 0x000000, 0.45), 50);
-    this.arenaHero = addA(this.add.image(230, ARENA_GROUND_Y - 34, this.heroFrames[0]).setScale(1.65), 55);
+    this.arenaHeroShadow = addA(this.add.ellipse(230, ARENA_GROUND_Y + 4, 76, 20, 0x000000, 0.48), 50);
+    this.arenaHero = addA(this.add.image(230, ARENA_GROUND_Y - 40, this.heroFrames[0]).setScale(1.85), 55);
 
-    addA(this.add.ellipse(ARENA_BOSS_X, ARENA_GROUND_Y + 6, 130, 26, 0x000000, 0.5), 50);
-    this.arenaBoss = addA(this.add.image(ARENA_BOSS_X, ARENA_BOSS_Y, `px-${ch.bossKind}-0`).setScale(1.75).setFlipX(true), 54);
+    addA(this.add.ellipse(ARENA_BOSS_X, ARENA_GROUND_Y + 6, 152, 30, 0x000000, 0.55), 50);
+    this.arenaBoss = addA(this.add.image(ARENA_BOSS_X, ARENA_BOSS_Y - 10, `px-${ch.bossKind}-0`).setScale(2.05).setFlipX(true), 54);
     this.arenaBossEvoRig?.destroy();
     this.arenaBossEvoRig = createBossEvoRig(this, this.arenaBoss, this.arenaBossEvo, {
-      baseScale: 1.75,
+      baseScale: 2.05,
       screenSpace: true,
       depthBehind: 53,
       depthFront: 56,
@@ -1549,11 +1612,13 @@ export class PlayScene extends Phaser.Scene {
       }
     }
 
-    // Update Boss fireballs
+    // Update Boss fireballs (animated 2-frame pixel fireballs!)
+    const fbFrame = Math.floor(this.time.now / 90) % 2;
     for (let i = this.fireballs.length - 1; i >= 0; i--) {
       const fb = this.fireballs[i];
       fb.x += fb.vx * dt;
       fb.obj.setPosition(fb.x, fb.y);
+      fb.obj.setTexture(fbFrame === 0 ? 'px-fireball-0' : 'px-fireball-1');
       fb.glow.setPosition(fb.x, fb.y);
 
       if (
@@ -1661,10 +1726,11 @@ export class PlayScene extends Phaser.Scene {
     const frostMult = this.hero.weaponPassive === 'frostSlow' ? 0.7 : 1;
     const speedScale = loopSpeedMult * frostMult;
     const launchOrb = (offsetY: number, speed: number, coreColor: number, rimColor: number) => {
-      const startX = ARENA_BOSS_X - 74;
-      const startY = ARENA_GROUND_Y - 26 - offsetY;
-      const glow = this.add.circle(startX, startY, 24, rimColor, 0.35).setScrollFactor(0).setDepth(52);
-      const obj = this.add.circle(startX, startY, 14, coreColor, 1).setStrokeStyle(4, rimColor).setScrollFactor(0).setDepth(53);
+      const startX = ARENA_BOSS_X - 78;
+      const startY = ARENA_GROUND_Y - 30 - offsetY;
+      const glow = this.add.circle(startX, startY, 26, rimColor, 0.36).setScrollFactor(0).setDepth(52);
+      const obj = this.add.image(startX, startY, 'px-fireball-0').setScale(1.15).setScrollFactor(0).setDepth(53);
+      if (coreColor !== 0xfacc15 && coreColor !== 0xfef08a) obj.setTint(coreColor);
       this.fireballs.push({ obj, glow, x: startX, y: startY, vx: -Math.round(speed * speedScale) });
     };
 
@@ -1719,7 +1785,7 @@ export class PlayScene extends Phaser.Scene {
       const maxTag = nextMult >= maxCap ? ' MAX!' : '';
       this.arenaComboText
         .setColor(color)
-        .setText(`🔥 ${this.arenaCombo} COMBO  •  NEXT ${nextMult.toFixed(1)}x DMG${maxTag}`)
+        .setText(`${this.arenaCombo} COMBO  •  NEXT ${nextMult.toFixed(1)}x DMG${maxTag}`)
         .setScale(1.32);
       this.tweens.add({ targets: this.arenaComboText, scale: 1, duration: 220, ease: 'Back.easeOut' });
     }
@@ -2167,9 +2233,10 @@ export class PlayScene extends Phaser.Scene {
     });
     this.villageOverlay.push(backdrop);
 
-    // Village panel absorbs taps inside the box so they never trigger backdrop close
-    const panelBox = addObj(this.add.rectangle(cx, cy, 640, 424, 0x13092b, 0.95).setStrokeStyle(4, 0xfacc15));
-    panelBox.setInteractive();
+    // Village beveled RPG panel absorbs taps inside the box so they never trigger backdrop close
+    addObj(drawRpgPanel(this, cx, cy, 660, 440, { fill: 0x160f2e, border: 0xfacc15, depth: 200, scrollFactor: 0 }));
+    const panelHit = addObj(this.add.zone(cx, cy, 660, 440));
+    panelHit.setInteractive();
     addObj(
       this.add
         .text(cx, cy - 178, `${this.kit.t(`village.${v.id}`)}  •  ${this.kit.t('villageTitle')}`, {
@@ -2186,17 +2253,22 @@ export class PlayScene extends Phaser.Scene {
     const wName = this.kit.t(`weapon.${this.hero.weaponId}`);
     const wLabel =
       wCost !== null
-        ? `[1] ${this.kit.t('sharpenWeapon')}: ${wName} (${this.hero.weaponPolishLv}/${MAX_POLISH_LV}) +${wSpec.polishAtkPerLv} ATK • ${wCost}G`
-        : `[1] ${wName}: ${this.kit.t('maxed')} ★`;
+        ? `${this.kit.t('sharpenWeapon')}: ${wName} (${this.hero.weaponPolishLv}/${MAX_POLISH_LV})  +${wSpec.polishAtkPerLv} ATK  •  ${wCost}G`
+        : `${wName}: ${this.kit.t('maxed')} ★`;
 
-    const wBtn = addButton(this, cx, cy - 114, wLabel, {
-      width: 580,
-      height: 52,
+    const wBtn = addRpgButton(this, cx, cy - 114, wLabel, {
+      width: 600,
+      height: 54,
       fill: wCost !== null && this.hero.gold >= wCost ? 0xd97706 : 0x334155,
-      fontSize: 19,
+      border: wCost !== null && this.hero.gold >= wCost ? 0xfef08a : 0x64748b,
+      fontSize: 18,
+      keycap: '1',
+      iconKey: 'px-icon-sword',
+      iconScale: 0.85,
+      depth: 205,
+      scrollFactor: 0,
       onClick: () => this.handlePolishWeapon(),
     });
-    wBtn.setScrollFactor(0).setDepth(205);
     this.villageOverlay.push(wBtn);
 
     const aSpec = getArmorSpec(this.hero.armorId);
@@ -2204,59 +2276,76 @@ export class PlayScene extends Phaser.Scene {
     const aName = this.kit.t(`armor.${this.hero.armorId}`);
     const aLabel =
       aCost !== null
-        ? `[2] ${this.kit.t('fortifyArmor')}: ${aName} (${this.hero.armorPolishLv}/${MAX_POLISH_LV}) +${aSpec.polishDefPerLv} DEF • ${aCost}G`
-        : `[2] ${aName}: ${this.kit.t('maxed')} ★`;
+        ? `${this.kit.t('fortifyArmor')}: ${aName} (${this.hero.armorPolishLv}/${MAX_POLISH_LV})  +${aSpec.polishDefPerLv} DEF  •  ${aCost}G`
+        : `${aName}: ${this.kit.t('maxed')} ★`;
 
-    const aBtn = addButton(this, cx, cy - 52, aLabel, {
-      width: 580,
-      height: 52,
+    const aBtn = addRpgButton(this, cx, cy - 50, aLabel, {
+      width: 600,
+      height: 54,
       fill: aCost !== null && this.hero.gold >= aCost ? 0x0284c7 : 0x334155,
-      fontSize: 19,
+      border: aCost !== null && this.hero.gold >= aCost ? 0x7dd3fc : 0x64748b,
+      fontSize: 18,
+      keycap: '2',
+      iconKey: 'px-icon-shield',
+      iconScale: 0.85,
+      depth: 205,
+      scrollFactor: 0,
       onClick: () => this.handlePolishArmor(),
     });
-    aBtn.setScrollFactor(0).setDepth(205);
     this.villageOverlay.push(aBtn);
 
     const needHeal = this.hero.hp < this.hero.maxHp;
     const hCost = innHealCost(this.hero.level, this.meta.loop);
     const hLabel = needHeal
-      ? `[3] ${this.kit.t('innHeal')} (${this.hero.hp}/${this.hero.maxHp} → MAX) • ${hCost}G`
-      : `[3] ${this.kit.t('fullHpLabel')}`;
+      ? `${this.kit.t('innHeal')} (${this.hero.hp}/${this.hero.maxHp} → MAX)  •  ${hCost}G`
+      : `${this.kit.t('fullHpLabel')}`;
 
-    const hBtn = addButton(this, cx, cy + 10, hLabel, {
-      width: 580,
-      height: 52,
+    const hBtn = addRpgButton(this, cx, cy + 14, hLabel, {
+      width: 600,
+      height: 54,
       fill: needHeal && this.hero.gold >= hCost ? 0x16a34a : 0x334155,
-      fontSize: 19,
+      border: needHeal && this.hero.gold >= hCost ? 0x86efac : 0x64748b,
+      fontSize: 18,
+      keycap: '3',
+      iconKey: 'px-icon-heart',
+      iconScale: 0.85,
+      depth: 205,
+      scrollFactor: 0,
       onClick: () => this.handleInnHeal(),
     });
-    hBtn.setScrollFactor(0).setDepth(205);
     this.villageOverlay.push(hBtn);
 
     const eMaxed = this.hero.elixirStacks >= MAX_ELIXIR_STACKS;
     const eCost = elixirCost(this.hero.elixirStacks, this.meta.loop);
     const bonusPct = Math.round((bossBonusDamageMult(this.hero) - 1) * 100);
     const eLabel = eMaxed
-      ? `[4] ${this.kit.t('buyElixir')} (${this.hero.elixirStacks}/${MAX_ELIXIR_STACKS} • +${bonusPct}%) — ${this.kit.t('maxed')}`
-      : `[4] ${this.kit.t('buyElixir')} (${this.hero.elixirStacks}/${MAX_ELIXIR_STACKS}${bonusPct > 0 ? ` • +${bonusPct}%` : ''}) • ${eCost}G`;
-    const eBtn = addButton(this, cx, cy + 72, eLabel, {
-      width: 580,
-      height: 52,
+      ? `${this.kit.t('buyElixir')} (${this.hero.elixirStacks}/${MAX_ELIXIR_STACKS} • +${bonusPct}%) — ${this.kit.t('maxed')}`
+      : `${this.kit.t('buyElixir')} (${this.hero.elixirStacks}/${MAX_ELIXIR_STACKS}${bonusPct > 0 ? ` • +${bonusPct}%` : ''})  •  ${eCost}G`;
+    const eBtn = addRpgButton(this, cx, cy + 78, eLabel, {
+      width: 600,
+      height: 54,
       fill: !eMaxed && this.hero.gold >= eCost ? 0x9333ea : 0x334155,
-      fontSize: 18,
+      border: !eMaxed && this.hero.gold >= eCost ? 0xd8b4fe : 0x64748b,
+      fontSize: 17,
+      keycap: '4',
+      iconKey: 'px-icon-elixir',
+      iconScale: 0.85,
+      depth: 205,
+      scrollFactor: 0,
       onClick: () => this.handleBuyElixir(),
     });
-    eBtn.setScrollFactor(0).setDepth(205);
     this.villageOverlay.push(eBtn);
 
-    const leaveBtn = addButton(this, cx, cy + 148, this.kit.t('leave'), {
-      width: 260,
-      height: 50,
+    const leaveBtn = addRpgButton(this, cx, cy + 150, this.kit.t('leave'), {
+      width: 280,
+      height: 52,
       fill: 0x475569,
-      fontSize: 22,
+      border: 0x94a3b8,
+      fontSize: 20,
+      depth: 205,
+      scrollFactor: 0,
       onClick: () => this.closeVillage(),
     });
-    leaveBtn.setScrollFactor(0).setDepth(205);
     this.villageOverlay.push(leaveBtn);
   }
 
@@ -3835,9 +3924,15 @@ export class PlayScene extends Phaser.Scene {
     this.timerText.setColor(urgent ? '#f43f5e' : '#facc15');
     const villageClockRunning = Boolean(this.activeVillage) && !this.hero.villagePausesClock;
     this.timerBadge.setStrokeStyle(4, urgent ? 0xf43f5e : villageClockRunning ? 0xc084fc : this.activeVillage ? 0x38bdf8 : 0xfacc15);
-    this.pausedBanner.setColor(villageClockRunning ? '#f0abfc' : '#38bdf8');
+    this.pausedBanner.setColor(this.awaitingFirstInput ? '#fef08a' : villageClockRunning ? '#f0abfc' : '#38bdf8');
     this.pausedBanner.setText(
-      !this.activeVillage ? '' : villageClockRunning ? this.kit.t('goddessVillageClock') : '⏸ TIME PAUSED',
+      this.awaitingFirstInput
+        ? this.kit.t('moveToStart')
+        : !this.activeVillage
+          ? ''
+          : villageClockRunning
+            ? this.kit.t('goddessVillageClock')
+            : 'TIME PAUSED',
     );
 
     const readyForBoss = canEasilyBeatBoss(this.hero, this.bossHp, this.bossSpec);

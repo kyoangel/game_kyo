@@ -2,6 +2,9 @@ import type { Strings } from '@gf/game-kit';
 
 export const strings: Strings = {
   en: {
+    'gk.tapToStart': '',
+    playBtn: 'PLAY',
+    moveToStart: 'MOVE OR DASH TO START!',
     camp: 'CAMP',
     back: 'BACK',
     playAgain: 'RUSH AGAIN! [R]',
@@ -266,6 +269,9 @@ export const strings: Strings = {
     'results.autoRebuy': 'Auto-rebuy last boosts',
   },
   'zh-TW': {
+    'gk.tapToStart': '',
+    playBtn: '開始冒險',
+    moveToStart: '移動或衝刺即開始計時！',
     camp: '勇者營地',
     back: '返回',
     playAgain: '再次出擊！[R]',

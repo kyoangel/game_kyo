@@ -46,6 +46,11 @@ function drawGrid(scene: Phaser.Scene, key: string, grid: readonly string[], pal
   scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
 }
 
+// ============================================================================
+// High-Detail 16-bit Pixel Sprites (POI, Fireball, Retreat Portal, Landmarks, UI Icons)
+// Colored dark outlines (#160c24 / #1b1126) harmonize cleanly with organic biome terrain.
+// ============================================================================
+
 const POI_TIME_GRID = [
   '....KKKKKKKK....',
   '...KYYYYYYYYK...',
@@ -62,14 +67,7 @@ const POI_TIME_GRID = [
   '...KyyYYYYyyK...',
   '....KKKKKKKK....',
 ];
-
-const POI_TIME_PALETTE: Record<string, string> = {
-  K: '#09050f',
-  Y: '#facc15',
-  y: '#b45309',
-  C: '#38bdf8',
-  W: '#e0f2fe',
-};
+const POI_TIME_PALETTE: Record<string, string> = { K: '#160c24', Y: '#facc15', y: '#b45309', C: '#38bdf8', W: '#e0f2fe' };
 
 const POI_SHRINE_GRID = [
   '.......KK.......',
@@ -87,16 +85,7 @@ const POI_SHRINE_GRID = [
   '..KssssssssssK..',
   '..KKKKKKKKKKKK..',
 ];
-
-const POI_SHRINE_PALETTE: Record<string, string> = {
-  K: '#09050f',
-  W: '#fef9c3',
-  Y: '#facc15',
-  O: '#f97316',
-  R: '#ef4444',
-  S: '#94a3b8',
-  s: '#475569',
-};
+const POI_SHRINE_PALETTE: Record<string, string> = { K: '#160c24', W: '#fef9c3', Y: '#facc15', O: '#f97316', R: '#ef4444', S: '#94a3b8', s: '#475569' };
 
 const POI_PORTAL_GRID = [
   '.....KKKKKK.....',
@@ -114,13 +103,7 @@ const POI_PORTAL_GRID = [
   '...KKPPPPPPKK...',
   '.....KKKKKK.....',
 ];
-
-const POI_PORTAL_PALETTE: Record<string, string> = {
-  K: '#09050f',
-  P: '#9333ea',
-  C: '#38bdf8',
-  W: '#f0abfc',
-};
+const POI_PORTAL_PALETTE: Record<string, string> = { K: '#160c24', P: '#9333ea', C: '#38bdf8', W: '#f0abfc' };
 
 const TORCH_GRID = [
   '....KK....',
@@ -135,17 +118,7 @@ const TORCH_GRID = [
   '...KddK...',
   '....KK....',
 ];
-
-const TORCH_PALETTE: Record<string, string> = {
-  K: '#09050f',
-  W: '#fef9c3',
-  Y: '#facc15',
-  O: '#f97316',
-  R: '#dc2626',
-  G: '#64748b',
-  D: '#78350f',
-  d: '#451a03',
-};
+const TORCH_PALETTE: Record<string, string> = { K: '#160c24', W: '#fef9c3', Y: '#facc15', O: '#f97316', R: '#dc2626', G: '#64748b', D: '#78350f', d: '#451a03' };
 
 const SLASH_GRID = [
   '..........KKKK..',
@@ -165,11 +138,239 @@ const SLASH_GRID = [
   '.......KWWCCCCWK',
   '........KKWWWWK.',
 ];
+const SLASH_PALETTE: Record<string, string> = { K: '#160c24', W: '#ffffff', C: '#fef08a' };
 
-const SLASH_PALETTE: Record<string, string> = {
-  K: '#09050f',
-  W: '#ffffff',
-  C: '#fef08a',
+// Animated 2-frame 16-bit Boss Fireball sprites (replaces raw add.circle!)
+const FIREBALL_0 = [
+  '.....KKKKKK.....',
+  '...KKRRRRRRKK...',
+  '..KRRROOOORRRK..',
+  '.KROOOYYYYOOORK.',
+  'KROOYYWWWWYYOORK',
+  'KROOYWWWWWWYOORK',
+  'KROOYYWWWWYYOORK',
+  '.KROOOYYYYOOORK.',
+  '..KRRROOOORRRK..',
+  '...KKRRRRRRKK...',
+  '.....KKKKKK.....',
+];
+const FIREBALL_1 = [
+  '....KKKKKKKK....',
+  '..KKRROOOORRKK..',
+  '.KRROOYYYYOORRK.',
+  'KROOYYWWWWYYOORK',
+  'KROYYWWWWWWYYORK',
+  'KROOYYWWWWYYOORK',
+  '.KROOOYYYYOOORK.',
+  '..KRRROOOORRRK..',
+  '...KKRRRRRRKK...',
+  '.....KKKKKK.....',
+  '................',
+];
+const FIREBALL_PALETTE: Record<string, string> = { K: '#1c0a18', R: '#ef4444', O: '#f97316', Y: '#facc15', W: '#fef9c3' };
+
+// Gothic Stone-Arch Retreat Portal for Boss Throne Room (replaces plain black rectangle!)
+const RETREAT_PORTAL_GRID = [
+  '.....KKKKKKKK.....',
+  '...KKSSSSSSSSKK...',
+  '..KSSssSSSSssSSK..',
+  '.KSSsKKCCCCKKsSSK.',
+  '.KSSKCCWWWWCCKSSK.',
+  'KSSsKCWWBBWWCKsSSK',
+  'KSSsKCWBBBBWCKsSSK',
+  'KSSsKCWBBBBWCKsSSK',
+  'KSSsKCWBBBBWCKsSSK',
+  'KSSsKCWWBBWWCKsSSK',
+  'KSSsKCCWWWWCCKsSSK',
+  'KSSsKCCCCCCCCKsSSK',
+  'KSSsKCCBBBBCCKsSSK',
+  'KSSsKCCCCCCCCKsSSK',
+  'KSSsKKKKKKKKKKsSSK',
+  'KSSssSSSSSSSSssSSK',
+  'KKKKKKKKKKKKKKKKKK',
+];
+const RETREAT_PORTAL_PALETTE: Record<string, string> = {
+  K: '#09050f', S: '#64748b', s: '#334155', C: '#38bdf8', W: '#bae6fd', B: '#0284c7',
+};
+
+// Crisp 16-bit UI & Talent Icons (replaces ALL raw system Emojis!)
+const ICON_PLAY = [
+  '..KK........',
+  '..KWK.......',
+  '..KWWK......',
+  '..KWWWK.....',
+  '..KWWWWK....',
+  '..KWWWWWK...',
+  '..KWWWWK....',
+  '..KWWWK.....',
+  '..KWWK......',
+  '..KWK.......',
+  '..KK........',
+];
+const ICON_PAUSE = [
+  '.KKKK..KKKK.',
+  '.KWWK..KWWK.',
+  '.KWWK..KWWK.',
+  '.KWWK..KWWK.',
+  '.KWWK..KWWK.',
+  '.KWWK..KWWK.',
+  '.KWWK..KWWK.',
+  '.KWWK..KWWK.',
+  '.KWWK..KWWK.',
+  '.KKKK..KKKK.',
+];
+const ICON_SOUND_ON = [
+  '.....KK..K..',
+  '....KWWK..K.',
+  '.KKKKWWK.K.K',
+  '.KWWWWWKK..K',
+  '.KWWWWWWK.KK',
+  '.KWWWWWWK.KK',
+  '.KWWWWWKK..K',
+  '.KKKKWWK.K.K',
+  '....KWWK..K.',
+  '.....KK..K..',
+];
+const ICON_SOUND_OFF = [
+  '.....KK.....',
+  '....KWWK....',
+  '.KKKKWWKR..R',
+  '.KWWWWWK.RR.',
+  '.KWWWWWK.RR.',
+  '.KWWWWWK.RR.',
+  '.KWWWWWK.RR.',
+  '.KKKKWWKR..R',
+  '....KWWK....',
+  '.....KK.....',
+];
+const ICON_SWORD = [
+  '.........KKK',
+  '........KWWK',
+  '.......KWCGK',
+  '......KWCGK.',
+  '.....KWCGK..',
+  '..KKKWCGK...',
+  '..KYYWGK....',
+  '...KYYK.....',
+  '..KDYDK.....',
+  '.KDDK.......',
+  '.KKK........',
+];
+const ICON_SHIELD = [
+  '..KKKKKKKK..',
+  '.KBBBBBBBBK.',
+  '.KBLLBBLLBK.',
+  '.KBBYYYYBBK.',
+  '.KBBYYYYBBK.',
+  '.KBBBBBBBBK.',
+  '..KBBBBBBK..',
+  '..KbbBBbbK..',
+  '...KbbbbK...',
+  '....KbbK....',
+  '.....KK.....',
+];
+const ICON_BOOT = [
+  '....KKKK....',
+  '...KWWWWK...',
+  '..KCCKKDDK..',
+  '...KKKDDDK..',
+  '....KDDDDK..',
+  '....KDDDDK..',
+  '...KDDDDDDK.',
+  '..KDDDDDDDDK',
+  '..KddddddddK',
+  '..KKKKKKKKKK',
+];
+const ICON_TOME = [
+  '..KKKKKKKK..',
+  '.KPPPPPPPPK.',
+  '.KPYYYYYYPK.',
+  '.KPPPPPPPPK.',
+  '.KPPWWWWPPK.',
+  '.KPPPPPPPPK.',
+  '.KppPPPPppK.',
+  '.KWWWWWWWWK.',
+  '.KKKKKKKKKK.',
+];
+const ICON_CROWN = [
+  '.K...KK...K.',
+  'KYK.KYYK.KYK',
+  'KYYKKYYKKYYK',
+  'KYYYYYYYYYYK',
+  'KYRYYCCYYRYK',
+  'KYYYYYYYYYYK',
+  'KyyyyyyyyyyK',
+  '.KKKKKKKKKK.',
+];
+const ICON_CRIT = [
+  '.....KK.....',
+  '....KRRK....',
+  '...KRYYRK...',
+  '.KKRYYYYRKK.',
+  'KRRYYWWYYRRK',
+  '.KKRYYYYRKK.',
+  '...KRYYRK...',
+  '....KRRK....',
+  '.....KK.....',
+];
+const ICON_EVA = [
+  '....KKKK....',
+  '..KKCCCCKK..',
+  '.KCCWWWWCCK.',
+  'KCCWWKKWWCCK',
+  '.KCCWWWWCCK.',
+  '..KKCCCCKK..',
+  '....KKKK....',
+];
+const ICON_HEART = [
+  '.KKKK..KKKK.',
+  'KRRRRKKRRRRK',
+  'KRWWRRRRRRRK',
+  'KRWRRRRRRRRK',
+  'KRRRRRRRRRRK',
+  '.KRRRRRRRRK.',
+  '..KRRRRRRK..',
+  '...KRRRRK...',
+  '....KRRK....',
+  '.....KK.....',
+];
+const ICON_ELIXIR = [
+  '....KKKK....',
+  '....KDDK....',
+  '....KWWK....',
+  '...KWWWWK...',
+  '..KWPPPPWK..',
+  '.KWPPWWPPWK.',
+  '.KWPPPPPPWK.',
+  '.KWppPPppWK.',
+  '..KKKKKKKK..',
+];
+const ICON_FLAME = [
+  '.....KK.....',
+  '....KRRK....',
+  '...KROORK...',
+  '..KROYYORK..',
+  '.KROYYYYORK.',
+  '.KROYYWYORK.',
+  '.KROYYYYORK.',
+  '..KROOOORK..',
+  '...KKKKKK...',
+];
+const ICON_SKULL = [
+  '..KKKKKKKK..',
+  '.KWWWWWWWWK.',
+  'KWWWWWWWWWWK',
+  'KWWKKWWKKWWK',
+  'KWWKKWWKKWWK',
+  'KWWWWKKWWWWK',
+  '.KWWWWWWWWK.',
+  '..KWKWWKWK..',
+  '..KKKKKKKK..',
+];
+const UI_PALETTE: Record<string, string> = {
+  K: '#120a1f', W: '#fef9c3', C: '#38bdf8', G: '#94a3b8', Y: '#facc15', y: '#b45309',
+  D: '#92400e', d: '#451a03', B: '#3b82f6', b: '#1d4ed8', L: '#93c5fd',
+  P: '#a855f7', p: '#6b21a8', R: '#f43f5e', O: '#f97316',
 };
 
 function rgbParts(hex: number): [number, number, number] {
@@ -182,7 +383,7 @@ function shadeCss(hex: number, delta: number): string {
   return `rgb(${clamp(r)}, ${clamp(g)}, ${clamp(b)})`;
 }
 
-/** Deterministic PRNG for crisp, flicker-free 16-bit ground tile textures. */
+/** Deterministic PRNG for organic, non-repeating 16-bit ground tile textures. */
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -195,15 +396,15 @@ function mulberry32(seed: number): () => number {
 }
 
 /**
- * Generates a rich 64x64 seamless 16-bit pixel ground tile tailored to the chapter biome & zone.
- * Replaces flat solid-color rectangles with authentic SNES/GBA RPG terrain detail.
+ * Generates a large 256x256 organic multi-tile 16-bit pixel ground texture per biome zone.
+ * Eliminates the repetitive 64x64 dot-grid completely while delivering lush SNES/GBA RPG terrain!
  */
 export function ensureBiomeTile(scene: Phaser.Scene, chapterId: ChapterDef['id'], zoneIdx: number, baseHex: number): string {
-  const key = `px-tile-${chapterId}-${zoneIdx}`;
+  const key = `px-tile256-${chapterId}-${zoneIdx}`;
   if (scene.textures.exists(key)) return key;
 
-  const size = 64;
-  const px = 4; // 16x16 logical pixel grid scaled 4x
+  const size = 256;
+  const px = 4; // 64x64 logical pixel grid scaled 4x
   const tex = scene.textures.createCanvas(key, size, size);
   if (!tex) return key;
   const ctx = tex.getContext();
@@ -212,65 +413,95 @@ export function ensureBiomeTile(scene: Phaser.Scene, chapterId: ChapterDef['id']
   ctx.fillStyle = shadeCss(baseHex, 0);
   ctx.fillRect(0, 0, size, size);
 
-  const seed = chapterId.split('').reduce((acc, c) => acc * 31 + c.charCodeAt(0), 17 + zoneIdx * 97);
+  const seed = chapterId.split('').reduce((acc, c) => acc * 37 + c.charCodeAt(0), 101 + zoneIdx * 211);
   const rand = mulberry32(seed);
 
-  // Subtle pixel dither patches so large fields have tactile RPG depth
-  for (let gy = 0; gy < 16; gy++) {
-    for (let gx = 0; gx < 16; gx++) {
-      const r = rand();
-      if (r < 0.16) {
-        ctx.fillStyle = shadeCss(baseHex, -12);
-        ctx.fillRect(gx * px, gy * px, px, px);
-      } else if (r < 0.28) {
-        ctx.fillStyle = shadeCss(baseHex, 10);
-        ctx.fillRect(gx * px, gy * px, px, px);
-      }
-    }
+  // Soft organic moss/soil/snow patches (3x3..5x4 pixel clusters)
+  for (let i = 0; i < 42; i++) {
+    const gx = Math.floor(rand() * 60);
+    const gy = Math.floor(rand() * 60);
+    const pw = 2 + Math.floor(rand() * 4);
+    const ph = 2 + Math.floor(rand() * 3);
+    const delta = rand() < 0.52 ? -10 : 9;
+    ctx.fillStyle = shadeCss(baseHex, delta);
+    ctx.fillRect(gx * px, gy * px, pw * px, ph * px);
   }
 
-  // Biome-specific micro-details (grass blades, snow sparkles, magma cracks, neon traces, starlight)
+  // Subtle pixel grain dither
+  for (let i = 0; i < 210; i++) {
+    const gx = Math.floor(rand() * 64);
+    const gy = Math.floor(rand() * 64);
+    ctx.fillStyle = shadeCss(baseHex, rand() < 0.5 ? -14 : 12);
+    ctx.fillRect(gx * px, gy * px, px, px);
+  }
+
+  // Organic biome details scattered naturally across 256x256 (zero uniform dot-grid!)
   if (chapterId === 'chrono-quest') {
-    const tuftColor = zoneIdx < 2 ? shadeCss(baseHex, 26) : shadeCss(baseHex, -20);
-    const flowerColor = zoneIdx === 0 ? '#fef08a' : zoneIdx === 1 ? '#bae6fd' : '#c084fc';
-    for (let i = 0; i < 6; i++) {
-      const gx = Math.floor(rand() * 14) + 1;
-      const gy = Math.floor(rand() * 14) + 1;
-      ctx.fillStyle = tuftColor;
+    const bladeLight = shadeCss(baseHex, 24);
+    const bladeDark = shadeCss(baseHex, -22);
+    for (let i = 0; i < 24; i++) {
+      const gx = 2 + Math.floor(rand() * 58);
+      const gy = 2 + Math.floor(rand() * 58);
+      ctx.fillStyle = bladeDark;
+      ctx.fillRect(gx * px, (gy + 1) * px, px * 2, px);
+      ctx.fillStyle = bladeLight;
       ctx.fillRect(gx * px, gy * px, px, px);
-      ctx.fillRect((gx + 1) * px, (gy - 1) * px, px, px);
-      if (i === 0 && zoneIdx < 2) {
-        ctx.fillStyle = flowerColor;
-        ctx.fillRect(gx * px, (gy - 1) * px, px, px);
+      ctx.fillRect((gx + 2) * px, (gy - 1) * px, px, px);
+    }
+    // Just 4-5 sparse, natural wildflowers per 256x256 patch
+    if (zoneIdx < 2) {
+      const petals = zoneIdx === 0 ? ['#fef08a', '#f8fafc', '#fda4af'] : ['#bae6fd', '#e9d5ff'];
+      for (let i = 0; i < 5; i++) {
+        const gx = 4 + Math.floor(rand() * 56);
+        const gy = 4 + Math.floor(rand() * 56);
+        ctx.fillStyle = bladeDark;
+        ctx.fillRect(gx * px, (gy + 1) * px, px, px);
+        ctx.fillStyle = petals[i % petals.length]!;
+        ctx.fillRect(gx * px, gy * px, px, px);
+      }
+    } else {
+      // Sparse dark pebbles in high zones
+      for (let i = 0; i < 8; i++) {
+        const gx = 3 + Math.floor(rand() * 58);
+        const gy = 3 + Math.floor(rand() * 58);
+        ctx.fillStyle = shadeCss(baseHex, -26);
+        ctx.fillRect(gx * px, gy * px, px * 2, px);
+        ctx.fillStyle = shadeCss(baseHex, 14);
+        ctx.fillRect(gx * px, gy * px, px, px);
       }
     }
   } else if (chapterId === 'frost-chronicle') {
-    for (let i = 0; i < 6; i++) {
-      const gx = Math.floor(rand() * 14) + 1;
-      const gy = Math.floor(rand() * 14) + 1;
-      ctx.fillStyle = i < 2 ? '#e0f2fe' : shadeCss(baseHex, 24);
+    for (let i = 0; i < 22; i++) {
+      const gx = 2 + Math.floor(rand() * 58);
+      const gy = 2 + Math.floor(rand() * 58);
+      ctx.fillStyle = i < 6 ? '#e0f2fe' : shadeCss(baseHex, 20);
       ctx.fillRect(gx * px, gy * px, px * 2, px);
     }
   } else if (chapterId === 'inferno-saga') {
-    for (let i = 0; i < 5; i++) {
-      const gx = Math.floor(rand() * 13) + 1;
-      const gy = Math.floor(rand() * 13) + 1;
-      ctx.fillStyle = i === 0 ? '#f97316' : shadeCss(baseHex, -22);
+    for (let i = 0; i < 14; i++) {
+      const gx = 3 + Math.floor(rand() * 56);
+      const gy = 3 + Math.floor(rand() * 56);
+      ctx.fillStyle = i < 4 ? '#f97316' : shadeCss(baseHex, -24);
       ctx.fillRect(gx * px, gy * px, px * 2, px);
-      ctx.fillRect((gx + 1) * px, (gy + 1) * px, px, px);
+      ctx.fillRect((gx + 1) * px, (gy + 1) * px, px * 2, px);
     }
   } else if (chapterId === 'cyber-neon') {
-    ctx.fillStyle = 'rgba(34, 211, 238, 0.14)';
+    ctx.fillStyle = 'rgba(34, 211, 238, 0.11)';
     ctx.fillRect(0, 0, size, px);
     ctx.fillRect(0, 0, px, size);
-    ctx.fillStyle = 'rgba(232, 121, 249, 0.22)';
-    ctx.fillRect(8 * px, 8 * px, px * 2, px);
+    ctx.fillRect(128, 0, px, size);
+    ctx.fillRect(0, 128, size, px);
+    for (let i = 0; i < 10; i++) {
+      const gx = Math.floor(rand() * 60);
+      const gy = Math.floor(rand() * 60);
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(232, 121, 249, 0.25)' : 'rgba(34, 211, 238, 0.24)';
+      ctx.fillRect(gx * px, gy * px, px * 3, px);
+    }
   } else {
-    // Celestial Fall: stardust motes & golden temple inlay
-    for (let i = 0; i < 5; i++) {
-      const gx = Math.floor(rand() * 14) + 1;
-      const gy = Math.floor(rand() * 14) + 1;
-      ctx.fillStyle = i === 0 ? '#fde047' : 'rgba(192, 132, 252, 0.45)';
+    for (let i = 0; i < 18; i++) {
+      const gx = 2 + Math.floor(rand() * 58);
+      const gy = 2 + Math.floor(rand() * 58);
+      ctx.fillStyle = i < 5 ? '#fde047' : 'rgba(192, 132, 252, 0.42)';
       ctx.fillRect(gx * px, gy * px, px, px);
     }
   }
@@ -285,24 +516,23 @@ export function ensureTitleLogo(scene: Phaser.Scene): void {
   const key = 'cr-logo';
   if (scene.textures.exists(key)) return;
 
-  const w = 680;
+  const w = 720;
   const h = 210;
   const tex = scene.textures.createCanvas(key, w, h);
   if (!tex) return;
   const ctx = tex.getContext();
 
-  // Subtle heroic crest glow behind emblem
-  const glow = ctx.createRadialGradient(w / 2, 92, 18, w / 2, 92, 280);
-  glow.addColorStop(0, 'rgba(250, 204, 21, 0.26)');
+  const glow = ctx.createRadialGradient(w / 2, 92, 18, w / 2, 92, 300);
+  glow.addColorStop(0, 'rgba(250, 204, 21, 0.28)');
   glow.addColorStop(0.55, 'rgba(217, 119, 6, 0.10)');
   glow.addColorStop(1, 'rgba(19, 9, 43, 0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, w, h);
 
-  // Crossed golden sword blade behind the title
+  // Diagonal heroic sword blade behind wordmark
   ctx.save();
-  ctx.translate(w / 2, 92);
-  ctx.rotate(-0.14);
+  ctx.translate(w / 2 + 24, 92);
+  ctx.rotate(-0.11);
   ctx.fillStyle = '#09050f';
   ctx.fillRect(-260, -10, 520, 20);
   const blade = ctx.createLinearGradient(-250, 0, 250, 0);
@@ -313,8 +543,8 @@ export function ensureTitleLogo(scene: Phaser.Scene): void {
   ctx.fillRect(-252, -5, 504, 10);
   ctx.restore();
 
-  // Glowing Chrono-Clock crest on the left of the wordmark
-  const cx = 76;
+  // Glowing Chrono-Clock crest on the left (clean spacing before "C")
+  const cx = 62;
   const cy = 92;
   ctx.save();
   ctx.beginPath();
@@ -333,7 +563,6 @@ export function ensureTitleLogo(scene: Phaser.Scene): void {
   ctx.strokeStyle = '#facc15';
   ctx.stroke();
 
-  // Clock ticks & hands
   ctx.strokeStyle = '#fef08a';
   ctx.lineWidth = 3;
   for (let i = 0; i < 8; i++) {
@@ -355,24 +584,21 @@ export function ensureTitleLogo(scene: Phaser.Scene): void {
   ctx.restore();
 
   // Main beveled metallic wordmark: "CHRONO RUSH"
-  const textX = 372;
-  const textY = 104;
+  const textX = 408;
+  const textY = 102;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = '900 72px "Trebuchet MS", "Arial Black", system-ui, sans-serif';
 
-  // Deep drop shadow
   ctx.lineJoin = 'round';
   ctx.lineWidth = 16;
   ctx.strokeStyle = '#09050f';
   ctx.strokeText('CHRONO RUSH', textX, textY + 6);
 
-  // Dark bronze outline
   ctx.lineWidth = 12;
   ctx.strokeStyle = '#2e1065';
   ctx.strokeText('CHRONO RUSH', textX, textY);
 
-  // Bright gold-to-amber vertical metallic gradient fill
   const textGrad = ctx.createLinearGradient(0, 56, 0, 134);
   textGrad.addColorStop(0, '#fef9c3');
   textGrad.addColorStop(0.42, '#facc15');
@@ -382,7 +608,7 @@ export function ensureTitleLogo(scene: Phaser.Scene): void {
   ctx.fillText('CHRONO RUSH', textX, textY);
 
   // Subtitle pill ribbon
-  const pillW = 390;
+  const pillW = 410;
   const pillH = 32;
   const px = textX - pillW / 2;
   const py = 152;
@@ -407,5 +633,25 @@ export function ensureExtraArt(scene: Phaser.Scene): void {
   drawGrid(scene, 'px-poi-portal', POI_PORTAL_GRID, POI_PORTAL_PALETTE, 3);
   drawGrid(scene, 'px-torch', TORCH_GRID, TORCH_PALETTE, 3);
   drawGrid(scene, 'px-slash-arc', SLASH_GRID, SLASH_PALETTE, 4);
+  drawGrid(scene, 'px-fireball-0', FIREBALL_0, FIREBALL_PALETTE, 3);
+  drawGrid(scene, 'px-fireball-1', FIREBALL_1, FIREBALL_PALETTE, 3);
+  drawGrid(scene, 'px-retreat-portal', RETREAT_PORTAL_GRID, RETREAT_PORTAL_PALETTE, 6);
+
+  // UI & Talent pixel icons (replaces ALL raw system Emojis!)
+  drawGrid(scene, 'px-icon-play', ICON_PLAY, UI_PALETTE, 3);
+  drawGrid(scene, 'px-icon-pause', ICON_PAUSE, UI_PALETTE, 2);
+  drawGrid(scene, 'px-icon-sound-on', ICON_SOUND_ON, UI_PALETTE, 2);
+  drawGrid(scene, 'px-icon-sound-off', ICON_SOUND_OFF, UI_PALETTE, 2);
+  drawGrid(scene, 'px-icon-sword', ICON_SWORD, UI_PALETTE, 3);
+  drawGrid(scene, 'px-icon-shield', ICON_SHIELD, UI_PALETTE, 3);
+  drawGrid(scene, 'px-icon-boot', ICON_BOOT, UI_PALETTE, 3);
+  drawGrid(scene, 'px-icon-tome', ICON_TOME, UI_PALETTE, 3);
+  drawGrid(scene, 'px-icon-crown', ICON_CROWN, UI_PALETTE, 3);
+  drawGrid(scene, 'px-icon-crit', ICON_CRIT, UI_PALETTE, 3);
+  drawGrid(scene, 'px-icon-eva', ICON_EVA, UI_PALETTE, 3);
+  drawGrid(scene, 'px-icon-heart', ICON_HEART, UI_PALETTE, 3);
+  drawGrid(scene, 'px-icon-elixir', ICON_ELIXIR, UI_PALETTE, 3);
+  drawGrid(scene, 'px-icon-flame', ICON_FLAME, UI_PALETTE, 2);
+  drawGrid(scene, 'px-icon-skull', ICON_SKULL, UI_PALETTE, 2);
   ensureTitleLogo(scene);
 }

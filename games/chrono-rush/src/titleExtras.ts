@@ -21,6 +21,7 @@ import {
 } from './meta.ts';
 import { ensureHeroAppearance } from './pixelArt.ts';
 import { META_SAVE_KEY, RUN_MODE_KEY } from './PlayScene.ts';
+import { addRpgButton, drawRpgPanel } from './rpgUi.ts';
 
 export const TITLE_META_EVENT = 'chrono:titleMetaChanged';
 
@@ -328,29 +329,73 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
       );
     }
 
-    // Top-left Crystal balance badge
-    add(scene.add.rectangle(108, 44, 152, 46, 0x13092b, 0.85).setStrokeStyle(2, 0x38bdf8).setDepth(20));
-    add(scene.add.image(56, 44, 'px-crystal').setScale(0.75).setDepth(21));
-    add(
-      scene.add
-        .text(78, 44, `${meta.crystals}`, {
-          fontFamily: font,
-          fontSize: '24px',
-          fontStyle: 'bold',
-          color: '#38bdf8',
-          stroke: '#09050f',
-          strokeThickness: 4,
-        })
-        .setOrigin(0, 0.5)
-        .setDepth(21),
-    );
+    // Top-left RPG Crystal balance badge (shown once player has crystals or cleared a stage)
+    if (meta.crystals > 0 || meta.maxUnlockedLoop > 1) {
+      add(drawRpgPanel(scene, 108, 44, 156, 48, { fill: 0x13092b, border: 0x38bdf8, rivets: false, depth: 20 }));
+      add(scene.add.image(56, 44, 'px-crystal').setScale(0.75).setDepth(21));
+      add(
+        scene.add
+          .text(78, 44, `${meta.crystals}`, {
+            fontFamily: font,
+            fontSize: '24px',
+            fontStyle: 'bold',
+            color: '#38bdf8',
+            stroke: '#09050f',
+            strokeThickness: 4,
+          })
+          .setOrigin(0, 0.5)
+          .setDepth(21),
+      );
+    }
 
     const bossRushOpen = isBossRushUnlocked(meta);
     if (!bossRushOpen && selectedMode === 'bossRush') selectedMode = 'normal';
     scene.game.registry.set(RUN_MODE_KEY, selectedMode);
 
-    // Central Mission / Mode Bar right below CAMP button (Adventure Stages <-> Boss Rush!)
-    const stageY = ctx.menuBottom + 36;
+    // Dominant primary PLAY RPG button (unmistakable CTA!) + clean secondary CAMP button
+    const playY = height * 0.44;
+    const playBtn = add(
+      addRpgButton(scene, cx, playY, kit.t('playBtn'), {
+        width: 310,
+        height: 74,
+        fill: 0x16a34a,
+        border: 0xfacc15,
+        textColor: '#fef9c3',
+        fontSize: 34,
+        iconKey: 'px-icon-play',
+        iconScale: 1.05,
+        depth: 24,
+        onClick: () => {
+          kit.audio.sfx('medal');
+          scene.game.registry.set(RUN_MODE_KEY, selectedMode);
+          kit.start();
+        },
+      }),
+    );
+    scene.tweens.add({ targets: playBtn, scale: 1.035, duration: 850, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+
+    const campY = playY + 84;
+    const campLabel = meta.crystals >= 16 ? `${kit.t('camp')}  (${meta.crystals})` : kit.t('camp');
+    add(
+      addRpgButton(scene, cx, campY, campLabel, {
+        width: 236,
+        height: 50,
+        fill: meta.crystals >= 16 ? 0xd97706 : 0x312e81,
+        border: meta.crystals >= 16 ? 0xfef08a : 0x6366f1,
+        textColor: '#ffffff',
+        fontSize: 20,
+        iconKey: 'px-icon-sword',
+        iconScale: 0.72,
+        depth: 23,
+        onClick: () => {
+          kit.audio.sfx('click');
+          kit.goTo('Camp');
+        },
+      }),
+    );
+
+    // Central Mission / Mode Bar below CAMP (hidden on fresh Loop 1 saves for zero first-boot clutter!)
+    const stageY = campY + 66;
     if (selectedMode === 'bossRush' && bossRushOpen) {
       // Switch back to Adventure Stages
       add(
@@ -386,7 +431,7 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
           },
         }).setDepth(22),
       );
-    } else if (FEATURES.chapterSelect) {
+    } else if (FEATURES.chapterSelect && meta.maxUnlockedLoop > 1) {
       const info = getChapterForLoop(meta.loop);
       const rec = meta.stageRecords[String(meta.loop)];
       const medalPart = rec ? `  •  ★${rec.medal} ${rec.bestTimeLeft.toFixed(1)}s` : '';
@@ -501,23 +546,21 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
             .setDepth(22),
         );
       } else if (!isBoostsUnlocked(meta)) {
-        add(
-          scene.add
-            .rectangle(cx, boostY, 540, 38, 0x13092b, 0.78)
-            .setStrokeStyle(2, 0x475569)
-            .setDepth(21),
-        );
-        add(
-          scene.add
-            .text(cx, boostY, kit.t('stages.boostsLocked'), {
-              fontFamily: font,
-              fontSize: '13px',
-              fontStyle: 'bold',
-              color: '#fef08a',
-            })
-            .setOrigin(0.5)
-            .setDepth(22),
-        );
+        // Only hint Hard Mode once player is close (Stage 20+); never clutter fresh Stage 1 boot!
+        if (meta.maxUnlockedLoop >= 20) {
+          add(drawRpgPanel(scene, cx, boostY, 540, 40, { fill: 0x13092b, border: 0x475569, rivets: false, depth: 21 }));
+          add(
+            scene.add
+              .text(cx, boostY, kit.t('stages.boostsLocked'), {
+                fontFamily: font,
+                fontSize: '14px',
+                fontStyle: 'bold',
+                color: '#fef08a',
+              })
+              .setOrigin(0.5)
+              .setDepth(22),
+          );
+        }
       } else {
         const cardW = 148;
         const cardH = 56;

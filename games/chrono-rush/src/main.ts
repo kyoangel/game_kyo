@@ -19,7 +19,7 @@ void defineGame({
   audioManifest: AUDIO_MANIFEST,
   playScene: PlayScene,
   scenes: [CampScene],
-  titleMenu: [{ labelKey: 'camp', scene: 'Camp' }],
+  titleMenu: [],
   titleBackdrop: heroTitleBackdrop,
   titleLogo: 'cr-logo',
   titleExtras: heroTitleExtras,

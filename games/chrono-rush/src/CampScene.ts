@@ -1,5 +1,7 @@
 import Phaser from 'phaser';
 import { addButton, ensureTextures, getKit, type Kit } from '@gf/game-kit';
+import { ensureExtraArt } from './art.ts';
+import { addRpgButton, drawRpgPanel } from './rpgUi.ts';
 import { BALANCE, FEATURES } from './balance.ts';
 import { BOOST_CATALOG, type BoostId } from './boosts.ts';
 import { CHAPTERS, EPISODES_PER_CHAPTER, formatChapterTitle, getChapterForLoop, getCycleForLoop, getLoopForCycleCell } from './chapters.ts';
@@ -84,33 +86,46 @@ export class CampScene extends Phaser.Scene {
     this.kit = getKit(this);
     ensureTextures(this, this.kit.theme);
     ensurePixelArt(this);
+    ensureExtraArt(this);
     this.layer = [];
 
     const { width, height } = this.scale;
     const g = this.add.graphics();
-    g.fillStyle(0x120a26, 1);
+    g.fillStyle(0x100822, 1);
     g.fillRect(0, 0, width, height);
-    g.fillStyle(0x1e1b4b, 0.55);
+    // Subtle 16-bit dungeon stone-tile camp backdrop
+    for (let y = 90; y < height; y += 48) {
+      for (let x = 0; x < width; x += 48) {
+        if (((x / 48) + (y / 48)) % 2 === 0) {
+          g.fillStyle(0xffffff, 0.02);
+          g.fillRect(x, y, 48, 48);
+        }
+      }
+    }
+    g.fillStyle(0x1b123b, 0.92);
     g.fillRect(0, 0, width, 90);
-    g.lineStyle(3, 0xfacc15, 0.65);
+    g.lineStyle(3, 0xfacc15, 0.85);
     g.lineBetween(0, 90, width, 90);
 
-    addButton(this, 74, 45, this.kit.t('back'), {
+    addRpgButton(this, 74, 45, this.kit.t('back'), {
       width: 112,
-      height: 50,
+      height: 48,
       fill: 0x475569,
-      fontSize: 20,
+      border: 0x94a3b8,
+      fontSize: 19,
       onClick: () => {
         this.kit.audio.sfx('click');
         this.kit.goTo('GKTitle');
       },
     });
 
-    addButton(this, width - 116, 45, this.kit.t('playAgain'), {
+    addRpgButton(this, width - 116, 45, this.kit.t('playAgain'), {
       width: 196,
-      height: 52,
+      height: 50,
       fill: 0x16a34a,
-      fontSize: 22,
+      border: 0xfacc15,
+      textColor: '#fef9c3',
+      fontSize: 20,
       onClick: () => {
         this.kit.audio.sfx('medal');
         this.game.registry.set(RUN_MODE_KEY, 'normal');
@@ -170,16 +185,16 @@ export class CampScene extends Phaser.Scene {
     const { width } = this.scale;
     const font = this.kit.theme.font;
 
-    // Tabs in header (compact spacing so 4 tabs, crystals & chapter title never overlap)
+    // RPG Tabs in header
     TABS.forEach((id, i) => {
       const sel = this.tab === id;
       this.addObj(
-        addButton(this, 206 + i * 136, 45, this.kit.t(`tab.${id}`), {
+        addRpgButton(this, 206 + i * 136, 45, this.kit.t(`tab.${id}`), {
           width: 128,
-          height: 48,
-          fill: sel ? 0xfacc15 : 0x312e81,
-          textColor: sel ? 0x13092b : 0xffffff,
-          strokeThickness: sel ? 0 : 3,
+          height: 46,
+          fill: sel ? 0xd97706 : 0x312e81,
+          border: sel ? 0xfef08a : 0x6366f1,
+          textColor: sel ? '#fef9c3' : '#e2e8f0',
           fontSize: 17,
           onClick: () => {
             if (this.tab === id) return;
@@ -371,14 +386,26 @@ export class CampScene extends Phaser.Scene {
   private renderUpgrades(): void {
     const { width } = this.scale;
     const font = this.kit.theme.font;
-    // Crisp 3x3 grid for all 9 Camp Talents
+    // Crisp 3x3 RPG Talent cards with dedicated 16-bit pixel icons & beveled frames
     const cols = 3;
-    const cardW = 368;
-    const cardH = 178;
+    const cardW = 372;
+    const cardH = 180;
     const gapX = 24;
     const gapY = 18;
     const startX = width / 2 - (cardW + gapX);
-    const startY = 202;
+    const startY = 204;
+
+    const iconFor: Record<UpgradeId, string> = {
+      atk: 'px-icon-sword',
+      def: 'px-icon-shield',
+      spd: 'px-icon-boot',
+      xp: 'px-icon-tome',
+      gold: 'px-coin',
+      startLv: 'px-icon-crown',
+      time: 'px-poi-time',
+      crit: 'px-icon-crit',
+      eva: 'px-icon-eva',
+    };
 
     UPGRADES.forEach((spec, idx) => {
       const col = idx % cols;
@@ -390,33 +417,73 @@ export class CampScene extends Phaser.Scene {
       const cost = maxed ? 0 : upgradeCost(spec, rank);
       const affordable = !maxed && this.meta.crystals >= cost;
 
-      this.addObj(this.add.rectangle(cx, cy, cardW, cardH, 0x1e163b, 0.96).setStrokeStyle(3, affordable ? spec.color : 0x334155));
-      this.addObj(this.add.rectangle(cx, cy - cardH / 2 + 5, cardW - 6, 8, spec.color, 0.85));
       this.addObj(
-        this.add.text(cx, cy - 56, this.kit.t(`upg.${spec.id}.name`), { fontFamily: font, fontSize: '21px', fontStyle: 'bold', color: '#ffffff' }).setOrigin(0.5),
-      );
-      this.addObj(
-        this.add.text(cx, cy - 26, this.kit.t(`upg.${spec.id}.desc`), { fontFamily: font, fontSize: '15px', color: '#cbd5e1' }).setOrigin(0.5),
+        drawRpgPanel(this, cx, cy, cardW, cardH, {
+          fill: 0x181134,
+          border: affordable ? spec.color : 0x475569,
+          innerBorder: spec.color,
+        }),
       );
 
-      const pipW = Math.min(20, Math.floor(240 / spec.maxRank) - 4);
+      // Framed 16-bit pixel icon crest on top-left of card
+      this.addObj(this.add.rectangle(cx - cardW / 2 + 42, cy - 42, 52, 52, 0x0e081f, 0.95).setStrokeStyle(2, spec.color));
+      this.addObj(this.add.image(cx - cardW / 2 + 42, cy - 42, iconFor[spec.id]).setScale(spec.id === 'time' ? 0.85 : 1.05));
+
+      this.addObj(
+        this.add
+          .text(cx - cardW / 2 + 78, cy - 56, this.kit.t(`upg.${spec.id}.name`), {
+            fontFamily: font,
+            fontSize: '21px',
+            fontStyle: 'bold',
+            color: '#fef9c3',
+            stroke: '#09050f',
+            strokeThickness: 3,
+          })
+          .setOrigin(0, 0.5),
+      );
+      this.addObj(
+        this.add
+          .text(cx - cardW / 2 + 78, cy - 26, this.kit.t(`upg.${spec.id}.desc`), {
+            fontFamily: font,
+            fontSize: '16px',
+            color: '#cbd5e1',
+          })
+          .setOrigin(0, 0.5),
+      );
+
+      const pipW = Math.min(22, Math.floor(276 / spec.maxRank) - 4);
       const totalPipW = spec.maxRank * (pipW + 4) - 4;
       const pipStartX = cx - totalPipW / 2 + pipW / 2;
       for (let i = 0; i < spec.maxRank; i++) {
-        this.addObj(this.add.rectangle(pipStartX + i * (pipW + 4), cy + 2, pipW, 10, i < rank ? spec.color : 0x0f172a));
+        this.addObj(
+          this.add
+            .rectangle(pipStartX + i * (pipW + 4), cy + 6, pipW, 11, i < rank ? spec.color : 0x0c081a)
+            .setStrokeStyle(1, i < rank ? 0xfef9c3 : 0x334155),
+        );
       }
 
       this.addObj(
-        this.add.text(cx, cy + 22, `LV ${rank} / ${spec.maxRank}`, { fontFamily: font, fontSize: '14px', fontStyle: 'bold', color: '#94a3b8' }).setOrigin(0.5),
+        this.add
+          .text(cx + cardW / 2 - 22, cy - 56, `${rank}/${spec.maxRank}`, {
+            fontFamily: font,
+            fontSize: '16px',
+            fontStyle: 'bold',
+            color: maxed ? '#facc15' : '#94a3b8',
+          })
+          .setOrigin(1, 0.5),
       );
 
-      const btnLabel = maxed ? this.kit.t('maxed') : `💎 ${cost}`;
+      const btnLabel = maxed ? this.kit.t('maxed') : `${cost}`;
       this.addObj(
-        addButton(this, cx, cy + 58, btnLabel, {
-          width: 196,
-          height: 40,
+        addRpgButton(this, cx, cy + 52, btnLabel, {
+          width: 210,
+          height: 44,
           fill: maxed ? 0x334155 : affordable ? spec.color : 0x1e293b,
-          fontSize: 18,
+          border: maxed ? 0x64748b : affordable ? 0xfef08a : 0x475569,
+          fontSize: 19,
+          iconKey: maxed ? undefined : 'px-crystal',
+          iconScale: 0.65,
+          disabled: !affordable,
           onClick: () => this.tryBuyUpgrade(spec.id),
         }),
       );

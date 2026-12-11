@@ -92,15 +92,15 @@ export const CHAPTERS: readonly ChapterDef[] = [
     arenaAccent: 0xf43f5e,
     villages: [
       { id: 'oakvale', x: 185, y: 480 },
-      { id: 'ironhold', x: 750, y: 270 },
+      { id: 'ironhold', x: 750, y: 310 },
       { id: 'dawnspire', x: 1260, y: 710 },
     ],
     roadPoints: [
-      [185, 480], [480, 480], [750, 270], [1040, 480], [1260, 710], [1480, 480], [1680, 480],
+      [185, 480], [480, 480], [750, 310], [1040, 480], [1260, 710], [1480, 480], [1680, 480],
     ],
     pois: [
-      { kind: 'timeCrystal', x: 590, y: 205 },
-      { kind: 'powerShrine', x: 1365, y: 205 },
+      { kind: 'timeCrystal', x: 560, y: 270 },
+      { kind: 'powerShrine', x: 1375, y: 280 },
     ],
     obstacles: [
       { x: 120, y: 210, kind: 'tree-green', radius: 26 },
@@ -119,7 +119,7 @@ export const CHAPTERS: readonly ChapterDef[] = [
     ],
     enemySpawns: [
       { id: 'slime', x: 380, y: 390 }, { id: 'slime', x: 410, y: 580 }, { id: 'slime', x: 540, y: 460 },
-      { id: 'slime', x: 260, y: 310 }, { id: 'slime', x: 340, y: 700 }, { id: 'slime', x: 550, y: 260 },
+      { id: 'slime', x: 260, y: 310 }, { id: 'slime', x: 340, y: 700 }, { id: 'slime', x: 430, y: 260 },
       { id: 'goblin', x: 720, y: 520 }, { id: 'goblin', x: 840, y: 360 }, { id: 'goblin', x: 940, y: 560 },
       { id: 'goblin', x: 740, y: 690 }, { id: 'goblin', x: 1030, y: 370 },
       { id: 'skeleton', x: 1180, y: 400 }, { id: 'skeleton', x: 1290, y: 540 }, { id: 'skeleton', x: 1390, y: 310 },

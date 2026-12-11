@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { addButton, getKit, type ResultsContext } from '@gf/game-kit';
+import { drawRpgPanel } from './rpgUi.ts';
 import { getBoostSpec } from './boosts.ts';
 import { formatChapterTitle, getChapterForLoop } from './chapters.ts';
 import { playDefeatJingle, playVictoryFanfare } from './fanfare.ts';
@@ -66,7 +67,7 @@ export function heroResults(scene: Phaser.Scene, ctx: ResultsContext): void {
   const panelW = 580;
   const panelH = 490;
   const accent = summary?.bossSlain || (isBossRush && (summary?.bossRushSlain ?? 0) > 0) ? 0xfacc15 : 0xf43f5e;
-  scene.add.rectangle(cx, cy, panelW, panelH, 0x160d2e, 0.96).setStrokeStyle(4, accent);
+  drawRpgPanel(scene, cx, cy, panelW, panelH, { fill: 0x160d2e, border: accent });
 
   const defeatHeadingKey =
     summary?.heroCharacter === 'goddess'

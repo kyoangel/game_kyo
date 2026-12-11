@@ -74,15 +74,15 @@ async function run() {
     await page.screenshot({ path: rawTitle });
     upscaleTo(rawTitle, join(SHOT_DIR, '01-title.png'), 1920, 1080);
 
-    // Visit Camp screen for screenshot 05
-    await page.mouse.click(640, 425); // CAMP button on Title screen
+    // Visit Camp screen for screenshot 05 (secondary CAMP button at y = 401)
+    await page.mouse.click(640, 401);
     await page.waitForTimeout(900);
     const rawCamp = join(workDir, 'raw-camp.png');
     await page.screenshot({ path: rawCamp });
     upscaleTo(rawCamp, join(SHOT_DIR, '05-camp.png'), 1920, 1080);
     // Click RUSH AGAIN! top-right button to start run
     await page.mouse.click(1164, 45);
-    await page.waitForTimeout(1900); // Let episode title card fade so overworld screenshot is crystal clear!
+    await page.waitForTimeout(700); // Loop 1 waits for first input so visual controls show cleanly!
 
     // Run right & dash-slash into Slimes/Goblins for screenshot 02
     await page.keyboard.down('KeyD');
@@ -127,6 +127,11 @@ async function run() {
     upscaleTo(rawBoss, join(SHOT_DIR, '04-boss-battle.png'), 1920, 1080);
     await page.keyboard.up('KeyD');
     await shotCtx.close();
+
+    if (process.argv.includes('--shots-only')) {
+      console.log('Screenshots captured (--shots-only).');
+      return;
+    }
 
     // ---- PASS 2: Record Action-Packed ~18s Gameplay Trailer Video ----
     console.log('Recording 18s action gameplay trailer...');
