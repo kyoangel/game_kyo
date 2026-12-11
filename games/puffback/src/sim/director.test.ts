@@ -1,83 +1,177 @@
 import { describe, expect, it } from 'vitest';
+import { ESCALATION, AMMO_RANGE, CHARGER_LINE_SEP_DEG, CHARGER_MAX, CHARGER_WIND, ENEMY, HURT_R, SIM_DT, SPAWN_MIN_DIST, SWARM_ARC_DEG, UNLOCK, WALL_GAP } from '../tuning.ts';
 import { isOnGrid } from './beat.ts';
-import { Director, blocksFor } from './director.ts';
-import { firstDeadEnd } from './fairness.ts';
-import { makeField, type Orientation } from './field.ts';
-import { CRATES_FROM, IRON_FROM } from '../tuning.ts';
+import { escalation } from './director.ts';
+import type { Orientation } from './view.ts';
+import { World, type SimInput } from './world.ts';
 
-describe('Director', () => {
-  it('every scheduled arrival lies on the 8th-note grid (both orientations, 10 min)', () => {
+/** A wandering player: changes heading every ~1.5 s, sometimes stops. */
+function wander(seed: number, speed = 1): (w: World) => SimInput {
+  let h = seed;
+  return (w) => {
+    const k = Math.floor(w.t / 1.5);
+    const a = Math.sin(k * 12.9898 + h) * 43758.5453;
+    const ang = (a - Math.floor(a)) * Math.PI * 2;
+    if (k % 5 === 4) return {};
+    return { mx: Math.cos(ang) * 204 * speed, my: Math.sin(ang) * 204 * speed };
+  };
+}
+/** Emulates a player who kills: keeps the alive count at the escalation target (removes the farthest extras). */
+function cull(w: World): void {
+  const extra = w.alive - Math.ceil(escalation(w.t).target);
+  if (extra <= 0) return;
+  const p = w.player;
+  const es = w.ents.filter((e) => e.type === 'enemy' && !e.dead && !ENEMY[e.kind].harmless);
+  es.sort((a, b) => Math.hypot(b.x - p.x, b.y - p.y) - Math.hypot(a.x - p.x, a.y - p.y));
+  for (const e of es.slice(0, extra)) w.killEnemy(e, 'env');
+}
+function play(w: World, secs: number, input: (w: World) => SimInput, each?: (w: World) => void): void {
+  const n = Math.round(secs / SIM_DT);
+  for (let i = 0; i < n && !w.dead; i++) {
+    w.step(input(w));
+    w.drainEvents();
+    each?.(w);
+  }
+}
+
+describe('escalation (§3.8)', () => {
+  it('interpolates the alive target and the floor', () => {
+    expect(escalation(0).target).toBe(ESCALATION[0]![1]);
+    const row = ESCALATION.find((r) => r[0] === 120)!;
+    expect(escalation(120)).toEqual({ target: row[1], floor: row[2] });
+    expect(escalation(5000)).toEqual({ target: 120, floor: 8 });
+  });
+});
+
+describe('director spawn rules', { timeout: 60_000 }, () => {
+  it('every spawn is on the 8th grid, outside the view, >= 400 px from Puffo (both orientations, moving player)', () => {
+    let total = 0;
     for (const mode of ['portrait', 'landscape'] as Orientation[]) {
-      const d = new Director(5, makeField(mode));
-      d.scheduleUntil(600);
-      expect(d.arrivals.length).toBeGreaterThan(500);
-      for (const a of d.arrivals) expect(isOnGrid(a.t), `t=${a.t}`).toBe(true);
-    }
-  });
-
-  it('spawn time = arrival - fall time, so the junk crosses the band top on the beat', () => {
-    const f = makeField('portrait');
-    const d = new Director(9, f);
-    d.scheduleUntil(120);
-    for (const a of d.arrivals) expect(a.spawnT + (f.bandTop - f.spawnY) / a.speed).toBeCloseTo(a.t, 9);
-  });
-
-  it('first threat lands within 1.5 s of control, gems first, no crates before 0:04 or iron before 0:18', () => {
-    const d = new Director(3, makeField('portrait'));
-    d.scheduleUntil(60);
-    const hazards = d.arrivals.filter((a) => a.kind !== 'gems');
-    expect(hazards[0]!.t).toBeLessThanOrEqual(1.5);
-    expect(d.arrivals[0]!.kind).toBe('gems');
-    for (const a of d.arrivals) {
-      if (a.kind === 'crate') expect(a.t).toBeGreaterThanOrEqual(CRATES_FROM);
-      if (a.kind === 'iron') expect(a.t).toBeGreaterThanOrEqual(IRON_FROM);
-    }
-    expect(d.arrivals.some((a) => a.kind === 'iron')).toBe(true);
-  });
-
-  it('density never drops: arrivals per 10 s are non-decreasing (+/- 1) for 90 s (R08)', () => {
-    for (let seed = 1; seed <= 20; seed++) {
-      const d = new Director(seed, makeField('portrait'));
-      d.scheduleUntil(100);
-      const counts: number[] = [];
-      for (let w = 0; w < 9; w++) counts.push(d.arrivals.filter((a) => a.kind !== 'gems' && a.t >= w * 10 && a.t < w * 10 + 10).length);
-      for (let i = 1; i < counts.length; i++) expect(counts[i]!, `seed ${seed} ${counts}`).toBeGreaterThanOrEqual(counts[i - 1]! - 1);
-    }
-  });
-
-  it('is deterministic per seed', () => {
-    const a = new Director(77, makeField('portrait'));
-    const b = new Director(77, makeField('portrait'));
-    a.scheduleUntil(60);
-    b.scheduleUntil(60);
-    expect(a.arrivals).toEqual(b.arrivals);
-  });
-
-  it('R09: 0 dead ends over 1000 seeds with puff disabled (all junk solid)', () => {
-    let dead = 0;
-    const bad: number[] = [];
-    for (let seed = 1; seed <= 1000; seed++) {
-      const mode: Orientation = seed % 4 === 0 ? 'landscape' : 'portrait';
-      const f = makeField(mode);
-      const d = new Director(seed, f);
-      d.scheduleUntil(75);
-      const blocks = blocksFor(d.arrivals.filter((a) => a.t < 70), f);
-      if (firstDeadEnd(blocks, f.playerSpan, 0, 70) !== null) {
-        dead++;
-        bad.push(seed);
+      for (let seed = 1; seed <= 6; seed++) {
+        const w = new World({ seed, mode, god: true });
+        play(w, 150, wander(seed, 1.2));
+        for (const r of w.director.log) {
+          expect(isOnGrid(r.t)).toBe(true);
+          expect(r.inView).toBe(false);
+          expect(r.dist).toBeGreaterThanOrEqual(SPAWN_MIN_DIST - 1e-6);
+        }
+        total += w.director.log.length;
       }
     }
-    expect(bad.slice(0, 10)).toEqual([]);
-    expect(dead).toBe(0);
-  }, 60_000);
+    expect(total).toBeGreaterThan(1000);
+  });
 
-  it('R09 holds late in the run too (densest tier, 50 seeds x 9:00-10:00)', () => {
-    for (let seed = 1; seed <= 50; seed++) {
-      const f = makeField(seed % 2 ? 'portrait' : 'landscape');
-      const d = new Director(seed, f);
-      d.scheduleUntil(605);
-      const blocks = blocksFor(d.arrivals.filter((a) => a.t > 535), f);
-      expect(firstDeadEnd(blocks, f.playerSpan, 538, 600), `seed ${seed}`).toBeNull();
+  it('kinds unlock on schedule; first swarm arc at >= 0:40 with 16 Mites in <= 240 deg', () => {
+    const w = new World({ seed: 3, god: true });
+    play(w, 300, wander(3), cull);
+    const first = new Map<string, number>();
+    for (const r of w.director.log) if (!first.has(r.kind)) first.set(r.kind, r.t);
+    for (const [k, t] of first) expect(t).toBeGreaterThanOrEqual(UNLOCK[k as keyof typeof UNLOCK] - 1e-9);
+    for (const k of ['crab', 'buzzer', 'lobber', 'beetle', 'charger', 'brute', 'brick', 'spiker', 'splitter']) {
+      expect(first.has(k), k).toBe(true);
     }
-  }, 60_000);
+    const swarm = w.director.log.filter((r) => r.unit === 'swarm');
+    const t0 = swarm[0]!.t;
+    expect(t0).toBeGreaterThanOrEqual(40);
+    const firstArc = swarm.filter((r) => r.t === t0);
+    expect(firstArc.length).toBe(16);
+    const angs = firstArc.map((r) => Math.atan2(r.y - r.py, r.x - r.px)).sort((a, b) => a - b);
+    let maxGap = 0;
+    for (let i = 0; i < angs.length; i++) {
+      const g = i === angs.length - 1 ? angs[0]! + Math.PI * 2 - angs[i]! : angs[i + 1]! - angs[i]!;
+      maxGap = Math.max(maxGap, g);
+    }
+    // open side >= 360 - 240 deg
+    expect((maxGap * 180) / Math.PI).toBeGreaterThanOrEqual(360 - SWARM_ARC_DEG - 1);
+  });
+
+  it('brick walls leave a gap >= 160 px', () => {
+    let walls = 0;
+    for (let seed = 1; seed <= 4; seed++) {
+      const w = new World({ seed, god: true });
+      play(w, 240, wander(seed), cull);
+      const byT = new Map<number, Array<{ x: number; y: number }>>();
+      for (const r of w.director.log) if (r.kind === 'brick') byT.set(r.t, [...(byT.get(r.t) ?? []), r]);
+      for (const bricks of byT.values()) {
+        walls++;
+        // bricks lie on a line; the largest centre gap minus a brick is the opening
+        const horiz = Math.abs(bricks[0]!.y - bricks[1]!.y) < 1;
+        const cs = bricks.map((b) => (horiz ? b.x : b.y)).sort((a, b) => a - b);
+        let gap = 0;
+        for (let i = 1; i < cs.length; i++) gap = Math.max(gap, cs[i]! - cs[i - 1]! - ENEMY.brick.size);
+        expect(gap).toBeGreaterThanOrEqual(WALL_GAP - 1);
+        expect(bricks.length).toBeGreaterThanOrEqual(6);
+        expect(bricks.length).toBeLessThanOrEqual(10);
+      }
+    }
+    expect(walls).toBeGreaterThan(2);
+  });
+
+  it('ammo guarantee: in the first 60 s a batable is within 200 px on >= 1 of every 2 beats (still and slow players)', () => {
+    for (let seed = 1; seed <= 12; seed++) {
+      for (const speed of [0, 0.35]) {
+        const w = new World({ seed, god: true });
+        let lastBeat = -1;
+        let miss = 0;
+        let worst = 0;
+        play(w, 60, speed === 0 ? () => ({}) : wander(seed, speed), (ww) => {
+          if (ww.beatIndex === lastBeat || ww.t < 1) return;
+          lastBeat = ww.beatIndex;
+          const p = ww.player;
+          const has = ww.ents.some((e) => e.type === 'enemy' && ENEMY[e.kind].bat === 'yes' && Math.hypot(e.x - p.x, e.y - p.y) < AMMO_RANGE);
+          miss = has ? 0 : miss + 1;
+          worst = Math.max(worst, miss);
+        });
+        expect(worst, `seed ${seed} speed ${speed}`).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+
+  it('telegraphs: a heavy spawn cannot reach Puffo in < 0.6 s', () => {
+    const w = new World({ seed: 8, god: true });
+    play(w, 240, wander(8));
+    for (const r of w.director.log) {
+      const spec = ENEMY[r.kind];
+      if (!spec.tele) continue;
+      const reach = r.dist - (spec.size * 0.45 + HURT_R);
+      // walkers hop up to 1.4x; a Charger must first wind up 0.7 s before it can dash
+      const tReach = r.kind === 'charger' ? CHARGER_WIND + Math.max(0, reach - CHARGER_MAX) / (spec.speed * 1.4) + Math.min(reach, CHARGER_MAX) / 560 : reach / (spec.speed * 1.4);
+      expect(tReach).toBeGreaterThanOrEqual(0.6);
+    }
+  });
+
+  it('<= 2 Chargers wind up at once, their dash lines >= 30 deg apart', () => {
+    for (let seed = 1; seed <= 4; seed++) {
+      const w = new World({ seed, god: true });
+      play(w, 240, wander(seed, 0.6), (ww) => {
+        const wind = ww.ents.filter((e) => e.type === 'enemy' && e.kind === 'charger' && e.state === 'wind');
+        expect(wind.length).toBeLessThanOrEqual(2);
+        if (wind.length === 2) {
+          const a = wind.map((c) => Math.atan2(c.ty - c.oy, c.tx - c.ox));
+          let d = Math.abs(a[0]! - a[1]!);
+          if (d > Math.PI) d = Math.PI * 2 - d;
+          expect((d * 180) / Math.PI).toBeGreaterThanOrEqual(CHARGER_LINE_SEP_DEG - 1e-6);
+        }
+      });
+    }
+  });
+
+  it('R08: spawns per 10 s never drop over the first 90 s, and the alive count tracks the target', () => {
+    for (let seed = 1; seed <= 6; seed++) {
+      const w = new World({ seed, god: true });
+      play(w, 120, () => ({}));
+      const bins = new Array(9).fill(0) as number[];
+      for (const r of w.director.log) if (r.t < 90 && r.unit !== 'swarm') bins[Math.floor(r.t / 10)]++;
+      for (let i = 1; i < bins.length; i++) expect(bins[i]!, `seed ${seed} bins ${bins.join(',')}`).toBeGreaterThanOrEqual(bins[i - 1]! - 6); // one spawn group of slack (groups are 2-6 Mites)
+      expect(w.alive).toBeGreaterThanOrEqual(escalation(120).target * 0.8);
+    }
+  });
+
+  it('enemies farther than 1400 px are recycled to the spawn edge', () => {
+    const w = new World({ seed: 4, god: true });
+    play(w, 20, () => ({ kx: 1 }));
+    const p = w.player;
+    for (const e of w.ents) if (e.type === 'enemy') expect(Math.hypot(e.x - p.x, e.y - p.y)).toBeLessThan(1500);
+    expect(w.enemyCount).toBeGreaterThan(3);
+  });
 });

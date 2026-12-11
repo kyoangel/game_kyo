@@ -1,38 +1,50 @@
 import { describe, expect, it } from 'vitest';
-import { firstDeadEnd, type Block } from './fairness.ts';
+import { ESCAPE_HEADINGS } from '../tuning.ts';
+import { escapeArc, type Threat } from './fairness.ts';
 
-const span = { xMin: 48, xMax: 672 };
+const seek = (x: number, y: number, speed = 95, r = 20): Threat => ({ kind: 'seek', x, y, r, speed });
 
-describe('firstDeadEnd', () => {
-  it('no blocks -> no dead end', () => {
-    expect(firstDeadEnd([], span, 0, 5)).toBeNull();
+describe('escape-arc validator (§3.11)', () => {
+  it('open sky: all 16 headings clear', () => {
+    const a = escapeArc(0, 0, []);
+    expect(a.clear.length).toBe(ESCAPE_HEADINGS);
+    expect(a.run).toBe(16);
+    expect(a.ok).toBe(true);
   });
-  it('a wall over the whole span is a dead end at its start', () => {
-    const blocks: Block[] = [{ x0: 0, x1: 720, t0: 1, t1: 1.5 }];
-    expect(firstDeadEnd(blocks, span, 0, 5)).toBeCloseTo(1, 1);
+  it('a full ring of walkers 260 px away leaves no escape', () => {
+    const ring: Threat[] = [];
+    for (let i = 0; i < 24; i++) ring.push(seek(Math.cos((i / 24) * Math.PI * 2) * 260, Math.sin((i / 24) * Math.PI * 2) * 260));
+    const a = escapeArc(0, 0, ring);
+    expect(a.ok).toBe(false);
   });
-  it('a gap the player can reach in time is fair', () => {
-    const blocks: Block[] = [
-      { x0: 0, x1: 300, t0: 1, t1: 1.5 },
-      { x0: 420, x1: 720, t0: 1, t1: 1.5 },
-    ];
-    expect(firstDeadEnd(blocks, span, 0, 5)).toBeNull();
+  it('a 240 deg swarm arc 420 px out keeps >= 3 consecutive headings (the open side)', () => {
+    const arc: Threat[] = [];
+    for (let i = 0; i < 40; i++) {
+      const ang = Math.PI / 2 + ((i / 39) - 0.5) * (240 * Math.PI / 180);
+      arc.push(seek(Math.cos(ang) * 420, Math.sin(ang) * 420, 80));
+    }
+    const a = escapeArc(0, 0, arc);
+    expect(a.ok).toBe(true);
+    // the open side is up (-y): heading index 12 (270 deg) is clear
+    expect(a.clear[12]).toBe(true);
+    expect(a.clear[4]).toBe(false);
   });
-  it('a gap that closes faster than the player can travel is a dead end', () => {
-    // Left half blocked, then right half blocked 0.1 s later and the left stays blocked: no way through.
-    const blocks: Block[] = [
-      { x0: 0, x1: 400, t0: 1, t1: 2 },
-      { x0: 380, x1: 720, t0: 1.1, t1: 2 },
-    ];
-    expect(firstDeadEnd(blocks, span, 0, 5)).not.toBeNull();
+  it('a blast circle on Puffo: fair when it goes off late, unfair when it goes off at once', () => {
+    expect(escapeArc(0, 0, [{ kind: 'zone', x: 0, y: 0, r: 140, from: 0.6, to: 0.7 }]).ok).toBe(true);
+    expect(escapeArc(0, 0, [{ kind: 'zone', x: 0, y: 0, r: 140, from: 0.05, to: 0.7 }]).ok).toBe(false);
   });
-  it('a gap reachable only with enough travel time depends on speed', () => {
-    // At t=1 everything except [600,672] is blocked; at t=0.5 everything except [48,100] was blocked.
-    const blocks: Block[] = [
-      { x0: 100, x1: 720, t0: 0.4, t1: 0.5 },
-      { x0: 0, x1: 600, t0: 0.55, t1: 1.2 },
-    ];
-    expect(firstDeadEnd(blocks, span, 0, 3, 520)).not.toBeNull();
-    expect(firstDeadEnd(blocks, span, 0, 3, 20000)).toBeNull();
+  it('a dash line blocks the headings along it only', () => {
+    const dash: Threat = { kind: 'line', x: 400, y: 0, vx: -560, vy: 0, r: 32, delay: 0.1, dur: 0.6 };
+    const a = escapeArc(0, 0, [dash]);
+    expect(a.clear[0]).toBe(false);
+    expect(a.clear[8]).toBe(true);
+    expect(a.ok).toBe(true);
+  });
+  it('best points into the middle of the longest clear run', () => {
+    const wall: Threat[] = [];
+    for (let i = -6; i <= 6; i++) wall.push({ kind: 'line', x: 300, y: i * 60, vx: 0, vy: 0, r: 30 });
+    const a = escapeArc(0, 0, wall);
+    expect(a.ok).toBe(true);
+    expect(Math.cos(a.bestAngle)).toBeLessThan(-0.9);
   });
 });

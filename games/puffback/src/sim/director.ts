@@ -1,220 +1,416 @@
 import {
-  CRATES_FROM, ESCALATION, FIRST_ARRIVAL, HURT_R, IRON_FROM, JUNK, JUNK_HIT_SCALE, LATE_FROM,
-  LATE_SPEEDUP_PER_MIN, SAFE_PLAYER_SPEED, TRIO_OFFSETS, type JunkKind,
+  AHEAD_ARC_DEG, AHEAD_SHARE, ESCAPE_WALKER_MUL, AMMO_GUARANTEE_S, AMMO_RANGE, ENEMY, ESCALATION, GEM_SPRINKLE, MAX_DELAY_SLOTS,
+  MAX_ENEMIES, MAX_LOBBERS, MAX_WALLS, SECTOR_DEG, SWARM_GAP_HOLD, RECYCLE_AHEAD, FORECAST_S, FORECAST_MIN, SWARM_ARC_DEG, SWARM_EVERY, SWARM_MAX, SWARM_MAX_AT, SWARM_MIN, UNLOCK,
+  WALL_GAP, WALL_SPEED, type EnemyKind,
 } from '../tuning.ts';
-import { barLength, barStart } from './beat.ts';
-import { firstDeadEnd, type Block } from './fairness.ts';
-import { fallSpeed, type Field } from './field.ts';
-import { mulberry32, shuffle, type Rng } from './rng.ts';
-
-export type ArrivalKind = 'trio' | 'pebble' | 'crate' | 'iron' | 'gems';
-
-/** One scheduled arrival: the moment `t` it crosses the band top is on the 8th-note grid. */
-export interface Arrival {
-  t: number;
-  spawnT: number;
-  lane: number;
-  x: number;
-  kind: ArrivalKind;
-  /** Fall speed (px/s). */
-  speed: number;
-}
-
-/** Junk pieces of an arrival: x offsets and their kind. */
-export function piecesOf(a: Arrival): Array<{ dx: number; kind: JunkKind }> {
-  if (a.kind === 'trio') return TRIO_OFFSETS.map((dx) => ({ dx, kind: 'pebble' as const }));
-  if (a.kind === 'gems') return [];
-  return [{ dx: 0, kind: a.kind }];
-}
-
-/** Escalation curve (spec §3.8), linearly interpolated between rows. */
-export function escalation(t: number): { rate: number; fallTime: number; speedMul: number } {
-  const rows = ESCALATION;
-  let rate = rows[rows.length - 1]![1];
-  let fallTime = rows[rows.length - 1]![2];
-  for (let i = 0; i < rows.length - 1; i++) {
-    const [ta, ra, fa] = rows[i]!;
-    const [tb, rb, fb] = rows[i + 1]!;
-    if (t < tb) {
-      const k = Math.max(0, (t - ta) / (tb - ta));
-      rate = ra + (rb - ra) * k;
-      fallTime = fa + (fb - fa) * k;
-      break;
-    }
-  }
-  const speedMul = t > LATE_FROM ? 1 + (LATE_SPEEDUP_PER_MIN * (t - LATE_FROM)) / 60 : 1;
-  return { rate, fallTime, speedMul };
-}
+import { eighthLength } from './beat.ts';
+import { escapeArc, type Threat } from './fairness.ts';
+import { mulberry32, randInt, type Rng } from './rng.ts';
+import { edgePoint, inView } from './view.ts';
+import type { Ent, World } from './world.ts';
 
 /**
- * Pattern library: 8th-note slots per bar. Slots 0/4 (beats 1, 3) = kick = heavy; 2/6 (beats 2, 4) = snare =
- * pebble trio; odd slots = hats = single pebbles. Density rises by filling more slots, never by leaving the grid.
+ * Beat director (spec §3.5, §3.8): every spawn lands on an 8th-grid slot, 60 px outside the view and >= 400 px from
+ * Puffo, by instrument (crash = swarm arcs, kick = heavies, snare = Mite groups, hats = Buzzer lines / gem
+ * sprinkles). It tops the alive count up to the escalation target and never spawns below the floor; every unit
+ * passes the escape-arc validator (§3.11) or is delayed to the next slot, then dropped.
  */
-export const PATTERNS: ReadonlyArray<readonly number[]> = [
-  [2, 6],
-  [0, 2, 6],
-  [2, 4, 6],
-  [0, 2, 4, 6],
-  [0, 2, 5, 6],
-  [0, 2, 4, 6, 7],
-  [0, 2, 3, 4, 6],
-  [0, 1, 2, 4, 6, 7],
-  [0, 2, 3, 4, 5, 6, 7],
-  [0, 1, 2, 3, 4, 5, 6, 7],
+export type Inst = 'crash' | 'kick' | 'snare' | 'hat';
+
+export interface SpawnRec {
+  t: number;
+  kind: EnemyKind;
+  unit: string;
+  inst: Inst;
+  x: number;
+  y: number;
+  /** Puffo and camera at spawn time. */
+  px: number;
+  py: number;
+  inView: boolean;
+  dist: number;
+}
+
+type Unit =
+  | { u: 'group'; enemy: EnemyKind; n: number }
+  | { u: 'single'; enemy: EnemyKind }
+  | { u: 'buzzers'; n: number }
+  | { u: 'wall' }
+  | { u: 'swarm' }
+  | { u: 'gems' };
+
+/** Walkers moved straight toward Puffo for FORECAST_S (never closer than FORECAST_MIN): where they will be soon. */
+function forecast(threats: Threat[], px: number, py: number): Threat[] {
+  return threats.map((t) => {
+    if (t.kind !== 'seek') return t;
+    const dx = px - t.x;
+    const dy = py - t.y;
+    const d = Math.hypot(dx, dy);
+    const move = Math.max(0, Math.min(t.speed * FORECAST_S, d - FORECAST_MIN));
+    return { ...t, x: t.x + (dx / (d || 1)) * move, y: t.y + (dy / (d || 1)) * move };
+  });
+}
+
+/** Mean spawn point of a unit (the swarm's arc centre lies opposite its open side). */
+function first0(spots: Array<{ x: number; y: number }>): { x: number; y: number } {
+  let x = 0;
+  let y = 0;
+  for (const s of spots) {
+    x += s.x;
+    y += s.y;
+  }
+  return { x: x / spots.length, y: y / spots.length };
+}
+
+export function escalation(t: number): { target: number; floor: number } {
+  const rows = ESCALATION;
+  for (let i = 0; i < rows.length - 1; i++) {
+    const [ta, na, fa] = rows[i]!;
+    const [tb, nb, fb] = rows[i + 1]!;
+    if (t < tb) {
+      const k = Math.max(0, (t - ta) / (tb - ta));
+      return { target: na + (nb - na) * k, floor: fa + (fb - fa) * k };
+    }
+  }
+  const last = rows[rows.length - 1]!;
+  return { target: last[1], floor: last[2] };
+}
+
+const HEAVIES: ReadonlyArray<readonly [EnemyKind | 'wall', number]> = [
+  ['crab', 3], ['lobber', 1], ['beetle', 1.4], ['charger', 1.2], ['brute', 0.8], ['spiker', 1], ['wall', 0.6],
 ];
 
-const SAFETY = 4;
-const VALIDATE_BACK = 2.5;
-const VALIDATE_FWD = 1.2;
+export class Director {
+  readonly log: SpawnRec[] = [];
+  /** Per-unit records for the audio accents (time + instrument). */
+  readonly accents: Array<{ t: number; inst: Inst }> = [];
+  private readonly rng: Rng;
+  private credit = 0;
+  private nextSwarm: number;
+  private nextBuzzer = UNLOCK.buzzer;
+  private nextWall = UNLOCK.wall;
+  private wallId = 0;
+  private forceAmmo = false;
+  private sprinkled = false;
+  private delayed: { unit: Unit; tries: number } | undefined;
+  /** Beats without a batable in range (ammo guarantee). */
+  ammoMiss = 0;
+  private phrase = -1;
+  private gapAngle = 0;
+  private gapUntil = -1;
+  private sectors: number[] = [0];
+  dropped = 0;
+  delays = 0;
 
-/** Blocking rectangles at Puffo's resting row for the fairness validator (all junk solid, puff ignored). */
-export function blocksFor(arrivals: Arrival[], f: Field): Block[] {
-  const out: Block[] = [];
-  for (const a of arrivals) {
-    const pieces = piecesOf(a);
-    if (pieces.length === 0) continue;
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let r = 0;
-    for (const p of pieces) {
-      const pr = (JUNK[p.kind].size * JUNK_HIT_SCALE) / 2;
-      r = Math.max(r, pr);
-      minX = Math.min(minX, a.x + p.dx - pr);
-      maxX = Math.max(maxX, a.x + p.dx + pr);
+  constructor(seed: number) {
+    this.rng = mulberry32(seed * 104729 + 7);
+    this.nextSwarm = UNLOCK.swarm;
+  }
+
+  // ---------------------------------------------------------------- beat hooks
+
+  /** Ammo guarantee (§3.2): during the first 60 s a batable enemy is within 200 px on >= 1 of every 2 beats. */
+  onBeat(w: World, _beat: number): void {
+    if (w.t > AMMO_GUARANTEE_S) return;
+    const p = w.player;
+    let has = false;
+    let rushing = false;
+    let best: Ent | undefined;
+    let bd = 1100;
+    for (const e of w.ents) {
+      if (e.type !== 'enemy' || e.dead) continue;
+      const spec = ENEMY[e.kind];
+      if (spec.bat !== 'yes') continue;
+      const d = Math.hypot(e.x - p.x, e.y - p.y);
+      if (d < AMMO_RANGE) has = true;
+      if (e.rush) rushing = true;
+      if (!e.swarm && !spec.harmless && d < bd) {
+        bd = d;
+        best = e;
+      }
     }
-    const reach = r + HURT_R;
-    const dy = f.restY - f.bandTop;
-    out.push({
-      x0: minX - HURT_R - SAFETY,
-      x1: maxX + HURT_R + SAFETY,
-      t0: a.t + (dy - reach) / a.speed,
-      t1: a.t + (dy + reach) / a.speed,
+    if (has) {
+      this.ammoMiss = 0;
+      return;
+    }
+    this.ammoMiss++;
+    // Rush the nearest batable in; with none around (or a miss streak), also spawn a Mite pair ahead.
+    if (best) best.rush = true;
+    if (!best || (rushing && this.ammoMiss >= 2)) this.forceAmmo = true;
+  }
+
+  /** Stragglers left > 1400 px behind re-enter mostly ahead of a moving Puffo: running away never empties the screen. */
+  recycle(w: World, e: Ent): void {
+    const p = w.player;
+    const moving = Math.hypot(p.vx, p.vy) > 50;
+    const a = moving && this.rng() < RECYCLE_AHEAD
+      ? this.avoidGap(w, Math.atan2(p.vy, p.vx) + (this.rng() - 0.5) * ((AHEAD_ARC_DEG * Math.PI) / 180))
+      : this.angle(w);
+    const pos = edgePoint(w.view, w.camera.x, w.camera.y, w.player.x, w.player.y, a);
+    e.x = pos.x;
+    e.y = pos.y;
+    e.kbx = 0;
+    e.kby = 0;
+    e.heading = Math.atan2(w.player.y - e.y, w.player.x - e.x);
+  }
+
+  // ---------------------------------------------------------------- slots
+
+  onSlot(w: World, t: number, slot: number, bar: number): void {
+    const inst: Inst = slot === 0 && bar % 2 === 0 ? 'crash' : slot % 4 === 0 ? 'kick' : slot % 2 === 0 ? 'snare' : 'hat';
+    const { target, floor } = escalation(t);
+    this.credit = Math.min(this.credit + floor * eighthLength(t + 1e-9), 6);
+    if (this.delayed) {
+      const d = this.delayed;
+      this.delayed = undefined;
+      this.tryUnit(w, t, d.unit, inst, d.tries);
+      return;
+    }
+    if (w.enemyCount >= MAX_ENEMIES - 2) return;
+    const alive = w.alive;
+    const deficit = target - alive;
+    const unit = this.pick(w, t, inst, deficit);
+    if (unit) this.tryUnit(w, t, unit, inst, 0);
+  }
+
+  private pick(w: World, t: number, inst: Inst, deficit: number): Unit | undefined {
+    if (!this.sprinkled && inst === 'hat' && t > 0.2) {
+      this.sprinkled = true;
+      return { u: 'gems' };
+    }
+    if (inst === 'crash' && t >= this.nextSwarm) {
+      this.nextSwarm = t + SWARM_EVERY[0] + this.rng() * (SWARM_EVERY[1] - SWARM_EVERY[0]);
+      return { u: 'swarm' };
+    }
+    if (this.forceAmmo) {
+      this.forceAmmo = false;
+      return { u: 'group', enemy: 'mite', n: 2 };
+    }
+    const want = deficit > 0.5 || this.credit >= 1;
+    const late = t > 240 ? 2 : t > 120 ? 1 : 0;
+    if (inst === 'kick' || inst === 'crash') {
+      // Heavies get first call on the kick, so a passive player still meets the whole roster.
+      if (deficit > 0.5 || this.credit >= 0.3) {
+        const h = this.heavy(w, t);
+        if (h && this.rng() < 0.75) return h;
+      }
+      if (want && deficit >= 2) return { u: 'group', enemy: 'mite', n: Math.min(10, Math.max(2 + late, Math.round(deficit / 3))) };
+      return undefined;
+    }
+    if (!want) return undefined;
+    if (inst === 'snare') {
+      const n = deficit > 0.5
+        ? Math.max(2, Math.min(4 + late * 3, Math.round(2 + deficit / 3 + this.rng() * 1.5)))
+        : Math.max(2, Math.min(4 + late * 2, Math.round(this.credit)));
+      if (t >= UNLOCK.splitter && this.rng() < 0.25) return { u: 'group', enemy: 'splitter', n: Math.max(1, Math.round(n / 2)) };
+      return { u: 'group', enemy: 'mite', n };
+    }
+    // hats
+    if (t >= this.nextBuzzer) {
+      this.nextBuzzer = t + 5 + this.rng() * 4;
+      return { u: 'buzzers', n: randInt(this.rng, 3, 5) };
+    }
+    if (deficit >= 6) return { u: 'group', enemy: 'mite', n: Math.min(6, Math.round(deficit / 4)) };
+    if (deficit >= 3) return { u: 'single', enemy: 'mite' };
+    return undefined;
+  }
+
+  private heavy(w: World, t: number): Unit | undefined {
+    let lobbers = 0;
+    let walls = 0;
+    let chargers = 0;
+    for (const e of w.ents) {
+      if (e.type !== 'enemy' || e.dead) continue;
+      if (e.kind === 'lobber') lobbers++;
+      else if (e.kind === 'charger') chargers++;
+      else if (e.kind === 'brick') walls = Math.max(walls, 1);
+    }
+    const opts: Array<[EnemyKind | 'wall', number]> = [];
+    for (const [k, wgt] of HEAVIES) {
+      if (t < UNLOCK[k]) continue;
+      if (k === 'lobber' && lobbers >= MAX_LOBBERS) continue;
+      if (k === 'charger' && chargers >= 4) continue;
+      if (k === 'wall' && (walls >= MAX_WALLS || t < this.nextWall)) continue;
+      opts.push([k, wgt]);
+    }
+    if (opts.length === 0) return undefined;
+    const total = opts.reduce((a, o) => a + o[1], 0);
+    let r = this.rng() * total;
+    for (const [k, wgt] of opts) {
+      r -= wgt;
+      if (r < 0) {
+        if (k === 'wall') {
+          this.nextWall = t + 25 + this.rng() * 10;
+          return { u: 'wall' };
+        }
+        return { u: 'single', enemy: k };
+      }
+    }
+    return undefined;
+  }
+
+  /** Ahead bias (§3.5): 40 % inside the 120 deg arc ahead of Puffo's velocity, the rest anywhere. */
+  private angle(w: World): number {
+    const p = w.player;
+    if (Math.hypot(p.vx, p.vy) > 50 && this.rng() < AHEAD_SHARE) {
+      return this.avoidGap(w, Math.atan2(p.vy, p.vx) + (this.rng() - 0.5) * ((AHEAD_ARC_DEG * Math.PI) / 180));
+    }
+    // The rest come from this phrase's sectors (waves from a side): scattered singles would block every heading.
+    const phrase = Math.floor(w.beatIndex / 8);
+    if (phrase !== this.phrase) {
+      this.phrase = phrase;
+      this.sectors = [this.rng() * Math.PI * 2];
+      if (this.rng() < 0.5) this.sectors.push(this.sectors[0]! + Math.PI * (0.6 + this.rng() * 0.8));
+    }
+    const base = this.sectors[Math.floor(this.rng() * this.sectors.length)]!;
+    return this.avoidGap(w, base + (this.rng() - 0.5) * ((SECTOR_DEG * Math.PI) / 180));
+  }
+
+  /** For a few seconds after a swarm arc nothing spawns into its open side (the escape gap stays open). */
+  private avoidGap(w: World, a: number): number {
+    if (w.t > this.gapUntil) return a;
+    let d = a - this.gapAngle;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    return Math.abs(d) < Math.PI / 2 ? this.gapAngle + Math.PI + d : a;
+  }
+
+  // ---------------------------------------------------------------- placing units
+
+  private layout(w: World, unit: Unit): Array<{ kind: EnemyKind; x: number; y: number; o?: { wall?: number; wallIdx?: number; swarm?: boolean }; vx?: number; vy?: number; heading?: number }> {
+    const v = w.view;
+    const p = w.player;
+    const cx = w.camera.x;
+    const cy = w.camera.y;
+    const out: ReturnType<Director['layout']> = [];
+    if (unit.u === 'group' || unit.u === 'single') {
+      const n = unit.u === 'group' ? unit.n : 1;
+      const enemy = unit.enemy;
+      const a = this.angle(w);
+      const spread = ENEMY[enemy].size * 1.1;
+      for (let i = 0; i < n; i++) {
+        const off = (i - (n - 1) / 2) * spread;
+        const base = edgePoint(v, cx, cy, p.x, p.y, a, (i % 2) * spread * 0.6);
+        const d = Math.hypot(base.x - p.x, base.y - p.y);
+        const aa = a + off / d;
+        out.push({ kind: enemy, ...edgePoint(v, cx, cy, p.x, p.y, aa, (i % 2) * spread * 0.6) });
+      }
+    } else if (unit.u === 'buzzers') {
+      const a = this.angle(w);
+      const start = edgePoint(v, cx, cy, p.x, p.y, a);
+      const heading = Math.atan2(p.y - start.y, p.x - start.x);
+      for (let i = 0; i < unit.n; i++) {
+        out.push({ kind: 'buzzer', x: start.x - Math.cos(heading) * 72 * i, y: start.y - Math.sin(heading) * 72 * i, heading });
+      }
+    } else if (unit.u === 'swarm') {
+      const n = Math.min(MAX_ENEMIES - w.enemyCount, Math.round(SWARM_MIN + (SWARM_MAX - SWARM_MIN) * Math.max(0, Math.min(1, (w.t - 40) / (SWARM_MAX_AT - 40)))));
+      const open = w.escape().bestAngle;
+      this.gapAngle = open;
+      this.gapUntil = w.t + SWARM_GAP_HOLD;
+      const arc = (SWARM_ARC_DEG * Math.PI) / 180;
+      const mid = open + Math.PI;
+      for (let i = 0; i < n; i++) {
+        const a = mid + ((n === 1 ? 0.5 : i / (n - 1)) - 0.5) * arc;
+        out.push({ kind: 'mite', ...edgePoint(v, cx, cy, p.x, p.y, a, (i % 2) * 30), o: { swarm: true } });
+      }
+    } else if (unit.u === 'wall') {
+      // A line of 6-10 bricks drifting across the view at 70 px/s, with a >= 160 px gap near Puffo's line.
+      const dirs = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
+      const d = dirs[Math.floor(this.rng() * 4)]!;
+      const ux = Math.cos(d);
+      const uy = Math.sin(d);
+      const half = Math.abs(ux) > 0.5 ? v.w / 2 : v.h / 2;
+      const back = Math.max(half + 60 + 40, 440);
+      const ccx = (Math.abs(ux) > 0.5 ? cx : p.x) - ux * back;
+      const ccy = (Math.abs(uy) > 0.5 ? cy : p.y) - uy * back;
+      const n = randInt(this.rng, 6, 10);
+      const size = ENEMY.brick.size;
+      const gapSlots = Math.ceil(WALL_GAP / size);
+      const total = n + gapSlots;
+      const gapAt = randInt(this.rng, 1, n - 1);
+      const id = ++this.wallId;
+      let idx = 0;
+      for (let k = 0; k < total; k++) {
+        if (k >= gapAt && k < gapAt + gapSlots) continue;
+        const off = (k - (total - 1) / 2) * size;
+        out.push({ kind: 'brick', x: ccx - uy * off, y: ccy + ux * off, o: { wall: id, wallIdx: k }, vx: ux * WALL_SPEED, vy: uy * WALL_SPEED });
+        idx++;
+      }
+    }
+    return out;
+  }
+
+  private threatsOf(spots: ReturnType<Director['layout']>): Threat[] {
+    return spots.map((s) => {
+      const spec = ENEMY[s.kind];
+      const r = (spec.size * 0.9) / 2;
+      if (s.kind === 'brick') return { kind: 'line', x: s.x, y: s.y, vx: s.vx ?? 0, vy: s.vy ?? 0, r } as Threat;
+      if (s.kind === 'buzzer') {
+        const h = s.heading ?? 0;
+        return { kind: 'line', x: s.x, y: s.y, vx: Math.cos(h) * spec.speed, vy: Math.sin(h) * spec.speed, r: r + 30 } as Threat;
+      }
+      return { kind: 'seek', x: s.x, y: s.y, r, speed: (s.o?.swarm ? 80 : spec.speed) * ESCAPE_WALKER_MUL } as Threat;
     });
   }
-  return out;
-}
 
-export class Director {
-  readonly arrivals: Arrival[] = [];
-  private readonly rng: Rng;
-  private readonly field: Field;
-  private nextBar = 0;
-  private carry = 0;
-  private blocks: Block[] = [];
-
-  constructor(seed: number, field: Field) {
-    this.rng = mulberry32(seed ^ 0x5eed);
-    this.field = field;
-  }
-
-  /** Schedules whole bars until every arrival up to `t` is known. Returns arrivals added by this call. */
-  scheduleUntil(t: number): Arrival[] {
-    const before = this.arrivals.length;
-    while (barStart(this.nextBar) <= t) this.genBar(this.nextBar++);
-    return this.arrivals.slice(before);
-  }
-
-  private make(t: number, lane: number, kind: ArrivalKind): Arrival {
-    const f = this.field;
-    const e = escalation(t);
-    const spec = kind === 'trio' || kind === 'gems' ? 1 : JUNK[kind].speedMul;
-    const speed = fallSpeed(f, e.fallTime) * spec * e.speedMul;
-    return { t, spawnT: t - (f.bandTop - f.spawnY) / speed, lane, x: f.laneX(lane), kind, speed };
-  }
-
-  private kindForSlot(slot: number, t: number): ArrivalKind {
-    if (slot === 2 || slot === 6) return 'trio';
-    if (slot === 0 || slot === 4) {
-      if (t < CRATES_FROM) return 'pebble';
-      if (t >= IRON_FROM && this.rng() < 0.3) return 'iron';
-      return 'crate';
+  private tryUnit(w: World, t: number, unit: Unit, inst: Inst, tries: number): void {
+    const p = w.player;
+    if (unit.u === 'gems') {
+      const a = Math.hypot(p.vx, p.vy) > 30 ? Math.atan2(p.vy, p.vx) : -Math.PI / 2;
+      for (let i = 0; i < GEM_SPRINKLE; i++) w.dropGems(p.x + Math.cos(a) * (150 + i * 46), p.y + Math.sin(a) * (150 + i * 46), 1);
+      this.accents.push({ t, inst: 'hat' });
+      w.emit({ type: 'spawn', x: p.x, y: p.y, kind: 'gems', inst: 'hat', n: GEM_SPRINKLE });
+      return;
     }
-    return 'pebble';
-  }
-
-  private fair(extra: Arrival[], from: number, to: number): boolean {
-    const recent = this.blocks.filter((b) => b.t1 >= from);
-    const all = recent.concat(blocksFor(extra, this.field));
-    return firstDeadEnd(all, this.field.playerSpan, from, to, SAFE_PLAYER_SPEED) === null;
-  }
-
-  private commit(list: Arrival[]): void {
-    for (const a of list) this.arrivals.push(a);
-    this.blocks = this.blocks.filter((b) => b.t1 >= barStart(this.nextBar) - VALIDATE_BACK - 4);
-    this.blocks.push(...blocksFor(list, this.field));
-  }
-
-  private genBar(b: number): void {
-    const f = this.field;
-    const t0 = barStart(b);
-    const L = barLength(t0);
-    const e8 = L / 8;
-    const mid = Math.floor(f.lanes / 2);
-    const events: Array<{ t: number; kind: ArrivalKind; lane?: number }> = [];
-
-    if (b === 0) {
-      // Storyboard §4: C+0.25 gem sprinkle beside Puffo, first trio in Puffo's lane at the first grid point >= 0.6 s.
-      const first = Math.ceil(FIRST_ARRIVAL / e8 - 1e-9);
-      events.push({ t: t0 + first * e8, kind: 'trio', lane: mid });
-      events.push({ t: t0 + 6 * e8, kind: 'trio' });
-    } else {
-      const want = escalation(t0 + L / 2).rate * L + this.carry;
-      let best = PATTERNS[0]!;
-      let bestErr = Infinity;
-      for (const p of shuffle(this.rng, PATTERNS.slice())) {
-        const err = Math.abs(p.length - want);
-        if (err < bestErr) {
-          best = p;
-          bestErr = err;
-        }
+    const spots = this.layout(w, unit);
+    if (spots.length === 0) return;
+    // Fairness (§3.11): a unit may not take the escape run below 3 (or shrink it when it already is).
+    const before = w.escape();
+    const extra = this.threatsOf(spots);
+    const after = w.escape(extra);
+    // Also judge the unit where walkers will be FORECAST_S later (they converge): spawns that would close the last
+    // escape arc a couple of seconds from now are delayed too.
+    const base = w.threats();
+    const fBefore = escapeArc(p.x, p.y, forecast(base, p.x, p.y));
+    const fAfter = escapeArc(p.x, p.y, forecast([...base, ...extra], p.x, p.y));
+    const fair = (after.ok || after.run >= before.run) && (fAfter.ok || fAfter.run >= fBefore.run);
+    if (!fair) {
+      if (tries + 1 >= MAX_DELAY_SLOTS) this.dropped++;
+      else {
+        this.delays++;
+        this.delayed = { unit, tries: tries + 1 };
       }
-      this.carry = want - best.length;
-      for (const slot of best) events.push({ t: t0 + slot * e8, kind: this.kindForSlot(slot, t0 + slot * e8) });
+      return;
     }
-
-    const from = t0 - VALIDATE_BACK;
-    const to = t0 + L + VALIDATE_FWD;
-    const lanes = [...Array(f.lanes).keys()];
-    let placed: Arrival[] | null = null;
-    for (let attempt = 0; attempt < 10 && !placed; attempt++) {
-      const list: Arrival[] = [];
-      let prevLane = -9;
-      for (const ev of events) {
-        let lane = ev.lane ?? Math.floor(this.rng() * f.lanes);
-        if (ev.lane === undefined && Math.abs(lane - prevLane) < 1) lane = (lane + 2 + Math.floor(this.rng() * (f.lanes - 3))) % f.lanes;
-        prevLane = lane;
-        list.push(this.make(ev.t, lane, ev.kind));
+    let n = 0;
+    for (const s of spots) {
+      const e = w.spawnEnemy(s.kind, s.x, s.y, s.o);
+      if (!e) break;
+      if (s.vx !== undefined) {
+        e.vx = s.vx;
+        e.vy = s.vy ?? 0;
       }
-      if (this.fair(list, from, to)) placed = list;
+      if (s.heading !== undefined) e.heading = s.heading;
+      e.ox = s.x;
+      e.oy = s.y;
+      n++;
+      w.stats.spawned++;
+      this.log.push({
+        t, kind: s.kind, unit: unit.u, inst, x: s.x, y: s.y, px: p.x, py: p.y,
+        inView: inView(w.view, w.camera.x, w.camera.y, s.x, s.y), dist: Math.hypot(s.x - p.x, s.y - p.y),
+      });
     }
-    if (!placed) {
-      // Greedy fallback: place one by one; an event with no fair lane is dropped (never breaks fairness).
-      placed = [];
-      for (const ev of events) {
-        for (const lane of ev.lane !== undefined ? [ev.lane] : shuffle(this.rng, lanes)) {
-          const cand = this.make(ev.t, lane, ev.kind);
-          if (this.fair([...placed, cand], from, to)) {
-            placed.push(cand);
-            break;
-          }
-        }
-      }
+    if (n === 0) return;
+    if (this.log.length > 4000) this.log.splice(0, 2000);
+    this.credit = Math.max(-1, this.credit - n);
+    this.accents.push({ t, inst });
+    if (this.accents.length > 400) this.accents.splice(0, 200);
+    if (unit.u === 'swarm') {
+      // The open side faces clear space and holds a gem trail as a lure (§3.3).
+      const open = Math.atan2(p.y - first0(spots).y, p.x - first0(spots).x);
+      for (let i = 0; i < 4; i++) w.dropGems(p.x + Math.cos(open) * (170 + i * 120), p.y + Math.sin(open) * (170 + i * 120), 1);
     }
-
-    // Hat sprinkle: gems beside a hazard lane on a free off-beat 8th (risk next to reward, R28).
-    const used = new Set(placed.map((a) => Math.round((a.t - t0) / e8)));
-    const free = [1, 3, 5, 7].filter((s) => !used.has(s));
-    const sprinkle: Arrival[] = [];
-    if (b === 0) sprinkle.push(this.make(t0 + e8, mid + 1, 'gems'));
-    else if (free.length > 0 && placed.length > 0) {
-      const ref = placed[Math.floor(this.rng() * placed.length)]!;
-      const side = this.rng() < 0.5 ? -1 : 1;
-      let lane = ref.lane + side;
-      if (lane < 0 || lane >= f.lanes) lane = ref.lane - side;
-      sprinkle.push(this.make(t0 + free[Math.floor(this.rng() * free.length)]! * e8, lane, 'gems'));
-    }
-    const all = [...sprinkle, ...placed].sort((a, c) => a.t - c.t);
-    this.commit(all);
+    const first = spots[0]!;
+    w.emit({ type: unit.u === 'swarm' ? 'swarm' : 'spawn', x: first.x, y: first.y, kind: first.kind, inst, n });
   }
 }
-

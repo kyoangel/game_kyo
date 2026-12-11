@@ -1,31 +1,39 @@
 import { describe, expect, it } from 'vitest';
-import { BOTS, median, runBot, type BotRun } from './bots.ts';
+import { BOTS, median, runBot } from './bots.ts';
 
-const SEEDS = Array.from({ length: 16 }, (_, i) => i + 1);
-const MAX_T = 900;
+/**
+ * G1 bot gate (spec §8, headless, audio off). The full 32-seed numbers live in the plan's gate report
+ * (`node games/puffback/scripts/bots.ts 32 600`); here a smaller sample guards against regressions.
+ */
+describe('G1 bots: identity + novice', { timeout: 120_000 }, () => {
+  it('identity (§3.0): a never-puffing bot kills <= 5 % of what the puff bot kills (same seeds, same time)', () => {
+    let good = 0;
+    let never = 0;
+    for (let s = 1; s <= 6; s++) {
+      good += runBot(BOTS.good, s, { maxT: 120, god: true }).stats.kills;
+      never += runBot(BOTS.nopuff, s, { maxT: 120, god: true }).stats.kills;
+    }
+    console.log(`[puffback identity] 6 seeds x 120 s: puff bot ${good} kills, never-puff bot ${never} kills`);
+    expect(good).toBeGreaterThan(200);
+    expect(never).toBeLessThanOrEqual(good * 0.05);
+  });
 
-describe('G0 bot gate (headless sim, audio off)', () => {
-  const runs: Record<string, BotRun[]> = {};
-  for (const key of ['novice', 'good', 'nopuff'] as const) runs[key] = SEEDS.map((s) => runBot(BOTS[key], s, { maxT: MAX_T }));
-  const med = (k: string) => median(runs[k]!.map((r) => r.survival));
-  const ppm = (k: string) => median(runs[k]!.map((r) => r.puffsPerMin));
-  console.log(
-    `[puffback bots] seeds 1-${SEEDS.length}, cap ${MAX_T}s | novice median ${med('novice').toFixed(1)}s | ` +
-      `good(puff) median ${med('good').toFixed(1)}s, ${ppm('good').toFixed(1)} puffs/min | nopuff median ${med('nopuff').toFixed(1)}s | ` +
-      `ratio ${(med('good') / med('nopuff')).toFixed(2)}`,
-  );
+  it('novice run lands near 60-150 s; the puff bot puffs >= 6 / min (R13)', () => {
+    const nov = [];
+    for (let s = 1; s <= 12; s++) nov.push(runBot(BOTS.novice, s, { maxT: 400 }).survival);
+    const g = runBot(BOTS.good, 3, { maxT: 120, god: true });
+    console.log(`[puffback novice] median ${median(nov).toFixed(1)} s; good puffs/min ${g.puffsPerMin.toFixed(1)}`);
+    expect(median(nov)).toBeGreaterThanOrEqual(45);
+    expect(median(nov)).toBeLessThanOrEqual(180);
+    expect(g.puffsPerMin).toBeGreaterThanOrEqual(6);
+  });
 
-  it('the puff bot puffs >= 6 times per minute (R13)', () => {
-    expect(ppm('good')).toBeGreaterThanOrEqual(6);
-  });
-  it('the puff bot median run beats the no-puff bot by >= 25 % (puff is not dominated)', () => {
-    expect(med('good')).toBeGreaterThanOrEqual(1.25 * med('nopuff'));
-  });
-  it('runs end: the no-puff bot dies before the cap on most seeds (the comparison is not a tie at the cap)', () => {
-    expect(runs.nopuff!.filter((r) => r.survival < MAX_T).length).toBeGreaterThanOrEqual(SEEDS.length - 2);
-  });
-  it('novice bot lands in the 60-150 s window (spec §3.10 target, report only beyond +/-50 %)', () => {
-    expect(med('novice')).toBeGreaterThan(30);
-    expect(med('novice')).toBeLessThan(225);
+  it('<= 300 gem pickups in a 5-min good run, >= 3 chains of >= 10 kills by 3:00', () => {
+    const runs = [1, 2, 3].map((s) => runBot(BOTS.good, s, { maxT: 300, god: true }));
+    for (const r of runs) {
+      expect(r.pickups300).toBeLessThanOrEqual(330);
+      expect(r.chains180).toBeGreaterThanOrEqual(3);
+    }
+    expect(median(runs.map((r) => r.pickups300))).toBeLessThanOrEqual(300);
   });
 });

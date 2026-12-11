@@ -1,100 +1,153 @@
 import {
-  BALL_R_PER_SQRT_MASS, BAT_AIM_CLAMP_DEG, BAT_AIM_DEG_PER_VX, BAT_CONTACT_DEG, BAT_SPEED, BAT_SPEED_PER_MASS,
-  BLOOM_THRESHOLDS, COMBO_DECAY, GEM_GRAVITY, GEM_MAGNET_R, GEM_MAGNET_SPEED, GEM_MAX_FALL, GEM_PICKUP_R, GEM_SIZE,
-  GEM_SPRINKLE, HEARTS, HITSTOP_BASE_MS, HITSTOP_MAX_MS, HITSTOP_PER_MASS_MS, HURT_R, IFRAMES, JUNK, JUNK_HIT_SCALE,
-  KEY_ACCEL_TIME, KEY_STOP_TIME, KEY_TOP_SPEED, LAUNCH_SPEED, MASS_CAP, MAX_CHUNKS, MAX_ENTITIES, ORBIT_BASE_S,
-  ORBIT_MAX_S, ORBIT_PER_MASS_S, ORBIT_R, ORBIT_RAD_S, PROJECTILE_MIN_SPEED, PUFF_COOLDOWN, PUFF_RADIUS, PUFF_WINDOW,
-  SHAKE_BASE, SHAKE_PER_MASS, SIM_DT, STICK_MASS_SLACK, STICK_SLOWDOWN, STUN_TIME, WRECKER_MIN_MASS,
-  WRECKER_RETURN_SPEED, GRAZE_PX, type JunkKind,
+  AMMO_RUSH_SPEED, AMMO_RUSH_STOP, BALL_HIT_COOLDOWN, BALL_R_PER_SQRT_MASS, BAT_AIM_BEND_DEG, BAT_AIM_CONE_DEG,
+  BAT_AIM_RANGE, BAT_INHERIT, BAT_SPEED, BAT_SPEED_PER_MASS, BATTED_BOMB_RADIUS, BEETLE_FUSE, BEETLE_FUSE_RANGE,
+  BLOOM_THRESHOLDS, BOMB_DMG, BOMB_RADIUS, BOOMERANG_BONUS_S, BRUTE_KNOCK, BUZZER_AMP, BUZZER_WAVE_HZ, CHARGER_DASH,
+  CHARGER_DASH_SPEED, CHARGER_DIZZY, CHARGER_LINE_SEP_DEG, CHARGER_MAX, CHARGER_MAX_WINDING, CHARGER_WIND,
+  COMBO_DECAY, CONTACT_KNOCK, CRAB_SIDESTEP, DMG_PER_MASS, DRAG_CAP, DRAG_GAIN, ENEMY, ESCAPE_WALKER_MUL, ENEMY_HIT_SCALE, FRAGMENT_RANGE,
+  FRAGMENT_SPEED, GEM_ABSORB_R, GEM_CAP, GEM_COALESCE_R, GEM_HOMING_AGE, GEM_MAGNET_R, GEM_MAGNET_SPEED, GEM_MERGE_R, GEM_PICKUP_R, GEM_SETTLE, GRAZE_IN,
+  GRAZE_OUT, GRAZE_REPEAT, HASH_CELL, HEARTS, HEART_POD_CHANCE, HEAVY_FRAGMENTS, HEAVY_PIERCE, HITSTOP_BASE_MS,
+  HITSTOP_MAX_MS, HITSTOP_PER_MASS_MS, HOP_AMP, HOP_BASE, HURT_R, IFRAMES, KEY_ACCEL_TIME, KEY_STOP_TIME,
+  KEY_TOP_SPEED, KNOCK_PX, LADDER_GAP, LATE_FROM, LATE_SPEEDUP_CAP, LATE_SPEEDUP_PER_MIN, LAUNCH_DMG_MUL,
+  LAUNCH_RANGE, LAUNCH_SEEK_RANGE, LAUNCH_SPEED, LOB_FLIGHT, LOBBER_HOLD, MAGNET_STEP, MAX_CHUNKS, MAX_ENEMIES,
+  MAX_ENTITIES, MINE_DMG, MINE_EVERY, MINE_FUSE, MINE_RADIUS, NONBAT_BOUNCE_KEEP, ORBIT_MAX_S, ORBIT_R, ORBIT_RAD_S,
+  PEA_RANGE, PEA_RATE, PEA_SPEED, PEA_STUN, POD_BURST_AFTER, POD_FIRST_XP, POD_IDLE_COMBO, POD_LIFE, POD_R, POD_RING,
+  POD_SHOCK_PX, POD_SHOCK_R, POD_XP_GROWTH, POD_XP_MIN_STEP, POINTER_DEAD, POINTER_RANGE, POINTER_SPEED,
+  PROJ_RANGE, PROJECTILE_MIN_SPEED, PUFF_WINDOW, RECYCLE_DIST, SEEK_TURN, SEPARATION_PX, SHAKE_BASE, SHAKE_PER_MASS,
+  SHELL_SIT, SIM_DT, SMASH_AT, SMASH_HITSTOP_MS, SMASH_SHAKE, SPIKE_RANGE, SPIKE_SPEED, SPIKER_TURN, SPIKES,
+  STICK_MASS_SLACK, STICK_SLOWDOWN, STUN_TIME, SWARM_SPEED, THUNDER_DMG, THUNDER_RANGE, THUNDER_TARGETS,
+  WHIFF_COOLDOWN, WRECKER_LIFE_MAX, WRECKER_MIN_MASS, WRECKER_RETURN_SPEED, type EnemyKind,
 } from '../tuning.ts';
-import { barLength } from './beat.ts';
-import { Director, piecesOf, type Arrival } from './director.ts';
-import { makeField, type Field, type Orientation } from './field.ts';
+import { barAt, barLength, barStart, bpmAt, eighthLength } from './beat.ts';
+import { Director } from './director.ts';
+import { escapeArc, type EscapeResult, type Threat } from './fairness.ts';
+import { burstSplit, killSplit } from './gems.ts';
 import { mulberry32, type Rng } from './rng.ts';
+import { SpatialHash } from './spatial.ts';
+import { emptyLevels, makeOffer, massCap, orbitMax, orbitTime, puffCooldown, puffRadius, type Levels, type UpgradeId } from './upgrades.ts';
+import { Camera, makeView, type Orientation, type View } from './view.ts';
 
 /**
- * PUFFBACK pure simulation: fixed dt, seeded RNG, no Phaser. Scenes feed SimInput and render `ents`;
- * bots and vitest drive the same class headless.
+ * PUFFBACK pure simulation (arena, spec §3): fixed dt, seeded RNG, no Phaser. The scene feeds SimInput and renders
+ * `ents`; bots and vitest drive the same class headless. World coordinates are unbounded floats, Puffo starts at 0,0.
  */
 export interface WorldOptions {
   seed: number;
   mode?: Orientation;
-  /** Beat-quantised rain from the Director (default true). */
-  rain?: boolean;
-  /** Hits are ignored (attract mode, stress mode, tests). */
+  /** Beat-quantised director spawns (default true). */
+  director?: boolean;
+  /** The 3 opening Mites at 300 px (default = director). */
+  opening?: boolean;
+  /** Hits are ignored (attract mode, stress, tests). */
   god?: boolean;
-  /** Keeps the field topped up to MAX_ENTITIES junk (perf probe). Implies god. */
+  /** Keeps 160 enemies steering around Puffo (perf probe). Implies god. */
   stress?: boolean;
 }
 
 export interface SimInput {
-  /** Absolute target for mouse-follow / relative drag; moved toward at most maxSpeed px/s (default: instant). */
-  tx?: number;
-  ty?: number;
-  maxSpeed?: number;
-  /** Keyboard axes in [-1, 1]; take priority over the target. */
+  /** Keyboard axes in [-1, 1]. */
   kx?: number;
   ky?: number;
-  /** Edge-triggered: a tap happened since the last step. */
+  /** Touch drag: finger delta since the last step (logical px). */
+  dx?: number;
+  dy?: number;
+  /** Pointer joystick: pointer offset from Puffo on screen (logical px). */
+  mx?: number;
+  my?: number;
+  /** Edge-triggered puff. */
   puff?: boolean;
 }
 
-export type EntType = 'junk' | 'gem' | 'ball';
-export type BallState = 'fly' | 'return' | 'orbit';
+export type EntType = 'enemy' | 'ball' | 'gem' | 'pod' | 'mine' | 'spike' | 'pea' | 'lob';
+export type BallState = 'fly' | 'return' | 'orbit' | 'launch' | 'boomerang';
+export type PodKind = UpgradeId | 'heart';
 
 export interface Chunk {
-  kind: JunkKind;
+  kind: EnemyKind;
   ang: number;
 }
 
 export interface Ent {
   id: number;
   type: EntType;
-  kind: JunkKind | 'gem';
+  kind: EnemyKind;
   x: number;
   y: number;
   vx: number;
   vy: number;
-  /** Hit radius. */
+  /** Knockback velocity (decays). */
+  kbx: number;
+  kby: number;
   r: number;
   mass: number;
+  hp: number;
+  dead: boolean;
+  born: number;
+  /** Sim time the Wrecker formed. */
+  formed: number;
+  // --- enemy AI
+  state: string;
+  aiT: number;
   stun: number;
-  /** Closest hurtbox-edge distance seen while approaching (graze). */
-  nearMin: number;
-  grazed: boolean;
-  /** Beat-grid arrival time (scheduled junk only). */
-  arriveAt?: number;
-  /** Shadow lead time (s). */
-  shadow: number;
-  /** Gems: true = falls with the rain (no gravity). */
-  rain: boolean;
+  heading: number;
+  tx: number;
+  ty: number;
+  ox: number;
+  oy: number;
+  swarm: boolean;
+  rush: boolean;
+  fuse: number;
+  owner: number;
+  wall: number;
+  wallIdx: number;
+  /** Sim time of the last hit (render flash/squash). */
+  hitAt: number;
+  hitCool: number;
+  grazeIn: boolean;
+  grazeNext: number;
+  // --- ball
   ballState: BallState;
-  launched: boolean;
+  travel: number;
   orbitLeft: number;
   orbitAng: number;
   chunks: Chunk[];
-  /** Spin for rendering. */
   spin: number;
-  dead: boolean;
+  pierce: number;
+  bombs: number;
+  bomb: boolean;
+  fragment: boolean;
+  // --- gem / pod / misc
+  value: number;
+  age: number;
+  upgrade: PodKind;
+  group: number;
+  burstAt: number;
+  range: number;
 }
 
 export type SimEventType =
-  | 'puff' | 'whiff' | 'bat' | 'stick' | 'bounce' | 'shatter' | 'wrecker' | 'launch' | 'burst' | 'gem' | 'graze'
-  | 'hit' | 'death' | 'bloomUp' | 'bloomDown';
+  | 'puff' | 'whiff' | 'bat' | 'knock' | 'stick' | 'bounce' | 'shatter' | 'kill' | 'smash' | 'wrecker' | 'launch'
+  | 'boomerang' | 'burst' | 'gem' | 'graze' | 'hit' | 'death' | 'bloomUp' | 'bloomDown' | 'spawn' | 'swarm'
+  | 'topple' | 'backfire' | 'explode' | 'fuse' | 'windup' | 'dash' | 'lob' | 'land' | 'podDrop' | 'podLand'
+  | 'podTake' | 'podBurst' | 'thunder' | 'mine' | 'pea' | 'damage' | 'beat' | 'hop';
 
 export interface SimEvent {
   type: SimEventType;
   t: number;
   x: number;
   y: number;
+  id?: number;
   mass?: number;
-  kind?: JunkKind | 'gem';
+  kind?: string;
   n?: number;
   level?: number;
-  /** 0..1, 1 = closest graze. */
   close?: number;
   hitstopMs?: number;
   shake?: number;
+  x2?: number;
+  y2?: number;
+  r?: number;
+  /** Spawn instrument: crash / kick / snare / hat (§3.5). */
+  inst?: string;
 }
 
 export interface Player {
@@ -105,24 +158,41 @@ export interface Player {
   kvx: number;
   kvy: number;
   hearts: number;
+  maxHearts: number;
   iframes: number;
-  /** Puff window left (s). */
   puffT: number;
   cooldown: number;
-  /** A ball was batted during the current window. */
+  /** The current puff touched something (bat, knock, launch, pod). */
   puffHit: boolean;
+  /** Sim time of the last puff (identity rule §3.0). */
+  lastPuff: number;
 }
 
 export interface WorldStats {
   puffs: number;
+  whiffs: number;
   bats: number;
   sticks: number;
+  kills: number;
+  envKills: number;
   wreckers: number;
   launches: number;
-  gems: number;
+  pickups: number;
+  gemValue: number;
   grazes: number;
   hits: number;
   maxCombo: number;
+  maxLadder: number;
+  /** Times (s) at which a kill ladder reached 10. */
+  chain10: number[];
+  pods: number;
+  podsIdle: number;
+  topples: number;
+  backfires: number;
+  peaHits: number;
+  mines: number;
+  spawned: number;
+  maxOnScreen: number;
 }
 
 export function bloomLevel(combo: number): number {
@@ -132,102 +202,178 @@ export function bloomLevel(combo: number): number {
 }
 
 const DEG = Math.PI / 180;
+const KB_DECAY = 0.85;
+const CARCASS_LIFE = 25;
+
+function angDiff(a: number, b: number): number {
+  let d = a - b;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
 
 export class World {
-  readonly field: Field;
+  view: View;
   readonly opts: WorldOptions;
   readonly director: Director;
+  readonly camera = new Camera();
   readonly player: Player;
   readonly ents: Ent[] = [];
-  readonly stats: WorldStats = { puffs: 0, bats: 0, sticks: 0, wreckers: 0, launches: 0, gems: 0, grazes: 0, hits: 0, maxCombo: 0 };
+  readonly stats: WorldStats = {
+    puffs: 0, whiffs: 0, bats: 0, sticks: 0, kills: 0, envKills: 0, wreckers: 0, launches: 0, pickups: 0, gemValue: 0,
+    grazes: 0, hits: 0, maxCombo: 0, maxLadder: 0, chain10: [], pods: 0, podsIdle: 0, topples: 0, backfires: 0,
+    peaHits: 0, mines: 0, spawned: 0, maxOnScreen: 0,
+  };
+  levels: Levels = emptyLevels();
   t = 0;
   combo = 0;
   comboIdle = 0;
   bloom = 0;
   bloomVis = 0;
+  ladder = 0;
+  lastKillT = -99;
+  xp = 0;
+  nextPodXp = POD_FIRST_XP;
+  podStep = POD_FIRST_XP;
+  podOffers = 0;
   dead = false;
   deathT = 0;
+  god: boolean;
+  enemyCount = 0;
+  /** Beat pulse 1 -> 0 over each beat (walker hop). */
+  pulse = 1;
+  beatIndex = -1;
   private readonly rng: Rng;
   private events: SimEvent[] = [];
-  private pending: Arrival[] = [];
   private nextId = 1;
-  /** Hits are ignored (attract, stress, tests). */
-  god: boolean;
+  private nextSlotT = 0;
+  private slotIdx = 0;
+  private podDue = false;
+  private podGroup = 0;
+  private puffTouched = new Set<number>();
+  private peaT = 0;
+  private hash = new SpatialHash(HASH_CELL);
+  private hashEnts: Ent[] = [];
 
   constructor(opts: WorldOptions) {
     this.opts = opts;
-    this.field = makeField(opts.mode ?? 'portrait');
-    this.director = new Director(opts.seed, this.field);
+    this.view = makeView(opts.mode ?? 'portrait');
     this.rng = mulberry32(opts.seed * 7919 + 13);
+    this.director = new Director(opts.seed);
     this.god = !!(opts.god || opts.stress);
     this.player = {
-      x: this.field.w / 2, y: this.field.restY, vx: 0, vy: 0, kvx: 0, kvy: 0,
-      hearts: HEARTS, iframes: 0, puffT: 0, cooldown: 0, puffHit: false,
+      x: 0, y: 0, vx: 0, vy: 0, kvx: 0, kvy: 0, hearts: HEARTS, maxHearts: HEARTS, iframes: 0, puffT: 0, cooldown: 0,
+      puffHit: false, lastPuff: -99,
+    };
+    this.camera.snap(0, 0);
+    if (opts.opening ?? opts.director !== false) {
+      // C+0: 3 Pebble Mites wobble 300 px away (spec §4); they predate control, so the spawn rules do not apply.
+      for (let i = 0; i < 3; i++) {
+        const a = -Math.PI / 2 + (i - 1) * 0.55;
+        this.spawnEnemy('mite', Math.cos(a) * 300, Math.sin(a) * 300);
+      }
+    }
+  }
+
+  setView(mode: Orientation): void {
+    this.view = makeView(mode);
+  }
+
+  get rand(): Rng {
+    return this.rng;
+  }
+
+  // ---------------------------------------------------------------- allocation
+
+  private blank(type: EntType, kind: EnemyKind, x: number, y: number, r: number): Ent {
+    return {
+      id: this.nextId++, type, kind, x, y, vx: 0, vy: 0, kbx: 0, kby: 0, r, mass: 0, hp: 0, dead: false, born: this.t, formed: this.t,
+      state: 'walk', aiT: 0, stun: 0, heading: 0, tx: 0, ty: 0, ox: x, oy: y, swarm: false, rush: false, fuse: -1,
+      owner: 0, wall: 0, wallIdx: 0, hitAt: -99, hitCool: 0, grazeIn: false, grazeNext: 0, ballState: 'fly',
+      travel: 0, orbitLeft: 0, orbitAng: 0, chunks: [], spin: 0, pierce: 0, bombs: 0, bomb: false, fragment: false,
+      value: 0, age: 0, upgrade: 'bigpuff', group: 0, burstAt: 0, range: 0,
     };
   }
 
-  // ---------------------------------------------------------------- spawning
-
-  private alloc(type: EntType, kind: JunkKind | 'gem', x: number, y: number, vx: number, vy: number, r: number): Ent | undefined {
+  private alloc(type: EntType, kind: EnemyKind, x: number, y: number, r: number): Ent | undefined {
     if (this.ents.length >= MAX_ENTITIES) return undefined;
-    const e: Ent = {
-      id: this.nextId++, type, kind, x, y, vx, vy, r, mass: 0, stun: 0, nearMin: Infinity, grazed: false,
-      shadow: 0, rain: false, ballState: 'fly', launched: false, orbitLeft: 0, orbitAng: 0, chunks: [], spin: 0, dead: false,
-    };
+    const e = this.blank(type, kind, x, y, r);
     this.ents.push(e);
     return e;
   }
 
-  spawnJunk(kind: JunkKind, x: number, y: number, vy: number, arriveAt?: number): Ent | undefined {
-    const spec = JUNK[kind];
-    const e = this.alloc('junk', kind, x, y, 0, vy, (spec.size * JUNK_HIT_SCALE) / 2);
+  spawnEnemy(kind: EnemyKind, x: number, y: number, o: { wall?: number; wallIdx?: number; swarm?: boolean } = {}): Ent | undefined {
+    if (this.enemyCount >= MAX_ENEMIES) return undefined;
+    const spec = ENEMY[kind];
+    const e = this.alloc('enemy', kind, x, y, (spec.size * ENEMY_HIT_SCALE) / 2);
     if (!e) return undefined;
+    this.enemyCount++;
     e.mass = spec.mass;
-    e.shadow = spec.shadow;
-    e.arriveAt = arriveAt;
-    e.spin = (this.rng() - 0.5) * 2;
+    e.hp = spec.hp;
+    e.heading = Math.atan2(this.player.y - y, this.player.x - x);
+    e.spin = this.rng() * Math.PI * 2;
+    e.wall = o.wall ?? 0;
+    e.wallIdx = o.wallIdx ?? 0;
+    e.swarm = !!o.swarm;
+    e.aiT = this.rng() * 2;
+    if (kind === 'brick' || kind === 'buzzer') e.state = 'line';
     return e;
   }
 
-  spawnGem(x: number, y: number, vx: number, vy: number, rain = false): Ent | undefined {
-    const e = this.alloc('gem', 'gem', x, y, vx, vy, GEM_SIZE / 2);
-    if (e) e.rain = rain;
-    return e;
-  }
-
-  /** Turns junk into a friendly projectile (bat, tests). */
+  /** Turns an enemy into a friendly projectile (bat, tests). */
   makeBall(e: Ent, vx: number, vy: number): void {
+    if (e.type === 'enemy') this.enemyCount--;
     e.type = 'ball';
     e.vx = vx;
     e.vy = vy;
+    e.kbx = 0;
+    e.kby = 0;
     e.ballState = 'fly';
-    e.launched = false;
+    e.travel = 0;
     e.stun = 0;
-    if (e.chunks.length === 0) e.chunks.push({ kind: e.kind as JunkKind, ang: 0 });
+    e.born = this.t;
+    e.bomb = e.kind === 'beetle';
+    if (e.chunks.length === 0) e.chunks.push({ kind: e.kind, ang: 0 });
     e.r = Math.max(e.r, BALL_R_PER_SQRT_MASS * Math.sqrt(e.mass));
   }
 
-  /** Spawned before this step's move, so the position is set for t - dt: the move lands it exactly on schedule. */
-  private spawnArrival(a: Arrival, dt: number): void {
-    const y = this.field.bandTop - a.speed * (a.t - (this.t - dt));
-    if (a.kind === 'gems') {
-      for (let i = 0; i < GEM_SPRINKLE; i++) this.spawnGem(a.x, y - i * 44, 0, a.speed, true);
-      return;
-    }
-    for (const p of piecesOf(a)) this.spawnJunk(p.kind, a.x + p.dx, y, a.speed, a.t);
+  /** Drops `value` worth of gems at (x, y): the fewest gems, merged into a nearby gem, capped at 40 live (§3.7). */
+  dropGems(x: number, y: number, value: number, split: 'kill' | 'burst' = 'kill'): void {
+    const parts = split === 'kill' ? killSplit(value) : burstSplit(value / 2);
+    for (const v of parts) this.addGem(x + (this.rng() - 0.5) * 30, y + (this.rng() - 0.5) * 30, v);
   }
 
-  private burstGems(x: number, y: number, n: number): void {
-    const cx = Math.min(this.field.w - 20, Math.max(20, x));
-    const cy = Math.max(30, Math.min(this.field.h - 30, y));
-    for (let i = 0; i < n; i++) {
-      this.spawnGem(cx, cy, (this.rng() - 0.5) * 440, -100 - this.rng() * 260);
+  private addGem(x: number, y: number, value: number): void {
+    let near: Ent | undefined;
+    let nd = Infinity;
+    let live = 0;
+    for (const g of this.ents) {
+      if (g.type !== 'gem' || g.dead) continue;
+      live++;
+      const d = Math.hypot(g.x - x, g.y - y);
+      if (d < nd) {
+        nd = d;
+        near = g;
+      }
     }
+    if (near && (nd < GEM_MERGE_R || live >= GEM_CAP)) {
+      near.value += value;
+      return;
+    }
+    const g = this.alloc('gem', 'mite', x, y, 12);
+    if (!g) {
+      if (near) near.value += value;
+      return;
+    }
+    g.value = value;
+    const a = this.rng() * Math.PI * 2;
+    g.vx = Math.cos(a) * 160;
+    g.vy = Math.sin(a) * 160;
   }
 
   // ---------------------------------------------------------------- events / state
 
-  private emit(e: Omit<SimEvent, 't'>): void {
+  emit(e: Omit<SimEvent, 't'>): void {
     this.events.push({ ...e, t: this.t });
   }
 
@@ -237,17 +383,50 @@ export class World {
     return out;
   }
 
-  private bumpCombo(): void {
-    this.combo++;
+  private bumpCombo(n = 1): void {
+    this.combo += n;
     this.comboIdle = 0;
     if (this.combo > this.stats.maxCombo) this.stats.maxCombo = this.combo;
   }
 
   get wrecker(): Ent | undefined {
-    return this.ents.find((e) => e.type === 'ball' && !e.launched && (e.ballState === 'orbit' || e.ballState === 'return'));
+    for (const e of this.ents) if (e.type === 'ball' && !e.dead && e.ballState !== 'fly') return e;
+    return undefined;
   }
 
-  /** Compact state for determinism checks and the e2e hook. */
+  get overpuff(): boolean {
+    return this.bloom >= 4;
+  }
+
+  get puffRadius(): number {
+    return puffRadius(this.levels, this.overpuff);
+  }
+
+  get puffCooldown(): number {
+    return puffCooldown(this.levels, this.overpuff);
+  }
+
+  get lateMul(): number {
+    return this.t > LATE_FROM ? 1 + Math.min(LATE_SPEEDUP_CAP, (LATE_SPEEDUP_PER_MIN * (this.t - LATE_FROM)) / 60) : 1;
+  }
+
+  /** Alive hostile enemies (carcasses excluded): what the director tops up. */
+  get alive(): number {
+    let n = 0;
+    for (const e of this.ents) if (e.type === 'enemy' && !e.dead && !ENEMY[e.kind].harmless) n++;
+    return n;
+  }
+
+  onScreen(): number {
+    const v = this.view;
+    let n = 0;
+    for (const e of this.ents) {
+      if (e.type !== 'enemy' || e.dead) continue;
+      if (Math.abs(e.x - this.camera.x) <= v.w / 2 && Math.abs(e.y - this.camera.y) <= v.h / 2) n++;
+    }
+    return n;
+  }
+
   snapshot(): Record<string, unknown> {
     return {
       t: Math.round(this.t * 1000) / 1000,
@@ -257,85 +436,175 @@ export class World {
       combo: this.combo,
       bloom: this.bloom,
       ents: this.ents.length,
-      stats: { ...this.stats },
+      stats: { ...this.stats, chain10: this.stats.chain10.length },
       dead: this.dead,
     };
+  }
+
+  // ---------------------------------------------------------------- threats (fairness §3.11)
+
+  threats(): Threat[] {
+    const out: Threat[] = [];
+    for (const e of this.ents) {
+      if (e.dead) continue;
+      if (e.type === 'lob') {
+        const left = Math.max(0, e.burstAt - this.t);
+        out.push({ kind: 'zone', x: e.tx, y: e.ty, r: ENEMY.shell.size * 0.45, from: left, to: left + SHELL_SIT });
+        continue;
+      }
+      if (e.type !== 'enemy') continue;
+      const spec = ENEMY[e.kind];
+      if (spec.harmless) continue;
+      const delay = e.stun;
+      if (e.kind === 'charger' && (e.state === 'wind' || e.state === 'dash')) {
+        const a = Math.atan2(e.ty - e.oy, e.tx - e.ox);
+        const wait = e.state === 'wind' ? e.aiT : 0;
+        const dur = e.state === 'wind' ? CHARGER_DASH : e.aiT;
+        out.push({ kind: 'line', x: e.x, y: e.y, vx: Math.cos(a) * CHARGER_DASH_SPEED, vy: Math.sin(a) * CHARGER_DASH_SPEED, r: e.r, delay: wait, dur });
+      } else if (e.kind === 'charger' && e.state === 'dizzy') {
+        out.push({ kind: 'line', x: e.x, y: e.y, vx: 0, vy: 0, r: e.r });
+      } else if (e.kind === 'buzzer' || e.kind === 'brick' || (e.kind === 'shell' && e.state === 'roll')) {
+        out.push({ kind: 'line', x: e.x, y: e.y, vx: e.vx, vy: e.vy, r: e.kind === 'buzzer' ? e.r + BUZZER_AMP * 0.5 : e.r, delay });
+      } else if (e.kind === 'shell') {
+        out.push({ kind: 'seek', x: e.x, y: e.y, r: e.r, speed: spec.speed, delay: Math.max(delay, e.aiT) });
+      } else {
+        const sp = e.swarm ? SWARM_SPEED : spec.speed * this.lateMul;
+        out.push({ kind: 'seek', x: e.x, y: e.y, r: e.r, speed: sp * ESCAPE_WALKER_MUL, delay });
+      }
+      if (e.kind === 'beetle' && e.fuse >= 0) out.push({ kind: 'zone', x: e.x, y: e.y, r: BOMB_RADIUS - HURT_R, from: e.fuse, to: e.fuse + 0.1 });
+    }
+    return out;
+  }
+
+  escape(extra: Threat[] = []): EscapeResult {
+    const p = this.player;
+    const th = this.threats();
+    for (const x of extra) th.push(x);
+    return escapeArc(p.x, p.y, th, undefined, Math.atan2(p.vy, p.vx));
   }
 
   // ---------------------------------------------------------------- step
 
   step(input: SimInput, dt = SIM_DT): void {
-    if (this.dead) {
-      this.t += dt;
-      return;
-    }
     this.t += dt;
-    if (this.opts.rain !== false) {
-      const added = this.director.scheduleUntil(this.t + 4);
-      if (added.length > 0) {
-        this.pending.push(...added);
-        this.pending.sort((a, b) => a.spawnT - b.spawnT);
-      }
-      while (this.pending.length > 0 && this.pending[0]!.spawnT <= this.t) this.spawnArrival(this.pending.shift()!, dt);
-    }
-    if (this.opts.stress) this.topUpStress();
-
+    if (this.dead) return;
+    this.clock();
     this.movePlayer(input, dt);
+    this.camera.follow(this.player.x, this.player.y, this.player.vx, this.player.vy);
     this.handlePuff(input);
-    this.moveEnts(dt);
-    this.ballCollisions();
+    this.buildHash();
+    this.moveEnemies(dt);
+    this.moveBalls(dt);
     this.batInWindow();
-    this.playerCollisions();
+    this.moveMisc(dt);
+    this.playerContacts();
+    this.moveGems(dt);
+    this.pods();
     this.cleanup();
     this.updateCombo(dt);
+    if (this.opts.stress) this.topUpStress();
+    const on = this.onScreen();
+    if (on > this.stats.maxOnScreen) this.stats.maxOnScreen = on;
+  }
+
+  /** 8th-grid slots drive the director; beats drive the hop pulse and the ammo guarantee. */
+  private clock(): void {
+    const b = barAt(this.t);
+    const t0 = barStart(b);
+    const beatLen = 60 / bpmAt(t0);
+    const ph = (this.t - t0) / beatLen;
+    const beat = b * 4 + Math.floor(ph + 1e-9);
+    this.pulse = 1 - (ph - Math.floor(ph));
+    if (beat !== this.beatIndex) {
+      this.beatIndex = beat;
+      this.emit({ type: 'beat', x: 0, y: 0, n: beat });
+      if (this.opts.director !== false) this.director.onBeat(this, beat);
+      // Crab sidestep on the snare (beats 2 and 4).
+      if (beat % 2 === 1) {
+        for (const e of this.ents) {
+          if (e.type === 'enemy' && e.kind === 'crab' && e.stun <= 0) {
+            const side = e.id % 2 === 0 ? 1 : -1;
+            const a = e.heading + (side * Math.PI) / 2;
+            this.kick(e, Math.cos(a), Math.sin(a), CRAB_SIDESTEP);
+          }
+        }
+      }
+    }
+    while (this.t >= this.nextSlotT - 1e-9) {
+      const st = this.nextSlotT;
+      const bar = barAt(st + 1e-9);
+      const slot = Math.round((st - barStart(bar)) / eighthLength(st + 1e-9)) % 8;
+      if (this.opts.director !== false && st > 0) this.director.onSlot(this, st, slot, bar);
+      if (slot === 0 && this.podDue && st > 0) this.dropPods();
+      this.slotIdx++;
+      this.nextSlotT = st + eighthLength(st + 1e-9);
+    }
   }
 
   private topUpStress(): void {
-    const f = this.field;
-    while (this.ents.length < MAX_ENTITIES) {
-      const kind: JunkKind = this.rng() < 0.15 ? 'crate' : 'pebble';
-      this.spawnJunk(kind, 30 + this.rng() * (f.w - 60), -60 + this.rng() * f.h * 0.7, 180 + this.rng() * 260);
+    while (this.enemyCount < MAX_ENEMIES) {
+      const a = this.rng() * Math.PI * 2;
+      const d = 300 + this.rng() * 600;
+      const k: EnemyKind = this.rng() < 0.15 ? 'crab' : this.rng() < 0.1 ? 'buzzer' : 'mite';
+      if (!this.spawnEnemy(k, this.player.x + Math.cos(a) * d, this.player.y + Math.sin(a) * d)) break;
     }
   }
 
+  // ---------------------------------------------------------------- player
+
   private movePlayer(inp: SimInput, dt: number): void {
     const p = this.player;
-    const f = this.field;
     const x0 = p.x;
     const y0 = p.y;
-    const kx = inp.kx ?? 0;
-    const ky = inp.ky ?? 0;
-    const keyMode = kx !== 0 || ky !== 0 || (inp.tx === undefined && (p.kvx !== 0 || p.kvy !== 0));
+    let kx = inp.kx ?? 0;
+    let ky = inp.ky ?? 0;
+    const kl = Math.hypot(kx, ky);
+    if (kl > 1) {
+      kx /= kl;
+      ky /= kl;
+    }
+    const keyMode = kx !== 0 || ky !== 0 || (inp.dx === undefined && inp.mx === undefined && (p.kvx !== 0 || p.kvy !== 0));
     if (keyMode) {
-      const axis = (v: number, k: number): number => {
-        if (k !== 0) {
-          const want = k * KEY_TOP_SPEED;
-          const a = (KEY_TOP_SPEED / KEY_ACCEL_TIME) * dt;
-          return Math.abs(want - v) <= a ? want : v + Math.sign(want - v) * a;
-        }
-        const d = (KEY_TOP_SPEED / KEY_STOP_TIME) * dt;
-        return Math.abs(v) <= d ? 0 : v - Math.sign(v) * d;
-      };
-      p.kvx = axis(p.kvx, kx);
-      p.kvy = axis(p.kvy, ky);
+      // R11: top speed in 0.13 s, stop in 0.08 s; vector form keeps diagonals at 560.
+      const wx = kx * KEY_TOP_SPEED;
+      const wy = ky * KEY_TOP_SPEED;
+      const accel = (kx !== 0 || ky !== 0 ? KEY_TOP_SPEED / KEY_ACCEL_TIME : KEY_TOP_SPEED / KEY_STOP_TIME) * dt;
+      const ex = wx - p.kvx;
+      const ey = wy - p.kvy;
+      const el = Math.hypot(ex, ey);
+      if (el <= accel) {
+        p.kvx = wx;
+        p.kvy = wy;
+      } else {
+        p.kvx += (ex / el) * accel;
+        p.kvy += (ey / el) * accel;
+      }
       p.x += p.kvx * dt;
       p.y += p.kvy * dt;
-    } else if (inp.tx !== undefined || inp.ty !== undefined) {
+    } else if (inp.dx !== undefined || inp.dy !== undefined) {
       p.kvx = 0;
       p.kvy = 0;
-      const dx = (inp.tx ?? p.x) - p.x;
-      const dy = (inp.ty ?? p.y) - p.y;
-      const d = Math.hypot(dx, dy);
-      const max = (inp.maxSpeed ?? Infinity) * dt;
-      const k = d <= max || d === 0 ? 1 : max / d;
-      p.x += dx * k;
-      p.y += dy * k;
-    }
-    p.x = Math.min(f.playerSpan.xMax, Math.max(f.playerSpan.xMin, p.x));
-    p.y = Math.min(f.maxY, Math.max(f.minY, p.y));
-    if (keyMode) {
-      if (p.x !== x0 + p.kvx * dt) p.kvx = 0;
-      if (p.y !== y0 + p.kvy * dt) p.kvy = 0;
+      let mx = (inp.dx ?? 0) * DRAG_GAIN;
+      let my = (inp.dy ?? 0) * DRAG_GAIN;
+      const l = Math.hypot(mx, my);
+      const cap = DRAG_CAP * dt;
+      if (l > cap) {
+        mx *= cap / l;
+        my *= cap / l;
+      }
+      p.x += mx;
+      p.y += my;
+    } else if (inp.mx !== undefined || inp.my !== undefined) {
+      p.kvx = 0;
+      p.kvy = 0;
+      const ox = inp.mx ?? 0;
+      const oy = inp.my ?? 0;
+      const d = Math.hypot(ox, oy);
+      const sp = Math.max(0, Math.min(1, (d - POINTER_DEAD) / POINTER_RANGE)) * POINTER_SPEED;
+      if (d > 0 && sp > 0) {
+        p.x += (ox / d) * sp * dt;
+        p.y += (oy / d) * sp * dt;
+      }
     }
     p.vx = (p.x - x0) / dt;
     p.vy = (p.y - y0) / dt;
@@ -343,240 +612,956 @@ export class World {
     if (p.cooldown > 0) p.cooldown = Math.max(0, p.cooldown - dt);
     if (p.puffT > 0) {
       p.puffT = Math.max(0, p.puffT - dt);
-      if (p.puffT === 0 && !p.puffHit) this.emit({ type: 'whiff', x: p.x, y: p.y });
+      if (p.puffT === 0 && !p.puffHit) {
+        // Whiff penalty (§3.2): the next puff only WHIFF_COOLDOWN after the whiffed one.
+        p.cooldown = Math.max(p.cooldown, WHIFF_COOLDOWN - PUFF_WINDOW);
+        this.stats.whiffs++;
+        this.emit({ type: 'whiff', x: p.x, y: p.y });
+      }
     }
-  }
-
-  /** Aim rule (spec §3.2): straight up + vx x 0.02 deg (clamped +/-25) + contact offset (+/-10). */
-  private aim(contactDx: number): number {
-    const p = this.player;
-    const tilt = Math.max(-BAT_AIM_CLAMP_DEG, Math.min(BAT_AIM_CLAMP_DEG, p.vx * BAT_AIM_DEG_PER_VX));
-    const contact = Math.max(-1, Math.min(1, contactDx / PUFF_RADIUS)) * BAT_CONTACT_DEG;
-    return -Math.PI / 2 + (tilt + contact) * DEG;
   }
 
   private handlePuff(inp: SimInput): void {
     const p = this.player;
-    if (!inp.puff || p.cooldown > 0) return;
+    if (!inp.puff || p.cooldown > 0 || p.puffT > 0) return;
     p.puffT = PUFF_WINDOW;
-    p.cooldown = PUFF_COOLDOWN;
+    p.cooldown = this.puffCooldown;
     p.puffHit = false;
+    p.lastPuff = this.t;
+    this.puffTouched.clear();
     this.stats.puffs++;
-    this.emit({ type: 'puff', x: p.x, y: p.y });
+    this.emit({ type: 'puff', x: p.x, y: p.y, r: this.puffRadius });
     const w = this.wrecker;
-    if (w) {
-      const a = this.aim(0);
-      w.ballState = 'fly';
-      w.launched = true;
-      w.vx = Math.cos(a) * LAUNCH_SPEED;
-      w.vy = Math.sin(a) * LAUNCH_SPEED;
-      p.puffHit = true;
-      this.stats.launches++;
-      this.emit({ type: 'launch', x: w.x, y: w.y, mass: w.mass, shake: 0.35, hitstopMs: 40 });
+    if (w && (w.ballState === 'orbit' || w.ballState === 'return')) this.launch(w);
+    // Spiky Puff: a ring of spikes.
+    const sl = this.levels.spiky;
+    if (sl > 0) {
+      const n = SPIKES[sl - 1]!;
+      const a0 = this.rng() * Math.PI;
+      for (let i = 0; i < n; i++) {
+        const a = a0 + (i / n) * Math.PI * 2;
+        const s = this.alloc('spike', 'mite', p.x + Math.cos(a) * 40, p.y + Math.sin(a) * 40, 10);
+        if (!s) break;
+        s.vx = Math.cos(a) * SPIKE_SPEED;
+        s.vy = Math.sin(a) * SPIKE_SPEED;
+        s.range = SPIKE_RANGE;
+      }
+    }
+    // Bubble Mines: every Nth puff.
+    const ml = this.levels.mines;
+    if (ml > 0 && this.stats.puffs % MINE_EVERY[ml - 1]! === 0) {
+      const m = this.alloc('mine', 'mite', p.x, p.y, 22);
+      if (m) {
+        m.vx = p.vx * 0.3;
+        m.vy = p.vy * 0.3;
+        m.burstAt = this.t + MINE_FUSE;
+        m.range = MINE_RADIUS[ml - 1]!;
+        this.stats.mines++;
+      }
     }
   }
 
-  private moveEnts(dt: number): void {
+  private launch(w: Ent): void {
     const p = this.player;
+    let a: number;
+    if (Math.hypot(p.vx, p.vy) > 60) a = Math.atan2(p.vy, p.vx);
+    else {
+      // Standing still: at the densest group within 600 px.
+      let sx = 0;
+      let sy = 0;
+      let n = 0;
+      for (const e of this.ents) {
+        if (e.type !== 'enemy' || e.dead) continue;
+        const d = Math.hypot(e.x - p.x, e.y - p.y);
+        if (d > LAUNCH_SEEK_RANGE) continue;
+        const wgt = 1 / (1 + d / 150);
+        sx += (e.x - p.x) * wgt;
+        sy += (e.y - p.y) * wgt;
+        n++;
+      }
+      a = n > 0 ? Math.atan2(sy, sx) : Math.atan2(w.y - p.y, w.x - p.x);
+    }
+    w.ballState = 'launch';
+    w.travel = 0;
+    w.born = this.t;
+    w.vx = Math.cos(a) * LAUNCH_SPEED;
+    w.vy = Math.sin(a) * LAUNCH_SPEED;
+    p.puffHit = true;
+    this.stats.launches++;
+    this.emit({ type: 'launch', x: w.x, y: w.y, id: w.id, mass: w.mass, shake: 0.35, hitstopMs: 40 });
+  }
+
+  // ---------------------------------------------------------------- enemies
+
+  private buildHash(): void {
+    this.hash.clear();
+    this.hashEnts.length = 0;
     for (const e of this.ents) {
-      if (e.type === 'junk') {
-        if (e.stun > 0) {
-          e.stun = Math.max(0, e.stun - dt);
-          e.vx *= 0.9;
-        }
-        e.x += e.vx * dt;
-        e.y += e.vy * dt;
-      } else if (e.type === 'gem') {
-        const dx = p.x - e.x;
-        const dy = p.y - e.y;
-        const d = Math.hypot(dx, dy);
-        if (d < GEM_MAGNET_R && d > 0) {
-          e.x += (dx / d) * Math.min(d, GEM_MAGNET_SPEED * dt);
-          e.y += (dy / d) * Math.min(d, GEM_MAGNET_SPEED * dt);
-          continue;
-        }
-        if (!e.rain) {
-          e.vy = Math.min(GEM_MAX_FALL, e.vy + GEM_GRAVITY * dt);
-          e.vx *= 0.98;
-        }
-        e.x += e.vx * dt;
-        e.y += e.vy * dt;
+      if (e.type !== 'enemy' || e.dead) continue;
+      this.hash.insert(this.hashEnts.length, e.x, e.y);
+      this.hashEnts.push(e);
+    }
+  }
+
+  /** Every live enemy whose centre is within r + its radius of (x, y). */
+  private near(x: number, y: number, r: number, fn: (e: Ent) => void): void {
+    this.hash.query(x, y, r + 60, (i) => {
+      const e = this.hashEnts[i]!;
+      if (e.dead || e.type !== 'enemy') return;
+      const rr = r + e.r;
+      const dx = e.x - x;
+      const dy = e.y - y;
+      if (dx * dx + dy * dy <= rr * rr) fn(e);
+    });
+  }
+
+  /** Knockback that travels `dist` px in total (geometric decay). */
+  kick(e: Ent, ux: number, uy: number, dist: number): void {
+    const v = (dist * (1 - KB_DECAY)) / SIM_DT;
+    e.kbx = ux * v;
+    e.kby = uy * v;
+  }
+
+  private moveEnemies(dt: number): void {
+    const p = this.player;
+    const hop = HOP_BASE + HOP_AMP * this.pulse;
+    const late = this.lateMul;
+    let winding = 0;
+    for (const e of this.hashEnts) if (e.kind === 'charger' && e.state === 'wind') winding++;
+    for (const e of this.hashEnts) {
+      if (e.dead || e.type !== 'enemy') continue;
+      const spec = ENEMY[e.kind];
+      const dxp = p.x - e.x;
+      const dyp = p.y - e.y;
+      const dist = Math.hypot(dxp, dyp) || 1;
+      const toP = Math.atan2(dyp, dxp);
+      let vx = 0;
+      let vy = 0;
+      if (e.hitCool > 0) e.hitCool = Math.max(0, e.hitCool - dt);
+      if (e.stun > 0) {
+        e.stun = Math.max(0, e.stun - dt);
+      } else if (spec.harmless) {
+        // carcass: lies there as ammo
       } else {
-        this.moveBall(e, dt);
+        switch (e.kind) {
+          case 'buzzer': {
+            e.aiT += dt;
+            const ux = Math.cos(e.heading);
+            const uy = Math.sin(e.heading);
+            const wave = Math.sin(e.aiT * Math.PI * 2 * BUZZER_WAVE_HZ) * BUZZER_AMP;
+            const nx = e.ox + ux * spec.speed * late * e.aiT - uy * wave;
+            const ny = e.oy + uy * spec.speed * late * e.aiT + ux * wave;
+            vx = (nx - e.x) / dt;
+            vy = (ny - e.y) / dt;
+            e.vx = ux * spec.speed;
+            e.vy = uy * spec.speed;
+            break;
+          }
+          case 'brick':
+            vx = e.vx;
+            vy = e.vy;
+            break;
+          case 'spiker': {
+            const d = angDiff(toP, e.heading);
+            e.heading += Math.max(-SPIKER_TURN * dt, Math.min(SPIKER_TURN * dt, d));
+            vx = Math.cos(e.heading) * spec.speed * late;
+            vy = Math.sin(e.heading) * spec.speed * late;
+            break;
+          }
+          case 'lobber': {
+            const want = dist > LOBBER_HOLD + 30 ? 1 : dist < LOBBER_HOLD - 30 ? -1 : 0;
+            vx = (dxp / dist) * spec.speed * want;
+            vy = (dyp / dist) * spec.speed * want;
+            e.aiT += dt;
+            if (e.aiT >= barLength(this.t) * 2 && dist < 760) {
+              e.aiT = 0;
+              this.lob(e);
+            }
+            break;
+          }
+          case 'charger': {
+            if (e.state === 'wind') {
+              e.aiT -= dt;
+              if (e.aiT <= 0) {
+                e.state = 'dash';
+                e.aiT = CHARGER_DASH;
+                this.emit({ type: 'dash', x: e.x, y: e.y, id: e.id });
+              }
+            } else if (e.state === 'dash') {
+              const a = Math.atan2(e.ty - e.oy, e.tx - e.ox);
+              vx = Math.cos(a) * CHARGER_DASH_SPEED;
+              vy = Math.sin(a) * CHARGER_DASH_SPEED;
+              e.aiT -= dt;
+              if (e.aiT <= 0) {
+                e.state = 'dizzy';
+                e.aiT = CHARGER_DIZZY;
+              }
+            } else if (e.state === 'dizzy') {
+              e.aiT -= dt;
+              if (e.aiT <= 0) {
+                e.state = 'walk';
+                e.aiT = -1.2;
+              }
+            } else {
+              e.aiT += dt;
+              if (dist <= CHARGER_MAX && e.aiT >= 0 && winding < CHARGER_MAX_WINDING && this.lineFree(e, toP)) {
+                e.state = 'wind';
+                e.aiT = CHARGER_WIND;
+                e.ox = e.x;
+                e.oy = e.y;
+                e.tx = p.x;
+                e.ty = p.y;
+                winding++;
+                this.emit({ type: 'windup', x: e.x, y: e.y, id: e.id, x2: p.x, y2: p.y });
+              } else {
+                const sp = dist > CHARGER_MAX ? spec.speed * hop * late : 0;
+                vx = (dxp / dist) * sp;
+                vy = (dyp / dist) * sp;
+              }
+            }
+            break;
+          }
+          case 'shell': {
+            if (e.state === 'sit') {
+              e.aiT -= dt;
+              if (e.aiT <= 0) {
+                e.state = 'roll';
+                e.vx = (dxp / dist) * spec.speed;
+                e.vy = (dyp / dist) * spec.speed;
+              }
+            } else {
+              vx = e.vx;
+              vy = e.vy;
+            }
+            break;
+          }
+          default: {
+            // Walkers: seek with a turn limit, hop on the beat.
+            let sp = (e.swarm ? SWARM_SPEED : spec.speed * late) * hop;
+            if (e.rush) {
+              sp = AMMO_RUSH_SPEED;
+              if (dist < AMMO_RUSH_STOP) e.rush = false;
+            }
+            const d = angDiff(toP, e.heading);
+            const turn = (e.rush || e.swarm ? SEEK_TURN * 3 : SEEK_TURN) * dt;
+            e.heading += Math.max(-turn, Math.min(turn, d));
+            vx = Math.cos(e.heading) * sp;
+            vy = Math.sin(e.heading) * sp;
+            if (e.kind === 'beetle') {
+              if (e.fuse < 0 && dist < BEETLE_FUSE_RANGE) {
+                e.fuse = BEETLE_FUSE;
+                this.emit({ type: 'fuse', x: e.x, y: e.y, id: e.id });
+              }
+              if (e.fuse >= 0) {
+                e.fuse -= dt;
+                vx *= 0.5;
+                vy *= 0.5;
+                if (e.fuse <= 0) {
+                  this.explode(e.x, e.y, BOMB_RADIUS, false);
+                  this.killEnemy(e, 'env');
+                  continue;
+                }
+              }
+            }
+          }
+        }
+      }
+      // Separation (4 px) so hordes read as a mass, not a stack.
+      let sx = 0;
+      let sy = 0;
+      if (e.kind !== 'brick') {
+        this.hash.query(e.x, e.y, e.r + 40, (i) => {
+          const o = this.hashEnts[i]!;
+          if (o === e || o.dead || o.kind === 'brick') return;
+          const ddx = e.x - o.x;
+          const ddy = e.y - o.y;
+          const min = e.r + o.r + SEPARATION_PX;
+          const d2 = ddx * ddx + ddy * ddy;
+          if (d2 >= min * min || d2 === 0) return;
+          const d = Math.sqrt(d2);
+          const push = ((min - d) / min) * 240;
+          sx += (ddx / d) * push;
+          sy += (ddy / d) * push;
+        });
+      }
+      e.x += (vx + e.kbx + sx) * dt;
+      e.y += (vy + e.kby + sy) * dt;
+      e.kbx *= KB_DECAY;
+      e.kby *= KB_DECAY;
+      if (Math.abs(e.kbx) < 1) e.kbx = 0;
+      if (Math.abs(e.kby) < 1) e.kby = 0;
+      if (e.kind !== 'buzzer' && e.kind !== 'brick' && e.kind !== 'shell') {
+        e.vx = vx;
+        e.vy = vy;
+      }
+      e.age += dt;
+    }
+  }
+
+  /** <= 2 Chargers wind up at once and their dash lines stay >= 30 deg apart (§3.11). */
+  private lineFree(c: Ent, toP: number): boolean {
+    for (const o of this.hashEnts) {
+      if (o === c || o.kind !== 'charger' || o.state !== 'wind') continue;
+      const a = Math.atan2(o.ty - o.oy, o.tx - o.ox);
+      if (Math.abs(angDiff(a, toP)) < CHARGER_LINE_SEP_DEG * DEG) return false;
+    }
+    return true;
+  }
+
+  private lob(l: Ent): void {
+    const p = this.player;
+    const s = this.alloc('lob', 'shell', l.x, l.y, ENEMY.shell.size * 0.45);
+    if (!s) return;
+    s.ox = l.x;
+    s.oy = l.y;
+    s.tx = p.x;
+    s.ty = p.y;
+    s.burstAt = this.t + LOB_FLIGHT;
+    s.owner = l.id;
+    this.emit({ type: 'lob', x: l.x, y: l.y, x2: p.x, y2: p.y, id: s.id });
+  }
+
+  // ---------------------------------------------------------------- kills, damage
+
+  private ladderKill(x: number, y: number, kind: string): void {
+    this.stats.kills++;
+    if (this.t - this.lastKillT < LADDER_GAP) this.ladder++;
+    else this.ladder = 1;
+    this.lastKillT = this.t;
+    if (this.ladder > this.stats.maxLadder) this.stats.maxLadder = this.ladder;
+    if (this.ladder === SMASH_AT) this.stats.chain10.push(this.t);
+    this.bumpCombo();
+    this.emit({ type: 'kill', x, y, kind, n: this.ladder });
+    if (this.ladder >= SMASH_AT && (this.ladder === SMASH_AT || this.ladder % 5 === 0)) {
+      this.emit({ type: 'smash', x: this.player.x, y: this.player.y, n: this.ladder, hitstopMs: SMASH_HITSTOP_MS, shake: SMASH_SHAKE });
+    }
+  }
+
+  /** Removes an enemy as a kill: gems, carcass drops, Splitter Mites. `bat` keeps the entity (it became a ball). */
+  killEnemy(e: Ent, cause: 'bat' | 'stick' | 'dmg' | 'shatter' | 'topple' | 'env'): void {
+    if (e.dead || e.type !== 'enemy') return;
+    if (cause !== 'bat') {
+      if (e.type === 'enemy') this.enemyCount--;
+      e.dead = true;
+    }
+    if (cause === 'env') this.stats.envKills++;
+    else this.ladderKill(e.x, e.y, e.kind);
+    if (cause !== 'bat') this.dropGems(e.x, e.y, e.mass);
+    if (e.kind === 'brute' && cause !== 'bat') this.carcass('weight', e.x, e.y);
+    if (e.kind === 'lobber' && cause !== 'bat') this.carcass('crate', e.x, e.y);
+    if (e.kind === 'splitter') {
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2 + this.rng();
+        const m = this.spawnEnemy('mite', e.x + Math.cos(a) * 34, e.y + Math.sin(a) * 34);
+        if (m) {
+          m.stun = 0.4;
+          this.kick(m, Math.cos(a), Math.sin(a), 60);
+        }
       }
     }
   }
 
-  private moveBall(b: Ent, dt: number): void {
-    const p = this.player;
-    const f = this.field;
-    b.spin += dt * 6;
-    if (b.ballState === 'fly') {
-      b.x += b.vx * dt;
-      b.y += b.vy * dt;
-      const out = b.y < -b.r || b.x < -b.r || b.x > f.w + b.r || b.y > f.h + b.r;
-      const slow = Math.hypot(b.vx, b.vy) < PROJECTILE_MIN_SPEED;
-      if (!out && !slow) return;
-      if (!b.launched && b.mass >= WRECKER_MIN_MASS && !this.wrecker) {
-        b.ballState = 'return';
-        b.x = Math.min(f.w - b.r, Math.max(b.r, b.x));
-        b.y = Math.max(-b.r, b.y);
-        this.stats.wreckers++;
-        this.emit({ type: 'wrecker', x: b.x, y: b.y, mass: b.mass });
-        return;
+  private carcass(kind: EnemyKind, x: number, y: number): void {
+    const c = this.spawnEnemy(kind, x, y);
+    if (c) c.born = this.t;
+  }
+
+  /** Damage to an enemy; returns true when it died. */
+  damage(e: Ent, dmg: number, cause: 'dmg' | 'env' = 'dmg'): boolean {
+    if (e.dead || e.type !== 'enemy') return false;
+    e.hp -= dmg;
+    e.hitAt = this.t;
+    if (e.hp <= 0) {
+      this.killEnemy(e, cause);
+      return true;
+    }
+    this.emit({ type: 'damage', x: e.x, y: e.y, id: e.id, kind: e.kind });
+    return false;
+  }
+
+  private explode(x: number, y: number, r: number, friendly: boolean): void {
+    this.emit({ type: 'explode', x, y, r, shake: 0.4, hitstopMs: 50 });
+    this.near(x, y, r, (o) => {
+      if (o.dead) return;
+      this.damage(o, BOMB_DMG, friendly ? 'dmg' : 'env');
+      if (!o.dead && ENEMY[o.kind].knock) {
+        const d = Math.hypot(o.x - x, o.y - y) || 1;
+        this.kick(o, (o.x - x) / d, (o.y - y) / d, 90);
       }
-      this.burst(b);
-    } else if (b.ballState === 'return') {
-      const tx = p.x + Math.cos(b.orbitAng) * ORBIT_R;
-      const ty = p.y + Math.sin(b.orbitAng) * ORBIT_R;
-      const dx = tx - b.x;
-      const dy = ty - b.y;
-      const d = Math.hypot(dx, dy);
-      const step = WRECKER_RETURN_SPEED * dt;
-      if (d <= step) {
-        b.ballState = 'orbit';
-        b.orbitLeft = Math.min(ORBIT_MAX_S, ORBIT_BASE_S + ORBIT_PER_MASS_S * b.mass);
-        b.x = tx;
-        b.y = ty;
-      } else {
-        b.vx = (dx / d) * WRECKER_RETURN_SPEED;
-        b.vy = (dy / d) * WRECKER_RETURN_SPEED;
+    });
+    if (!friendly) {
+      const p = this.player;
+      if (Math.hypot(p.x - x, p.y - y) < r) this.takeHit(undefined);
+    }
+  }
+
+  // ---------------------------------------------------------------- balls
+
+  private moveBalls(dt: number): void {
+    const p = this.player;
+    for (const b of this.ents) {
+      if (b.type !== 'ball' || b.dead) continue;
+      b.spin += dt * 12;
+      // Identity rule (§3.0): nothing Puffo owns outlives its last puff by more than 10 s.
+      if (b.ballState !== 'fly' && (this.t - b.born >= ORBIT_MAX_S || this.t - b.formed >= WRECKER_LIFE_MAX)) {
+        this.burst(b);
+        continue;
+      }
+      // Orbit time keeps running while a launched Wrecker is out.
+      if (b.ballState === 'launch' || b.ballState === 'boomerang') b.orbitLeft -= dt;
+      if (b.ballState === 'fly' || b.ballState === 'launch') {
+        const sp = Math.hypot(b.vx, b.vy);
         b.x += b.vx * dt;
         b.y += b.vy * dt;
-        // Arrive from above: aim at the top of the circle.
-        b.orbitAng = -Math.PI / 2;
+        b.travel += sp * dt;
+        this.ballHits(b);
+        if (b.dead) continue;
+        if (b.ballState === 'launch') {
+          if (b.travel >= LAUNCH_RANGE) {
+            b.ballState = 'boomerang';
+            this.emit({ type: 'boomerang', x: b.x, y: b.y, id: b.id });
+          }
+          continue;
+        }
+        const range = b.fragment ? FRAGMENT_RANGE : PROJ_RANGE;
+        if (b.travel < range && Math.hypot(b.vx, b.vy) >= PROJECTILE_MIN_SPEED) continue;
+        if (!b.fragment && b.mass >= WRECKER_MIN_MASS && !this.wrecker) {
+          b.ballState = 'return';
+          b.formed = this.t;
+          this.stats.wreckers++;
+          this.emit({ type: 'wrecker', x: b.x, y: b.y, id: b.id, mass: b.mass });
+          continue;
+        }
+        this.burst(b);
+      } else if (b.ballState === 'return' || b.ballState === 'boomerang') {
+        if (b.ballState === 'return') b.orbitAng = Math.atan2(b.y - p.y, b.x - p.x);
+        const tx = p.x + Math.cos(b.orbitAng) * ORBIT_R;
+        const ty = p.y + Math.sin(b.orbitAng) * ORBIT_R;
+        const dx = tx - b.x;
+        const dy = ty - b.y;
+        const d = Math.hypot(dx, dy);
+        const step = WRECKER_RETURN_SPEED * dt;
+        if (d <= step) {
+          b.x = tx;
+          b.y = ty;
+          if (b.ballState === 'return') b.orbitLeft = orbitTime(b.mass, this.levels);
+          else b.orbitLeft = Math.min(orbitMax(this.levels), b.orbitLeft + BOOMERANG_BONUS_S);
+          b.ballState = 'orbit';
+        } else {
+          b.vx = (dx / d) * WRECKER_RETURN_SPEED;
+          b.vy = (dy / d) * WRECKER_RETURN_SPEED;
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+          if (b.ballState === 'boomerang') b.orbitAng = Math.atan2(b.y - p.y, b.x - p.x);
+        }
+        this.ballHits(b);
+      } else {
+        b.orbitAng += ORBIT_RAD_S * dt;
+        b.orbitLeft -= dt;
+        const nx = p.x + Math.cos(b.orbitAng) * ORBIT_R;
+        const ny = p.y + Math.sin(b.orbitAng) * ORBIT_R;
+        b.vx = (nx - b.x) / dt;
+        b.vy = (ny - b.y) / dt;
+        b.x = nx;
+        b.y = ny;
+        this.ballHits(b);
+        if (!b.dead && b.orbitLeft <= 0) this.burst(b);
       }
-    } else {
-      b.orbitAng += ORBIT_RAD_S * dt;
-      b.orbitLeft -= dt;
-      const nx = p.x + Math.cos(b.orbitAng) * ORBIT_R;
-      const ny = p.y + Math.sin(b.orbitAng) * ORBIT_R;
-      b.vx = (nx - b.x) / dt;
-      b.vy = (ny - b.y) / dt;
-      b.x = nx;
-      b.y = ny;
-      if (b.orbitLeft <= 0) this.burst(b);
     }
   }
 
   private burst(b: Ent): void {
+    if (b.dead) return;
     b.dead = true;
-    const n = b.mass * 2;
-    this.emit({ type: 'burst', x: b.x, y: b.y, mass: b.mass, n });
-    this.burstGems(b.x, b.y, n);
+    this.emit({ type: 'burst', x: b.x, y: b.y, id: b.id, mass: b.mass });
+    if (!b.fragment) this.dropGems(b.x, b.y, b.mass * 2, 'burst');
+    // Heavy Return: split into fragments on the last hit.
+    const hl = this.levels.heavy;
+    if (hl > 0 && !b.fragment) {
+      const n = HEAVY_FRAGMENTS[hl - 1]!;
+      const a0 = Math.atan2(b.vy, b.vx);
+      for (let i = 0; i < n; i++) {
+        const a = a0 + ((i - (n - 1) / 2) * 0.6);
+        const f = this.alloc('ball', 'mite', b.x, b.y, BALL_R_PER_SQRT_MASS);
+        if (!f) break;
+        f.mass = 1;
+        f.fragment = true;
+        f.born = b.born;
+        f.chunks.push({ kind: b.chunks[0]?.kind ?? 'mite', ang: 0 });
+        f.vx = Math.cos(a) * FRAGMENT_SPEED;
+        f.vy = Math.sin(a) * FRAGMENT_SPEED;
+      }
+    }
   }
 
-  private shatter(j: Ent, gems: boolean): void {
-    j.dead = true;
-    this.emit({ type: 'shatter', x: j.x, y: j.y, kind: j.kind, mass: j.mass });
-    if (gems) this.burstGems(j.x, j.y, JUNK[j.kind as JunkKind].gems);
+  private batable(e: Ent): boolean {
+    const b = ENEMY[e.kind].bat;
+    return b === 'yes' || (b === 'dizzy' && e.state === 'dizzy');
   }
 
-  private ballCollisions(): void {
-    for (const b of this.ents) {
-      if (b.type !== 'ball' || b.dead) continue;
-      for (const j of this.ents) {
-        if (j.type !== 'junk' || j.dead) continue;
-        const dx = j.x - b.x;
-        const dy = j.y - b.y;
-        const rr = b.r + j.r;
-        if (dx * dx + dy * dy > rr * rr) continue;
-        const orbiting = b.ballState !== 'fly';
-        if (b.mass >= MASS_CAP) {
-          this.shatter(j, true);
-          continue;
+  private ballHits(b: Ent): void {
+    const cap = massCap(this.levels);
+    const orbiting = b.ballState !== 'fly';
+    const dmgMul = b.ballState === 'launch' || b.ballState === 'boomerang' ? LAUNCH_DMG_MUL : 1;
+    const toppled: Ent[] = [];
+    this.near(b.x, b.y, b.r, (j) => {
+      if (b.dead || j.dead) return;
+      const dx = j.x - b.x;
+      const dy = j.y - b.y;
+      const d = Math.hypot(dx, dy) || 1;
+      // Bombs: a batted Beetle explodes on its first impact; a Beetle inside a ball on the next one.
+      if (b.bomb || b.bombs > 0) {
+        if (b.bomb) b.bomb = false;
+        else b.bombs--;
+        this.explode(j.x, j.y, BATTED_BOMB_RADIUS, true);
+        if (b.chunks.length === 1 && !orbiting) {
+          this.burst(b);
+          return;
+        }
+        if (j.dead) return;
+      }
+      if (b.owner && j.id === b.owner) {
+        // BACKFIRE: a shell batted back into its thrower.
+        this.stats.backfires++;
+        this.emit({ type: 'backfire', x: j.x, y: j.y, hitstopMs: 90, shake: 0.5 });
+        this.damage(j, DMG_PER_MASS * b.mass * 2);
+        b.owner = 0;
+        if (!orbiting) this.reflect(b, dx / d, dy / d, NONBAT_BOUNCE_KEEP);
+        return;
+      }
+      if (this.batable(j) && !b.fragment) {
+        if (b.mass >= cap) {
+          this.emit({ type: 'shatter', x: j.x, y: j.y, kind: j.kind });
+          this.killEnemy(j, 'shatter');
+          return;
         }
         if (j.mass <= b.mass + STICK_MASS_SLACK) {
-          j.dead = true;
-          b.mass = Math.min(MASS_CAP, b.mass + j.mass);
+          b.mass = Math.min(cap, b.mass + j.mass);
           b.r = Math.max(b.r, BALL_R_PER_SQRT_MASS * Math.sqrt(b.mass));
-          if (b.chunks.length < MAX_CHUNKS) b.chunks.push({ kind: j.kind as JunkKind, ang: Math.atan2(dy, dx) - b.spin });
+          if (b.chunks.length < MAX_CHUNKS) b.chunks.push({ kind: j.kind, ang: Math.atan2(dy, dx) - b.spin });
+          if (j.kind === 'beetle') b.bombs++;
           if (b.ballState === 'fly') {
             b.vx *= STICK_SLOWDOWN;
             b.vy *= STICK_SLOWDOWN;
           }
           this.stats.sticks++;
-          this.bumpCombo();
-          this.emit({ type: 'stick', x: j.x, y: j.y, kind: j.kind, mass: b.mass });
-          this.burstGems(j.x, j.y, JUNK[j.kind as JunkKind].gems);
-        } else if (orbiting) {
-          this.shatter(j, true);
-        } else {
-          // Heavier junk: both bounce, the junk is knocked aside and stunned.
-          const d = Math.hypot(dx, dy) || 1;
-          j.vx = (dx / d) * 320;
-          j.stun = STUN_TIME;
-          const vn = (b.vx * dx + b.vy * dy) / d;
-          b.vx = (b.vx - 2 * vn * (dx / d)) * 0.5;
-          b.vy = (b.vy - 2 * vn * (dy / d)) * 0.5;
-          b.x -= (dx / d) * 4;
-          b.y -= (dy / d) * 4;
-          this.emit({ type: 'bounce', x: (j.x + b.x) / 2, y: (j.y + b.y) / 2, kind: j.kind, mass: j.mass });
+          this.emit({ type: 'stick', x: j.x, y: j.y, kind: j.kind, mass: b.mass, id: b.id });
+          this.killEnemy(j, 'stick');
+          return;
         }
+        if (orbiting) {
+          if (j.hitCool > 0) return;
+          j.hitCool = BALL_HIT_COOLDOWN;
+          this.damage(j, DMG_PER_MASS * b.mass * dmgMul);
+          if (!j.dead) this.kick(j, dx / d, dy / d, 80);
+          return;
+        }
+        if (b.pierce > 0) {
+          b.pierce--;
+          j.stun = STUN_TIME;
+          this.kick(j, dx / d, dy / d, 90);
+          return;
+        }
+        j.stun = STUN_TIME;
+        j.hitAt = this.t;
+        this.kick(j, dx / d, dy / d, 90);
+        this.reflect(b, dx / d, dy / d, 0.7);
+        this.emit({ type: 'bounce', x: (j.x + b.x) / 2, y: (j.y + b.y) / 2, kind: j.kind, mass: j.mass });
+        return;
       }
+      if (j.hitCool > 0) return;
+      // Non-batable (or a fragment): 3 x m damage, the projectile bounces off (-30 %) unless it pierces/orbits.
+      j.hitCool = BALL_HIT_COOLDOWN;
+      if (j.kind === 'brick' && b.mass >= 3 && !b.fragment) {
+        toppled.push(j);
+        return;
+      }
+      this.damage(j, DMG_PER_MASS * b.mass * dmgMul);
+      if (!j.dead && ENEMY[j.kind].knock) this.kick(j, dx / d, dy / d, 40);
+      if (b.fragment) {
+        b.dead = true;
+        return;
+      }
+      if (!orbiting) {
+        if (b.pierce > 0) b.pierce--;
+        else this.reflect(b, dx / d, dy / d, NONBAT_BOUNCE_KEEP);
+      }
+    });
+    if (toppled.length > 0) this.topple(toppled[0]!, b.mass);
+  }
+
+  private reflect(b: Ent, nx: number, ny: number, keep: number): void {
+    const vn = b.vx * nx + b.vy * ny;
+    if (vn > 0) {
+      b.vx = (b.vx - 2 * vn * nx) * keep;
+      b.vy = (b.vy - 2 * vn * ny) * keep;
+    } else {
+      b.vx *= keep;
+      b.vy *= keep;
     }
+    b.x -= nx * 4;
+    b.y -= ny * 4;
+  }
+
+  /** TOPPLE: the struck brick is knocked out and pushes its neighbours while the push budget (m bricks) lasts. */
+  private topple(first: Ent, mass: number): void {
+    const wall = this.ents.filter((e) => e.type === 'enemy' && !e.dead && e.kind === 'brick' && e.wall === first.wall);
+    const budget = Math.floor(mass);
+    const out: Ent[] = [first];
+    let lo = first.wallIdx - 1;
+    let hi = first.wallIdx + 1;
+    const byIdx = new Map(wall.map((e) => [e.wallIdx, e]));
+    while (out.length < budget) {
+      const a = byIdx.get(lo);
+      const c = byIdx.get(hi);
+      if (!a && !c) break;
+      if (a) {
+        out.push(a);
+        lo--;
+      }
+      if (out.length < budget && c) {
+        out.push(c);
+        hi++;
+      }
+      if (!a && c) lo = -999;
+      if (!c && a) hi = 999;
+    }
+    for (const k of out) {
+      const ux = k.x - first.x;
+      const uy = k.y - first.y;
+      const l = Math.hypot(ux, uy) || 1;
+      this.emit({ type: 'shatter', x: k.x, y: k.y, kind: 'brick', x2: ux / l, y2: uy / l });
+      this.killEnemy(k, 'topple');
+    }
+    this.stats.topples++;
+    this.emit({ type: 'topple', x: first.x, y: first.y, n: out.length, shake: 0.3 + 0.03 * out.length, hitstopMs: 60 });
+  }
+
+  // ---------------------------------------------------------------- puff window
+
+  /** Bat direction (§3.2): outward through the enemy, bent <= 20 deg toward the densest group in a 60 deg cone. */
+  private aim(e: Ent): number {
+    const p = this.player;
+    const out = Math.atan2(e.y - p.y, e.x - p.x);
+    let sum = 0;
+    let wsum = 0;
+    for (const o of this.hashEnts) {
+      if (o === e || o.dead || o.type !== 'enemy') continue;
+      const dx = o.x - e.x;
+      const dy = o.y - e.y;
+      const d = Math.hypot(dx, dy);
+      if (d > BAT_AIM_RANGE || d < 1) continue;
+      const da = angDiff(Math.atan2(dy, dx), out);
+      if (Math.abs(da) > (BAT_AIM_CONE_DEG / 2) * DEG) continue;
+      const wgt = o.mass / (1 + d / 200);
+      sum += da * wgt;
+      wsum += wgt;
+    }
+    const bend = wsum > 0 ? Math.max(-BAT_AIM_BEND_DEG * DEG, Math.min(BAT_AIM_BEND_DEG * DEG, sum / wsum)) : 0;
+    return out + bend;
   }
 
   private batInWindow(): void {
     const p = this.player;
     if (p.puffT <= 0) return;
-    for (const j of this.ents) {
-      if (j.type !== 'junk' || j.dead) continue;
-      const d = Math.hypot(j.x - p.x, j.y - p.y);
-      if (d - j.r >= PUFF_RADIUS) continue;
-      const a = this.aim(j.x - p.x);
-      const speed = BAT_SPEED + BAT_SPEED_PER_MASS * j.mass;
-      this.makeBall(j, Math.cos(a) * speed, Math.sin(a) * speed);
+    const R = this.puffRadius;
+    this.near(p.x, p.y, R, (e) => {
+      if (e.dead || this.puffTouched.has(e.id)) return;
+      this.puffTouched.add(e.id);
+      const spec = ENEMY[e.kind];
+      if (this.batable(e)) {
+        this.bat(e);
+        p.puffHit = true;
+        return;
+      }
+      if (!spec.knock) return;
+      const d = Math.hypot(e.x - p.x, e.y - p.y) || 1;
+      const dist = e.kind === 'brute' ? BRUTE_KNOCK : KNOCK_PX / Math.sqrt(e.mass);
+      this.kick(e, (e.x - p.x) / d, (e.y - p.y) / d, dist);
+      e.stun = STUN_TIME;
+      e.hitAt = this.t;
+      if (e.kind === 'charger' && e.state !== 'dizzy') e.state = 'walk';
       p.puffHit = true;
-      this.stats.bats++;
-      this.bumpCombo();
-      this.emit({
-        type: 'bat', x: j.x, y: j.y, kind: j.kind, mass: j.mass,
-        hitstopMs: Math.min(HITSTOP_MAX_MS, HITSTOP_BASE_MS + HITSTOP_PER_MASS_MS * j.mass),
-        shake: SHAKE_BASE + SHAKE_PER_MASS * j.mass,
-      });
+      this.emit({ type: 'knock', x: e.x, y: e.y, kind: e.kind, mass: e.mass });
+    });
+    // Pods can be batted (taken) too.
+    for (const pod of this.ents) {
+      if (pod.type !== 'pod' || pod.dead || pod.burstAt > 0) continue;
+      if (Math.hypot(pod.x - p.x, pod.y - p.y) - POD_R < R) {
+        this.takePod(pod);
+        p.puffHit = true;
+      }
     }
   }
 
-  private playerCollisions(): void {
+  private bat(e: Ent): void {
     const p = this.player;
-    for (const e of this.ents) {
-      if (e.dead) continue;
-      if (e.type === 'gem') {
-        if (Math.hypot(e.x - p.x, e.y - p.y) < GEM_PICKUP_R) {
-          e.dead = true;
-          this.stats.gems++;
-          this.emit({ type: 'gem', x: e.x, y: e.y, n: this.stats.gems });
+    const a = this.aim(e);
+    const sp = BAT_SPEED + BAT_SPEED_PER_MASS * e.mass;
+    const fromLobber = e.kind === 'shell' ? e.owner : 0;
+    const kind = e.kind;
+    this.killEnemy(e, 'bat');
+    this.makeBall(e, Math.cos(a) * sp + p.vx * BAT_INHERIT, Math.sin(a) * sp + p.vy * BAT_INHERIT);
+    e.owner = fromLobber;
+    const hl = this.levels.heavy;
+    e.pierce = hl > 0 ? HEAVY_PIERCE[hl - 1]! : 0;
+    this.stats.bats++;
+    this.emit({
+      type: 'bat', x: e.x, y: e.y, id: e.id, kind, mass: e.mass,
+      hitstopMs: Math.min(HITSTOP_MAX_MS, HITSTOP_BASE_MS + HITSTOP_PER_MASS_MS * e.mass),
+      shake: SHAKE_BASE + SHAKE_PER_MASS * e.mass,
+    });
+    // Thunder Tail: lightning from the projectile to the nearest targets.
+    const tl = this.levels.thunder;
+    if (tl > 0) {
+      const n = THUNDER_TARGETS[tl - 1]!;
+      const cands: Array<[number, Ent]> = [];
+      this.near(e.x, e.y, THUNDER_RANGE, (o) => {
+        if (o !== e && !o.dead) cands.push([Math.hypot(o.x - e.x, o.y - e.y), o]);
+      });
+      cands.sort((x, y) => x[0] - y[0]);
+      for (const [, o] of cands.slice(0, n)) {
+        this.emit({ type: 'thunder', x: e.x, y: e.y, x2: o.x, y2: o.y });
+        this.damage(o, THUNDER_DMG);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- spikes, peas, mines, lobs, pods
+
+  private moveMisc(dt: number): void {
+    const p = this.player;
+    // Pea Shooter (stun only, never damage: §3.0).
+    const pl = this.levels.pea;
+    if (pl > 0) {
+      this.peaT += dt;
+      const every = 1 / PEA_RATE[pl - 1]!;
+      if (this.peaT >= every) {
+        this.peaT = 0;
+        let best: Ent | undefined;
+        let bd = PEA_RANGE;
+        for (const e of this.hashEnts) {
+          if (e.dead || ENEMY[e.kind].harmless) continue;
+          const d = Math.hypot(e.x - p.x, e.y - p.y);
+          if (d < bd) {
+            bd = d;
+            best = e;
+          }
+        }
+        if (best) {
+          const a = Math.atan2(best.y - p.y, best.x - p.x);
+          const s = this.alloc('pea', 'mite', p.x, p.y, 8);
+          if (s) {
+            s.vx = Math.cos(a) * PEA_SPEED;
+            s.vy = Math.sin(a) * PEA_SPEED;
+            s.range = PEA_RANGE;
+            this.emit({ type: 'pea', x: p.x, y: p.y });
+          }
+        }
+      }
+    }
+    for (const s of this.ents) {
+      if (s.dead) continue;
+      if (s.type === 'spike' || s.type === 'pea') {
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        s.travel += Math.hypot(s.vx, s.vy) * dt;
+        if (s.travel > s.range) {
+          s.dead = true;
+          continue;
+        }
+        this.near(s.x, s.y, s.r, (e) => {
+          if (s.dead || e.dead) return;
+          s.dead = true;
+          if (s.type === 'pea') {
+            e.stun = Math.max(e.stun, PEA_STUN);
+            e.hitAt = this.t;
+            this.stats.peaHits++;
+          } else this.damage(e, 1);
+        });
+      } else if (s.type === 'mine') {
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        if (this.t >= s.burstAt) {
+          s.dead = true;
+          this.emit({ type: 'mine', x: s.x, y: s.y, r: s.range, shake: 0.2 });
+          this.near(s.x, s.y, s.range, (e) => {
+            this.damage(e, MINE_DMG);
+          });
+        }
+      } else if (s.type === 'lob') {
+        const k = 1 - Math.max(0, s.burstAt - this.t) / LOB_FLIGHT;
+        s.x = s.ox + (s.tx - s.ox) * k;
+        s.y = s.oy + (s.ty - s.oy) * k;
+        if (k >= 1) {
+          s.dead = true;
+          const sh = this.spawnEnemy('shell', s.tx, s.ty);
+          this.emit({ type: 'land', x: s.tx, y: s.ty });
+          if (sh) {
+            sh.state = 'sit';
+            sh.aiT = SHELL_SIT;
+            sh.owner = s.owner;
+          }
+        }
+      }
+    }
+  }
+
+  private pods(): void {
+    const p = this.player;
+    if (this.xp >= this.nextPodXp && !this.podDue) {
+      this.podDue = true;
+      this.podStep = Math.max(POD_XP_MIN_STEP, this.podStep * POD_XP_GROWTH);
+      this.nextPodXp += this.podStep;
+    }
+    const groups = new Map<number, Ent[]>();
+    for (const pod of this.ents) {
+      if (pod.type !== 'pod' || pod.dead) continue;
+      if (pod.burstAt > 0) {
+        if (this.t >= pod.burstAt) {
+          pod.dead = true;
+          this.emit({ type: 'podBurst', x: pod.x, y: pod.y });
         }
         continue;
       }
-      if (e.type !== 'junk') continue;
-      const edge = Math.hypot(e.x - p.x, e.y - p.y) - (HURT_R + e.r);
-      if (edge < 0) {
-        if (p.iframes > 0 || this.god) continue;
-        this.takeHit(e);
+      pod.age += SIM_DT;
+      if (pod.age < 0.5 && pod.state === 'fall') {
         continue;
       }
-      if (edge < e.nearMin) e.nearMin = edge;
-      if (!e.grazed && e.nearMin < GRAZE_PX && e.y > p.y + HURT_R + e.r) {
-        e.grazed = true;
-        this.stats.grazes++;
-        this.bumpCombo();
-        this.emit({ type: 'graze', x: (e.x + p.x) / 2, y: p.y, close: 1 - Math.max(0, e.nearMin) / GRAZE_PX });
+      if (pod.state === 'fall') {
+        pod.state = 'live';
+        this.emit({ type: 'podLand', x: pod.x, y: pod.y, r: POD_SHOCK_R });
+        this.near(pod.x, pod.y, POD_SHOCK_R, (e) => {
+          const d = Math.hypot(e.x - pod.x, e.y - pod.y) || 1;
+          this.kick(e, (e.x - pod.x) / d, (e.y - pod.y) / d, POD_SHOCK_PX);
+          e.stun = Math.max(e.stun, 0.3);
+        });
+      }
+      if (Math.hypot(pod.x - p.x, pod.y - p.y) < POD_R + HURT_R) {
+        this.takePod(pod);
+        continue;
+      }
+      const g = groups.get(pod.group) ?? [];
+      g.push(pod);
+      groups.set(pod.group, g);
+    }
+    for (const g of groups.values()) {
+      if (g[0]!.age >= POD_LIFE + 0.5) {
+        this.bumpCombo(POD_IDLE_COMBO);
+        this.stats.podsIdle++;
+        for (const pod of g) {
+          pod.dead = true;
+          this.emit({ type: 'podBurst', x: pod.x, y: pod.y });
+        }
       }
     }
   }
 
-  private takeHit(j: Ent): void {
+  private dropPods(): void {
+    this.podDue = false;
     const p = this.player;
-    j.dead = true;
+    const offer: PodKind[] = makeOffer(this.rng, this.levels, this.podOffers++);
+    if (offer.length === 0) return;
+    if (this.podOffers > 1 && p.hearts < p.maxHearts && this.rng() < HEART_POD_CHANCE) offer[offer.length - 1] = 'heart';
+    // Rotate the triangle so the most pods sit on clear escape headings (§3.7: inside the escape arcs).
+    const esc = this.escape();
+    const n = esc.clear.length;
+    let bestK = 0;
+    let bestScore = -1;
+    for (let k = 0; k < n; k++) {
+      let s = 0;
+      for (let i = 0; i < offer.length; i++) if (esc.clear[Math.round(k + (i * n) / 3) % n]) s++;
+      if (s > bestScore) {
+        bestScore = s;
+        bestK = k;
+      }
+    }
+    const group = ++this.podGroup;
+    offer.forEach((id, i) => {
+      const a = ((bestK + (i * n) / 3) / n) * Math.PI * 2;
+      const pod = this.alloc('pod', 'mite', p.x + Math.cos(a) * POD_RING, p.y + Math.sin(a) * POD_RING, POD_R);
+      if (!pod) return;
+      pod.upgrade = id;
+      pod.group = group;
+      pod.state = 'fall';
+    });
+    this.emit({ type: 'podDrop', x: p.x, y: p.y, n: offer.length });
+  }
+
+  private takePod(pod: Ent): void {
+    const p = this.player;
+    pod.dead = true;
+    if (pod.upgrade === 'heart') {
+      p.hearts = Math.min(p.maxHearts, p.hearts + 1);
+    } else {
+      this.levels[pod.upgrade] = Math.min(4, this.levels[pod.upgrade] + 1);
+    }
+    this.stats.pods++;
+    this.bumpCombo();
+    this.emit({ type: 'podTake', x: pod.x, y: pod.y, kind: pod.upgrade, level: pod.upgrade === 'heart' ? 0 : this.levels[pod.upgrade] });
+    for (const o of this.ents) {
+      if (o.type === 'pod' && !o.dead && o.group === pod.group && o.burstAt === 0) o.burstAt = this.t + POD_BURST_AFTER;
+    }
+    // A pod pick vacuums every gem (§3.7).
+    for (const g of this.ents) if (g.type === 'gem') g.age = Math.max(g.age, GEM_HOMING_AGE);
+  }
+
+  // ---------------------------------------------------------------- contacts
+
+  private playerContacts(): void {
+    const p = this.player;
+    this.near(p.x, p.y, HURT_R + GRAZE_OUT + 4, (e) => {
+      if (e.dead) return;
+      const spec = ENEMY[e.kind];
+      if (spec.harmless) return;
+      const d = Math.hypot(e.x - p.x, e.y - p.y);
+      const edge = d - (HURT_R + e.r);
+      if (edge < 0) {
+        e.grazeIn = false;
+        const ux = (e.x - p.x) / (d || 1);
+        const uy = (e.y - p.y) / (d || 1);
+        if (p.iframes > 0 || this.god) {
+          if (this.god && p.iframes <= 0) {
+            this.kick(e, ux, uy, CONTACT_KNOCK * 0.5);
+            e.stun = Math.max(e.stun, 0.3);
+          }
+          return;
+        }
+        if (e.kind !== 'brick') {
+          this.kick(e, ux, uy, CONTACT_KNOCK);
+          e.stun = Math.max(e.stun, STUN_TIME);
+        }
+        this.takeHit(e);
+        return;
+      }
+      if (edge < GRAZE_IN) e.grazeIn = true;
+    });
+    // Graze exits are checked for every enemy that was in (it may have left the query radius in one step).
+    for (const e of this.hashEnts) {
+      if (!e.grazeIn || e.dead) continue;
+      const edge = Math.hypot(e.x - p.x, e.y - p.y) - (HURT_R + e.r);
+      if (edge >= GRAZE_OUT) {
+        e.grazeIn = false;
+        if (this.t >= e.grazeNext) {
+          e.grazeNext = this.t + GRAZE_REPEAT;
+          this.stats.grazes++;
+          this.bumpCombo();
+          this.emit({ type: 'graze', x: (e.x + p.x) / 2, y: (e.y + p.y) / 2, close: 1 });
+        }
+      }
+    }
+  }
+
+  private takeHit(e: Ent | undefined): void {
+    const p = this.player;
+    if (p.iframes > 0 || this.god || this.dead) return;
     p.hearts--;
     p.iframes = IFRAMES;
     this.stats.hits++;
     const lvl = bloomLevel(this.combo);
     this.combo = BLOOM_THRESHOLDS[Math.max(0, lvl - 1)]!;
     this.comboIdle = 0;
-    this.emit({ type: 'hit', x: p.x, y: p.y, kind: j.kind, hitstopMs: 70, shake: 0.5 });
+    this.emit({ type: 'hit', x: p.x, y: p.y, kind: e?.kind, hitstopMs: 70, shake: 0.5 });
     if (p.hearts <= 0) {
       this.dead = true;
       this.deathT = this.t;
@@ -584,15 +1569,92 @@ export class World {
     }
   }
 
+  // ---------------------------------------------------------------- gems
+
+  private moveGems(dt: number): void {
+    const p = this.player;
+    const magnet = GEM_MAGNET_R * (1 + MAGNET_STEP * this.levels.magnet);
+    for (const g of this.ents) {
+      if (g.type !== 'gem' || g.dead) continue;
+      g.age += dt;
+      const dx = p.x - g.x;
+      const dy = p.y - g.y;
+      const d = Math.hypot(dx, dy);
+      if (g.age < GEM_SETTLE) {
+        g.x += g.vx * dt;
+        g.y += g.vy * dt;
+        g.vx *= 0.9;
+        g.vy *= 0.9;
+        continue;
+      }
+      if (d < GEM_PICKUP_R) {
+        g.dead = true;
+        for (const o of this.ents) {
+          if (o === g || o.type !== 'gem' || o.dead || o.state !== 'home') continue;
+          if (Math.hypot(o.x - p.x, o.y - p.y) < GEM_ABSORB_R) {
+            g.value += o.value;
+            o.dead = true;
+          }
+        }
+        this.xp += g.value;
+        this.stats.pickups++;
+        this.stats.gemValue += g.value;
+        this.emit({ type: 'gem', x: g.x, y: g.y, n: this.stats.pickups, mass: g.value });
+        continue;
+      }
+      if (d < magnet || g.age >= GEM_HOMING_AGE) {
+        const sp = Math.max(GEM_MAGNET_SPEED, Math.hypot(p.vx, p.vy) * 1.3);
+        const k = Math.min(d, sp * dt) / d;
+        g.x += dx * k;
+        g.y += dy * k;
+        g.state = 'home';
+        // Homing gems that touch coalesce: one bigger gem, one pickup.
+        for (const o of this.ents) {
+          if (o === g || o.type !== 'gem' || o.dead || o.state !== 'home') continue;
+          if (Math.abs(o.x - g.x) < GEM_COALESCE_R && Math.abs(o.y - g.y) < GEM_COALESCE_R) {
+            g.value += o.value;
+            o.dead = true;
+          }
+        }
+        continue;
+      }
+      g.x += g.vx * dt;
+      g.y += g.vy * dt;
+      g.vx *= 0.9;
+      g.vy *= 0.9;
+    }
+  }
+
+  // ---------------------------------------------------------------- cleanup / combo
+
   private cleanup(): void {
-    const f = this.field;
+    const p = this.player;
     let w = 0;
     for (let i = 0; i < this.ents.length; i++) {
       const e = this.ents[i]!;
-      if (!e.dead && e.type !== 'ball' && (e.y - e.r > f.h + 20 || e.x < -200 || e.x > f.w + 200)) e.dead = true;
+      if (!e.dead && e.type === 'enemy') {
+        const d = Math.hypot(e.x - p.x, e.y - p.y);
+        const spec = ENEMY[e.kind];
+        if (spec.harmless && this.t - e.born > CARCASS_LIFE) {
+          e.dead = true;
+          this.enemyCount--;
+        } else if (d > RECYCLE_DIST) {
+          if (e.kind === 'buzzer' || e.kind === 'brick' || e.kind === 'shell' || spec.harmless) {
+            if (d > RECYCLE_DIST + 300 || e.kind !== 'brick') {
+              e.dead = true;
+              this.enemyCount--;
+            }
+          } else this.director.recycle(this, e);
+        }
+      } else if (!e.dead && (e.type === 'ball' && e.ballState === 'fly') && Math.hypot(e.x - p.x, e.y - p.y) > RECYCLE_DIST + 400) {
+        e.dead = true;
+      }
       if (!e.dead) this.ents[w++] = e;
     }
     this.ents.length = w;
+    let n = 0;
+    for (const e of this.ents) if (e.type === 'enemy') n++;
+    this.enemyCount = n;
   }
 
   private updateCombo(dt: number): void {
