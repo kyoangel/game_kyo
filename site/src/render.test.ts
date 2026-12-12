@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GameManifest } from '../../packages/game-kit/src/manifest.ts';
-import { escapeHtml, renderGamePage, renderLobby, SUPPORT_URL, type LegacyGame } from './render.ts';
+import { buildSearchIndex, escapeHtml, renderGamePage, renderLobby, SUPPORT_URL, type LegacyGame } from './render.ts';
 
 const game = (over: Partial<GameManifest> = {}): GameManifest => ({
   slug: 'dodge-drop',
@@ -17,21 +17,33 @@ const game = (over: Partial<GameManifest> = {}): GameManifest => ({
   ...over,
 });
 const legacy: LegacyGame[] = [
-  { href: './merge10/', icon: '🔢', title: { en: 'Math Merge 10' }, description: { en: 'Make 10' } },
+  { href: './merge10/', icon: '🔢', title: { en: 'Math Merge 10', 'zh-TW': '湊十消消樂' }, description: { en: 'Make 10', 'zh-TW': '湊出 10' } },
 ];
-const opts = { siteUrl: 'https://example.test/root/', siteName: 'Game Kyo' };
+const opts = { siteUrl: 'https://example.test/root/', siteName: 'KYMI STUDIO', publicPaths: { 'dodge-drop': 'neon-rush' } };
 
 describe('escapeHtml', () => {
   it('escapes the five special characters', () => expect(escapeHtml(`<a href="x">'&'</a>`)).toBe('&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;'));
 });
 
+it('indexes bilingual public names, legacy links and published paths', () => {
+  const updatedAt = '2026-12-12';
+  const { items } = buildSearchIndex([game()], legacy, opts, updatedAt);
+  expect(items).toEqual([
+    { type: 'game', title: '閃避落塊 Dodge Drop', description: 'Dodge <blocks> & win',
+      url: 'https://example.test/root/neon-rush/', tags: ['arcade', 'reflex', 'Dodge Drop'], updatedAt },
+    { type: 'game', title: '湊十消消樂 Math Merge 10', description: '湊出 10',
+      url: 'https://example.test/root/merge10/', tags: ['Math Merge 10'], updatedAt },
+  ]);
+});
+
 describe('renderLobby', () => {
   const html = renderLobby([game()], legacy, opts);
   it('links each game with a relative URL and cover', () => {
-    expect(html).toContain('href="./dodge-drop/"');
-    expect(html).toContain('src="./dodge-drop/game/cover.svg"');
+    expect(html).toContain('href="./neon-rush/"');
+    expect(html).toContain('data-path="neon-rush"');
+    expect(html).not.toContain('href="./dodge-drop/"');
+    expect(html).toContain('src="./neon-rush/game/cover.svg"');
     expect(html).toContain('data-slug="dodge-drop"');
-    expect(html).toContain('data-tags="arcade reflex"');
   });
   it('renders both languages, falling back to en', () => {
     expect(html).toContain('<span lang="zh-TW" data-l="zh-TW">閃避落塊</span>');
@@ -50,14 +62,30 @@ describe('renderLobby', () => {
     expect(html).toContain("'/?lang='+l");
     expect(html).toContain('gkLinks(l)');
   });
-  it('includes legacy cards and tag filters', () => {
+  it('includes legacy cards and links to the shared search', () => {
     expect(html).toContain('href="./merge10/"');
-    expect(html).toContain('data-filter="arcade"');
-    expect(html).toContain('data-filter="reflex"');
+    expect(html).toContain('href="https://kymistudio.tw/search/?from=games"');
+    expect(html).not.toContain('data-filter=');
   });
   it('sets canonical to siteUrl and never hard-codes /game_kyo/', () => {
     expect(html).toContain('<link rel="canonical" href="https://example.test/root/">');
     expect(html).not.toContain('/game_kyo/');
+  });
+});
+
+describe('KYMI STUDIO branding', () => {
+  const html = renderLobby([game()], legacy, opts);
+  it('has the brand header, main-site link, no save note and no Game Kyo wording', () => {
+    expect(html).toContain('KYMI STUDIO');
+    expect(html).toContain('href="https://kymistudio.tw/"');
+    expect(html).not.toContain('舊站進度無法轉移');
+    expect(html).not.toContain('Game Kyo');
+  });
+  it('shows the other-language name on each card', () => {
+    expect(html).toContain('<p class="alt-name"><span lang="en" data-l="en">閃避落塊</span>');
+  });
+  it('game link toggle uses data-path so published folders follow the language switch', () => {
+    expect(html).toContain("a.getAttribute('data-path')");
   });
 });
 
@@ -71,9 +99,9 @@ describe('renderGamePage', () => {
     expect(html).toContain('href="../static/site.css"');
   });
   it('has SEO title, description and canonical', () => {
-    expect(html).toContain('<title>Dodge Drop · Game Kyo</title>');
+    expect(html).toContain('<title>Dodge Drop · KYMI STUDIO</title>');
     expect(html).toContain('<meta name="description" content="Dodge &lt;blocks&gt; &amp; win">');
-    expect(html).toContain('<link rel="canonical" href="https://example.test/root/dodge-drop/">');
+    expect(html).toContain('<link rel="canonical" href="https://example.test/root/neon-rush/">');
   });
   it('shows instructions', () => expect(html).toContain('Move left and right.'));
   it('uses the game build favicon for the browser tab when the game ships one', () => {
@@ -84,10 +112,18 @@ describe('renderGamePage', () => {
     expect(html).toContain("get('lang')");
     expect(html).toContain('contentWindow.location.reload()');
   });
-  it('links to the support page in a new tab, on the lobby too', () => {
-    for (const page of [html, renderLobby([game()], legacy, opts)]) {
-      expect(page).toContain(`<a class="support" href="${SUPPORT_URL}" target="_blank" rel="noopener">`);
-    }
+  it('keeps the wrapper navigation compact and puts lobby support above the shared footer', () => {
+    const lobby = renderLobby([game()], legacy, opts);
+    const support = `<a class="support" href="${SUPPORT_URL}" target="_blank" rel="noopener">`;
+    expect(html).not.toContain('class="site-nav"');
+    expect(html).not.toContain('class="footer"');
+    expect(html).not.toContain(support);
+    expect(html).toContain('← 回遊戲大廳');
+    expect(lobby.indexOf(support)).toBeGreaterThan(0);
+    expect(lobby.indexOf(support)).toBeLessThan(lobby.indexOf('<footer'));
+    expect(lobby).toContain('<footer class="footer">');
+    expect(lobby).toContain('aria-current="page">GAMES</a>');
+    expect(lobby).toContain('aria-controls="nav-menu"');
     expect(SUPPORT_URL).toBe('https://p.ecpay.com.tw/17369E9');
   });
 });
@@ -109,5 +145,16 @@ describe('mobile page chrome', () => {
     expect(page).toContain('<html lang="en" data-lang="en" class="game-page">');
     expect(lobby).not.toContain('game-page');
     expect(page).toContain('aria-label="← All games"');
+  });
+});
+
+describe('static asset cache busting', () => {
+  it('appends ?v=<assetVersion> to site.css on lobby and game pages', () => {
+    const v = { ...opts, assetVersion: 'abc123' };
+    expect(renderLobby([game()], legacy, v)).toContain('static/site.css?v=abc123"');
+    expect(renderGamePage(game(), v)).toContain('static/site.css?v=abc123"');
+  });
+  it('omits the query when no version is given', () => {
+    expect(renderLobby([game()], legacy, opts)).toContain('static/site.css"');
   });
 });

@@ -7,7 +7,7 @@ test.describe('site game page on a phone', () => {
   test.use({ ...iphone13, baseURL: SITE });
 
   test('game fills the first viewport, page does not scroll, back icon is a 44px target', async ({ page }) => {
-    await page.goto('/dodge-drop/');
+    await page.goto('/neon-rush/');
     const frame = page.locator('.frame');
     await expect(frame).toBeVisible();
     const vp = page.viewportSize()!;
@@ -28,7 +28,7 @@ test.describe('site game page on a phone', () => {
   });
 
   test('the canvas inside the iframe is within the first viewport', async ({ page }) => {
-    await page.goto('/dodge-drop/');
+    await page.goto('/neon-rush/');
     const canvas = page.frameLocator('iframe').locator('canvas');
     await expect(canvas).toBeVisible();
     const cb = (await canvas.boundingBox())!;
@@ -42,7 +42,7 @@ test.describe('site game page on a phone', () => {
 test.describe('site game page on desktop', () => {
   test.use({ viewport: { width: 1440, height: 900 }, baseURL: SITE });
   test('keeps the header and about section', async ({ page }) => {
-    await page.goto('/dodge-drop/');
+    await page.goto('/neon-rush/');
     await expect(page.locator('.game-header h1')).toBeVisible();
     await expect(page.locator('.about')).toBeVisible();
   });

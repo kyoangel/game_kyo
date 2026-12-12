@@ -2,26 +2,26 @@
   "name": "Math Merge: 10之魔法師",
   "short_name": "Math Merge 10",
   "description": "相鄰數字相加為 10 即可消除的益智遊戲，適合學齡兒童。",
-  "start_url": "/game_kyo/merge10/",
-  "scope": "/game_kyo/merge10/",
+  "start_url": "/merge10/",
+  "scope": "/merge10/",
   "display": "standalone",
   "background_color": "#111827",
   "theme_color": "#1a1a2e",
   "icons": [
     {
-      "src": "/game_kyo/merge10/icons/icon-192.png",
+      "src": "/merge10/icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/game_kyo/merge10/icons/icon-512.png",
+      "src": "/merge10/icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/game_kyo/merge10/icons/icon-512.png",
+      "src": "/merge10/icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

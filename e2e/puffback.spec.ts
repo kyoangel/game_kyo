@@ -2,20 +2,22 @@ import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 const SLUG = 'puffback';
-const SHOTS = 'docs/specs/puffback/shots/G1_5';
+const SHOTS = 'docs/specs/puffback/shots/G2';
 type PbState = {
   mode: 'attract' | 'play' | 'dead'; t: number; hearts: number; entities: number; enemies: number; onScreen: number;
   particlesAlive: number; particlesPeak: number; player: { x: number; y: number }; armed: boolean; orientation: string;
   stats: Record<string, number>; paused: boolean; sfx: Record<string, number>; wrecker: string | null;
+  boss: { state: string; hp: number; hpMax: number; phase: number; lid: boolean; done: boolean; result: string | null } | null;
+  stems: string[]; layers: Record<string, number>; layerLog: Array<{ t: number; bar: number; layers: string }>; bloom: number;
 };
 type PbHud = {
   hearts: number; timer: string; pauseVisible: boolean; pauseXY: { x: number; y: number }; strip: number; panel: boolean; card: boolean;
-  launchVisible: boolean; launchXY: { x: number; y: number }; launchR: number; hint: boolean;
+  launchVisible: boolean; launchXY: { x: number; y: number }; launchR: number; hint: boolean; bossBar: boolean; timerVisible: boolean;
 };
 type W = {
   __pb?: {
     state: PbState; hud: PbHud; events: Array<{ type: string; t: number }>; kill(): void; autopilot(on: boolean): void;
-    bloom(l: number): void; swarm(): void; pause(on: boolean): void; wrecker(): void;
+    bloom(l: number): void; swarm(): void; pause(on: boolean): void; wrecker(): void; boss(): void; bossHp(f: number): void; bossLid(): void;
   };
   __gk?: { activeScenes: string[]; state: string };
 };
@@ -188,8 +190,8 @@ test('puffback: rotating mid-run re-fits the camera without losing the run', asy
 
 const VIEWPORTS: Array<[number, number]> = [[1920, 1080], [800, 450], [720, 1280], [360, 640]];
 for (const [vw, vh] of VIEWPORTS) {
-  test(`puffback: contact sheet ${vw}x${vh} (t 3/15/45, swarm, launch, pause, results)`, async ({ page, browser }) => {
-    test.setTimeout(150_000);
+  test(`puffback: G2 contact sheet ${vw}x${vh} (t03, t25 mini-swarm, boss entry/fight/kill, results)`, async ({ page, browser }) => {
+    test.setTimeout(180_000);
     const errors = watch(page);
     mkdirSync(SHOTS, { recursive: true });
     await page.setViewportSize({ width: vw, height: vh });
@@ -202,30 +204,32 @@ for (const [vw, vh] of VIEWPORTS) {
       const png = await page.screenshot({ path: `${SHOTS}/${vw}x${vh}-${label}.png` });
       shots.push({ label, png });
     };
-    let peakOn = 0;
-    for (const t of [3, 15, 45]) {
-      await waitT(page, t);
-      await snap(`t${String(t).padStart(2, '0')}`);
-      peakOn = Math.max(peakOn, (await state(page)).onScreen);
-    }
-    // A swarm moment: force an arc now and catch it closing in.
-    await page.evaluate(() => (window as unknown as W).__pb!.swarm());
-    await page.waitForFunction(() => (window as unknown as W).__pb!.events.some((e) => e.type === 'swarm' && e.t > 45), undefined, { timeout: 20_000 });
+    await waitT(page, 3);
+    await snap('t03');
+    // The G2 mini-swarm (~0:24-0:34) closing in on a gently busy opening.
+    await page.waitForFunction(() => (window as unknown as W).__pb!.events.some((e) => e.type === 'swarm'), undefined, { timeout: 60_000 });
     const ts = (await state(page)).t;
-    await waitT(page, ts + 2.6);
-    await snap('swarm');
-    // The optional LAUNCH button with a Wrecker in orbit (the bot would throw it at once, so it steps aside).
-    await page.evaluate(() => (window as unknown as W).__pb!.autopilot(false));
-    await page.waitForFunction(() => (window as unknown as W).__pb!.state.wrecker === null, undefined, { timeout: 20_000 });
-    await page.evaluate(() => (window as unknown as W).__pb!.wrecker());
-    await page.waitForFunction(() => (window as unknown as W).__pb!.state.wrecker === 'orbit', undefined, { timeout: 5000 });
-    await page.waitForTimeout(350);
-    expect((await hud(page)).launchVisible).toBe(true);
-    await snap('launch');
-    await page.evaluate(() => (window as unknown as W).__pb!.pause(true));
-    await page.waitForTimeout(200);
-    await snap('pause');
-    await page.evaluate(() => (window as unknown as W).__pb!.pause(false));
+    await waitT(page, ts + 2.4);
+    await snap('t25-miniswarm');
+    // Boss entry: HP bar replaces the timer while it walks in (the horde keeps coming).
+    await page.evaluate(() => (window as unknown as W).__pb!.boss());
+    await page.waitForFunction(() => (window as unknown as W).__pb!.state.boss !== null);
+    await page.waitForTimeout(700);
+    expect((await hud(page)).bossBar).toBe(true);
+    expect((await hud(page)).timerVisible).toBe(false);
+    await snap('boss-entry');
+    // Boss fight: catch a claw slam in the air (red circle filling at Puffo's spot).
+    await page.waitForFunction(() => (window as unknown as W).__pb!.state.boss?.state === 'hop', undefined, { timeout: 30_000 });
+    await page.waitForTimeout(450);
+    await snap('boss-fight');
+    await page.waitForFunction(() => (window as unknown as W).__pb!.state.boss?.lid === true, undefined, { timeout: 5000 });
+    await page.waitForTimeout(250);
+    await snap('boss-lid');
+    // Boss kill: one more hit finishes it (the bot bats its crates back).
+    await page.evaluate(() => (window as unknown as W).__pb!.bossHp(0.01));
+    await page.waitForFunction(() => (window as unknown as W).__pb!.state.boss?.result === 'killed', undefined, { timeout: 60_000 });
+    await page.waitForTimeout(300);
+    await snap('boss-kill');
     await page.evaluate(() => (window as unknown as W).__pb!.kill());
     await waitMode(page, 'dead', 5000);
     await page.waitForFunction(() => (window as unknown as W).__pb!.hud.card, undefined, { timeout: 5000 });
@@ -237,7 +241,6 @@ for (const [vw, vh] of VIEWPORTS) {
     expect(s.enemies).toBeLessThanOrEqual(160);
     expect(s.particlesPeak).toBeLessThanOrEqual(250);
     expect(errors).toEqual([]);
-    console.log(`[puffback ${vw}x${vh}] peak on-screen ${peakOn}, kills ${s.stats.kills}`);
     // Contact sheet: all shots in one image (spec §8).
     const sheet = await browser.newPage({ viewport: { width: 1800, height: 1000 } });
     const cells = shots
@@ -253,17 +256,69 @@ for (const [vw, vh] of VIEWPORTS) {
   });
 }
 
-test('puffback: G1 SFX ids fire on their events (R19: one id per event)', async ({ page }) => {
-  test.setTimeout(60_000);
+test('puffback: SFX ids fire on their events (R19: one id per event), incl. the G2 boss ids', async ({ page }) => {
+  test.setTimeout(120_000);
   const errors = watch(page);
   await page.goto(`/${SLUG}/?seed=4&autopilot=1&god=1`);
   await waitMode(page, 'attract');
   await page.keyboard.press('ArrowUp');
   await waitMode(page, 'play');
-  await waitT(page, 25);
+  await waitT(page, 30);
+  await page.evaluate(() => (window as unknown as W).__pb!.boss());
+  await page.waitForFunction(() => ((window as unknown as W).__pb!.state.sfx['boss-hit'] ?? 0) > 0, undefined, { timeout: 60_000 });
+  await page.evaluate(() => (window as unknown as W).__pb!.bossHp(0.01));
+  await page.waitForFunction(() => (window as unknown as W).__pb!.state.boss?.result === 'killed', undefined, { timeout: 60_000 });
   const sfx = (await state(page)).sfx;
   console.log(`[puffback sfx] ${JSON.stringify(sfx)}`);
-  for (const id of ['puff', 'bat-light', 'stick', 'kill-pop', 'wrecker-form', 'pod-take']) expect(sfx[id], id).toBeGreaterThan(0);
+  for (const id of ['puff', 'bat-light', 'stick', 'kill-pop', 'wrecker-form', 'gem', 'bloom-up', 'boss-intro', 'boss-hit', 'boss-kill']) expect(sfx[id], id).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});
+
+test('puffback: Bulk (G2): HP bar replaces the timer, it throws crates, the bot beats it with them; the music swaps in the boss riff', async ({ page }) => {
+  test.setTimeout(150_000);
+  const errors = watch(page);
+  await page.setViewportSize({ width: 720, height: 1280 });
+  await page.goto(`/${SLUG}/?seed=7&autopilot=1&god=1`);
+  await waitMode(page, 'attract');
+  await page.keyboard.press('ArrowUp');
+  await waitMode(page, 'play');
+  await waitT(page, 4);
+  expect((await hud(page)).timerVisible).toBe(true);
+  await page.evaluate(() => (window as unknown as W).__pb!.boss());
+  await page.waitForFunction(() => (window as unknown as W).__pb!.state.boss?.state === 'circle', undefined, { timeout: 5000 });
+  const h = await hud(page);
+  expect(h.bossBar).toBe(true);
+  expect(h.timerVisible).toBe(false);
+  // the boss riff replaces the lead (on the next bar)
+  await page.waitForFunction(() => (window as unknown as W).__pb!.state.layers.boss === 1, undefined, { timeout: 8000 });
+  expect((await state(page)).layers.lead ?? 0).toBe(0);
+  // it throws crates from its position, and they land as ammo
+  await page.waitForFunction(() => (window as unknown as W).__pb!.events.filter((e) => e.type === 'lob').length >= 2, undefined, { timeout: 15_000 });
+  // the autopilot (good bot) beats it with its own throws
+  await page.waitForFunction(() => (window as unknown as W).__pb!.state.boss?.done === true, undefined, { timeout: 120_000 });
+  const s = await state(page);
+  console.log(`[puffback boss e2e] result ${s.boss!.result} at t=${s.t.toFixed(1)}`);
+  expect(s.boss!.result).toBe('killed');
+  expect((await evTypes(page))).toContain('bossKill');
+  expect(errors).toEqual([]);
+});
+
+test('puffback: audio (G2): stems load (drums + bass first), Bloom layers change only on bar boundaries, B4 adds the bell', async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors = watch(page);
+  await page.goto(`/${SLUG}/?seed=5&god=1`);
+  await waitMode(page, 'attract');
+  await page.keyboard.press('ArrowUp');
+  await waitMode(page, 'play');
+  await page.waitForFunction(() => (window as unknown as W).__pb!.state.stems.length >= 7, undefined, { timeout: 30_000 });
+  const st = await state(page);
+  expect(st.stems.slice(0, 2).sort()).toEqual(['bass', 'drums']);
+  await page.evaluate(() => (window as unknown as W).__pb!.bloom(4));
+  await page.waitForFunction(() => (window as unknown as W).__pb!.state.layers.bell === 1, undefined, { timeout: 8000 });
+  const log = (await state(page)).layerLog;
+  // every layer change is scheduled at a bar start (120 BPM: 2 s bars)
+  for (const l of log) expect(Math.abs(l.t / 2 - Math.round(l.t / 2))).toBeLessThan(1e-6);
+  expect(log.some((l) => l.layers.includes('bell'))).toBe(true);
   expect(errors).toEqual([]);
 });
 

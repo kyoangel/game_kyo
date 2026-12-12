@@ -1,45 +1,75 @@
-import { barAt, barLength, barStart, nextSubdivision } from '../sim/beat.ts';
+import { layerTargets, loopPosition, StemPlayer } from '@gf/game-kit';
+import { barAt, barLength, barStart, bpmAt, nextSubdivision } from '../sim/beat.ts';
 import type { World } from '../sim/world.ts';
+import { TEMPO_MAP } from '../tuning.ts';
+import chords from './chords.json';
+import sfxGains from './sfx-gains.json';
+import { MASTER_GAIN, MUSIC_GAIN, SFX, SFX_GAIN, type SfxId, type Voice } from './sfxdefs.ts';
 
 /**
- * Placeholder music + SFX (G0/G1), synthesised with WebAudio (no files). The sim clock is the master: audio time =
- * sim time + offset. The drums play the grid, and every scheduled arrival accents its instrument (heavy = kick,
- * trio = snare, single/gems = hat), so the sky audibly falls on the beat. Bloom adds layers on the next bar.
- * Fully optional: no game rule waits on audio (muted-playable).
+ * PUFFBACK audio (G2, spec §6.2). Music = the offline-rendered movement 1 stems played in sync by the kit StemPlayer:
+ * the stems loop on the audio clock; the sim's bar grid is anchored to them (sim time t <-> audio time A + t - S), and
+ * Bloom raises/lowers layers on bar boundaries (B0 drums + bass, B1 + arp, B2 + pad, B3 + lead, B4 + bell). A boss
+ * swaps the lead for the boss riff; the tempo changes at boss entries play the same stems faster (the key lifts with
+ * it, and melodic SFX follow). At 1 heart a low-pass closes and a heartbeat plays; big hits duck the music 4 dB.
+ * SFX are the data voices of `sfxdefs.ts` (one id per event, R19). Fully optional: the game never waits on audio.
  */
-const LOOKAHEAD = 0.2;
-// I - V - vi - IV in C (MIDI roots) with chord tones.
-const CHORDS: ReadonlyArray<{ root: number; tones: number[] }> = [
-  { root: 48, tones: [60, 64, 67] },
-  { root: 43, tones: [59, 62, 67] },
-  { root: 45, tones: [57, 60, 64] },
-  { root: 41, tones: [57, 60, 65] },
-];
-const PENTA = [0, 2, 4, 7, 9];
-const LEAD_STEPS: ReadonlyArray<readonly [number, number]> = [[0, 2], [3, 1], [6, 2], [8, 3], [10, 1], [12, 0], [14, 1]];
+const LOOKAHEAD = 0.25;
+/** Re-anchor (restart the stems at the sim's position) when the audio clock and the sim drift apart this much (s). */
+const RESYNC = 0.25;
+const BASE_BPM = chords.bpm;
+const BAR_SEC = (60 / BASE_BPM) * chords.beatsPerBar;
+const LAYERS: Record<string, number> = { drums: 0, bass: 0, arp: 1, pad: 2, lead: 3, bell: 4, boss: 99 };
+const FIRST = ['drums', 'bass'];
+const LATER = ['arp', 'pad', 'lead', 'bell', 'boss'];
+const PATH = 'audio/m1/';
+const GAINS = sfxGains as Record<string, number>;
 
 const mtof = (m: number): number => 440 * Math.pow(2, (m - 69) / 12);
+
+export interface AudioView {
+  bloom: number;
+  boss: boolean;
+  hearts: number;
+  playing: boolean;
+}
 
 export class Synth {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
   private music!: GainNode;
-  private sfx!: GainNode;
+  private duck!: GainNode;
   private lp!: BiquadFilterNode;
+  private sfx!: GainNode;
   private noiseBuf!: AudioBuffer;
-  private offset = 0;
-  private scheduledUntil = 0;
+  private stems: StemPlayer | null = null;
   private muted = false;
-  /** Bloom layers latched at each bar start: a new layer enters (or leaves) on the next bar (spec §3.6). */
-  private barBloom = 0;
-  /** Count of notes scheduled (test hook). */
+  /** Audio time A that sim time S maps to. */
+  private anchorA = 0;
+  private anchorS = 0;
+  private anchored = false;
+  private scheduledBar = -1;
+  private lastBeat = -1;
+  private lowHeart = false;
+  /** Layer targets latched at the last scheduled bar. */
+  private layerNow: Record<string, number> = {};
+  /** Notes / voices started (test hook). */
   notes = 0;
-  private accentFrom = 0;
   /** SFX ids played (test hook: R19 distinct ids). */
   readonly played = new Map<string, number>();
+  /** Layer changes with their sim time and bar (test hook: R33, layers change on bar boundaries). */
+  readonly layerLog: Array<{ t: number; bar: number; layers: string }> = [];
 
   get running(): boolean {
     return this.ctx?.state === 'running';
+  }
+
+  get stemsLoaded(): string[] {
+    return this.stems?.names ?? [];
+  }
+
+  get layers(): Record<string, number> {
+    return { ...this.layerNow };
   }
 
   unlock(): void {
@@ -50,23 +80,38 @@ export class Synth {
         if (!AC) return;
         const ctx = new AC();
         this.ctx = ctx;
+        // master -> safety limiter -> out
+        const lim = ctx.createDynamicsCompressor();
+        lim.threshold.value = -2;
+        lim.knee.value = 0;
+        lim.ratio.value = 20;
+        lim.attack.value = 0.002;
+        lim.release.value = 0.12;
+        lim.connect(ctx.destination);
         this.master = ctx.createGain();
-        this.master.gain.value = this.muted ? 0 : 0.85;
-        this.master.connect(ctx.destination);
+        this.master.gain.value = this.muted ? 0 : MASTER_GAIN;
+        this.master.connect(lim);
         this.lp = ctx.createBiquadFilter();
         this.lp.type = 'lowpass';
-        this.lp.frequency.value = 18000;
+        this.lp.frequency.value = 20000;
         this.lp.connect(this.master);
+        this.duck = ctx.createGain();
+        this.duck.connect(this.lp);
         this.music = ctx.createGain();
-        this.music.gain.value = 0.5;
-        this.music.connect(this.lp);
+        this.music.gain.value = MUSIC_GAIN;
+        this.music.connect(this.duck);
         this.sfx = ctx.createGain();
-        this.sfx.gain.value = 0.6;
+        this.sfx.gain.value = SFX_GAIN;
         this.sfx.connect(this.master);
-        const len = Math.floor(ctx.sampleRate * 0.5);
+        const len = Math.floor(ctx.sampleRate * 0.6);
         this.noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
         const d = this.noiseBuf.getChannelData(0);
         for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+        const stems: Record<string, { ogg: string; mp3: string }> = {};
+        for (const s of chords.stems) stems[s] = { ogg: `${PATH}${s}.ogg`, mp3: `${PATH}${s}.mp3` };
+        this.stems = new StemPlayer(ctx, this.music, { loopSec: chords.loopSec, padSec: chords.padSec, stems });
+        // First payload: drums + bass (B0). The other layers stream in behind it and join in sync.
+        void this.stems.load(FIRST).then(() => this.stems?.load(LATER));
       }
       if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
     } catch {
@@ -77,296 +122,218 @@ export class Synth {
   setMuted(m: boolean): void {
     if (m === this.muted) return;
     this.muted = m;
-    if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.85, this.ctx.currentTime, 0.02);
+    if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : MASTER_GAIN, this.ctx.currentTime, 0.02);
   }
 
-  /** Re-anchor the sim clock to the audio clock (new run). */
-  reset(simT: number): void {
+  /** Pause panel: the audio clock stops with the sim, so the anchor stays valid. */
+  pause(on: boolean): void {
     if (!this.ctx) return;
-    this.offset = this.ctx.currentTime + 0.05 - simT;
-    this.scheduledUntil = simT;
-    this.barBloom = 0;
-    this.accentFrom = simT;
+    if (on) void this.ctx.suspend().catch(() => {});
+    else void this.ctx.resume().catch(() => {});
   }
 
-  /** Keeps the mapping honest if the main thread stalled (drift > 40 ms). */
-  private sync(simT: number): void {
-    const ctx = this.ctx!;
-    const want = ctx.currentTime + 0.03 - simT;
-    if (Math.abs(want - this.offset) > 0.04) {
-      this.offset = want;
-      this.scheduledUntil = Math.max(this.scheduledUntil, simT);
-    }
+  /** A new run: anchor sim time `simT` slightly ahead of now and (re)start the stems there. */
+  reset(simT: number): void {
+    this.anchored = false;
+    this.scheduledBar = -1;
+    this.lastBeat = -1;
+    this.layerNow = {};
+    this.lowHeart = false;
+    if (this.ctx) this.lp.frequency.cancelScheduledValues(this.ctx.currentTime);
+    this.anchorAt(simT);
   }
 
+  stopMusic(): void {
+    this.stems?.stop();
+    this.anchored = false;
+  }
+
+  private anchorAt(simT: number): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || !this.stems) return;
+    this.anchorA = ctx.currentTime + 0.06;
+    this.anchorS = simT;
+    this.anchored = true;
+    const b = barAt(simT);
+    const t0 = barStart(b);
+    const bars = b + (simT - t0) / barLength(t0);
+    this.stems.start(this.anchorA, loopPosition(bars, BAR_SEC, chords.bars), bpmAt(simT) / BASE_BPM);
+    // Tempo changes (bar boundaries at boss entries) play the same stems faster.
+    for (const [ts, bpm] of TEMPO_MAP) if (ts > simT) this.stems.setRate(bpm / BASE_BPM, this.at(ts));
+    // Every layer starts silent and the next bar sets it (the current bar is set at once).
+    this.scheduledBar = b - 1;
+    this.layerNow = {};
+  }
+
+  /** Audio time of sim time t. */
   private at(simT: number): number {
-    return Math.max(this.ctx!.currentTime, simT + this.offset);
+    return this.anchorA + (simT - this.anchorS);
   }
 
-  // ---------------------------------------------------------------- voices
-
-  private tone(type: OscillatorType, f0: number, t: number, dur: number, vol: number, out: AudioNode, f1?: number, attack = 0.004): void {
-    const ctx = this.ctx!;
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    o.type = type;
-    o.frequency.setValueAtTime(f0, t);
-    if (f1 !== undefined) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + attack);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(out);
-    o.start(t);
-    o.stop(t + dur + 0.02);
-    this.notes++;
-  }
-
-  private noise(t: number, dur: number, vol: number, out: AudioNode, filter: BiquadFilterType, freq: number, q = 0.8, f1?: number): void {
-    const ctx = this.ctx!;
-    const s = ctx.createBufferSource();
-    s.buffer = this.noiseBuf;
-    const bq = ctx.createBiquadFilter();
-    bq.type = filter;
-    bq.frequency.setValueAtTime(freq, t);
-    if (f1 !== undefined) bq.frequency.exponentialRampToValueAtTime(f1, t + dur);
-    bq.Q.value = q;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    s.connect(bq).connect(g).connect(out);
-    s.start(t);
-    s.stop(t + dur + 0.02);
-    this.notes++;
-  }
-
-  private kick(t: number, v: number): void {
-    this.tone('sine', 150, t, 0.22, 0.9 * v, this.music, 45);
-    this.noise(t, 0.02, 0.25 * v, this.music, 'lowpass', 3000);
-  }
-
-  private snare(t: number, v: number): void {
-    this.noise(t, 0.14, 0.5 * v, this.music, 'highpass', 1400);
-    this.tone('triangle', 230, t, 0.08, 0.3 * v, this.music, 160);
-  }
-
-  private hat(t: number, v: number): void {
-    this.noise(t, 0.035, 0.22 * v, this.music, 'highpass', 7500);
+  /** Current playback rate (tempo ratio vs the 120 BPM render) at sim time t: pitch moves with it. */
+  private rate(simT: number): number {
+    return bpmAt(simT) / BASE_BPM;
   }
 
   // ---------------------------------------------------------------- music
 
-  /** Schedules music up to sim t + LOOKAHEAD, 16th by 16th. */
-  pump(w: World): void {
-    if (!this.ctx || this.ctx.state !== 'running') return;
-    this.sync(w.t);
+  /** Called every frame while a run plays: keeps the anchor honest and schedules bar-quantised layer changes. */
+  pump(w: World, view: AudioView): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || !this.stems) return;
+    if (!this.anchored) this.anchorAt(w.t);
+    // Drift: the sim holds during hit-stops and catches up; only a stall/tab switch re-anchors.
+    const drift = ctx.currentTime - this.at(w.t);
+    if (Math.abs(drift) > RESYNC) this.anchorAt(w.t);
     const end = w.t + LOOKAHEAD;
-    let ts = nextSubdivision(this.scheduledUntil + 1e-6, 4);
-    // Spawn accents (spec §3.5): kick = heavies, snare = Mite groups, hats = Buzzers / sprinkles, crash = swarm arcs.
-    // Spawns happen on the slot itself, so an accent lands on the next 16th after it (<= one 16th late, on the grid).
-    const acc = new Map<number, string>();
-    const arr = w.director.accents;
-    for (let i = arr.length - 1; i >= 0; i--) {
-      const a = arr[i]!;
-      if (a.t < this.accentFrom - 1e-6) break;
-      const key = Math.round(nextSubdivision(a.t + 1e-6, 4) * 1000);
-      const kind = a.inst === 'kick' ? 'k' : a.inst === 'snare' ? 's' : a.inst === 'crash' ? 'c' : 'h';
-      if (!acc.has(key) || kind === 'k' || kind === 'c') acc.set(key, kind);
+    let b = this.scheduledBar + 1;
+    while (barStart(b) <= end) {
+      const bs = barStart(b);
+      const targets = layerTargets(view.bloom, LAYERS, view.boss ? { lead: 0, boss: view.bloom >= 0 ? 1 : 0 } : {});
+      const when = Math.max(ctx.currentTime, this.at(bs));
+      const changed = Object.keys(targets).some((k) => this.layerNow[k] !== targets[k]);
+      if (changed) {
+        for (const [k, g] of Object.entries(targets)) {
+          if (this.layerNow[k] === g) continue;
+          this.stems.setGain(k, g, when, g > this.layerNow[k]! || this.layerNow[k] === undefined ? 0.02 : 0.25);
+        }
+        this.layerNow = targets;
+        this.layerLog.push({ t: bs, bar: b, layers: Object.keys(targets).filter((k) => targets[k]).join('+') });
+        if (this.layerLog.length > 200) this.layerLog.splice(0, 100);
+      }
+      this.scheduledBar = b;
+      b++;
     }
-    this.accentFrom = Math.max(this.accentFrom, w.t - 0.3);
-    while (ts <= end) {
-      this.step16(ts, w.bloom, acc.get(Math.round(ts * 1000)));
-      this.scheduledUntil = ts;
-      ts = nextSubdivision(ts + 1e-6, 4);
+    // 1 heart: the music closes to a low-pass and a heartbeat plays on every beat.
+    const low = view.hearts === 1 && view.playing;
+    if (low !== this.lowHeart) {
+      this.lowHeart = low;
+      this.lp.frequency.cancelScheduledValues(ctx.currentTime);
+      this.lp.frequency.setTargetAtTime(low ? 1100 : 20000, ctx.currentTime, low ? 0.15 : 0.3);
     }
-  }
-
-  private step16(ts: number, bloom: number, accent: string | undefined): void {
-    const b = barAt(ts + 1e-6);
-    const t0 = barStart(b);
-    const s16 = barLength(t0) / 16;
-    const pos = Math.round((ts - t0) / s16) % 16;
-    const t = this.at(ts);
-    const chord = CHORDS[b % CHORDS.length]!;
-    if (pos === 0) this.barBloom = bloom;
-    bloom = this.barBloom;
-    // Drums: a soft groove on the grid; arrivals hit hard on their own instrument.
-    if (accent === 'c') this.noise(t, 0.6, 0.35, this.music, 'highpass', 5000);
-    if (pos === 0 || pos === 8) this.kick(t, accent === 'k' ? 1 : 0.55);
-    else if (accent === 'k') this.kick(t, 0.9);
-    if (pos === 4 || pos === 12) this.snare(t, accent === 's' ? 1 : 0.45);
-    else if (accent === 's') this.snare(t, 0.85);
-    if (pos % 2 === 0) this.hat(t, accent === 'h' ? 1 : pos % 4 === 2 ? 0.55 : 0.3);
-    else if (accent === 'h') this.hat(t, 0.8);
-    // Bass (B0)
-    if (pos === 0 || pos === 8) this.tone('sawtooth', mtof(chord.root), t, s16 * 5, 0.16, this.music, undefined, 0.01);
-    if (pos === 6 || pos === 14) this.tone('sawtooth', mtof(chord.root + 12), t, s16 * 1.6, 0.1, this.music);
-    // B1 arp
-    if (bloom >= 1 && pos % 2 === 0) this.tone('triangle', mtof(chord.tones[(pos / 2) % 3]! + 12 * (1 + ((pos >> 3) & 1))), t, s16 * 1.5, 0.07, this.music);
-    // B2 pad
-    if (bloom >= 2 && pos === 0) for (const n of chord.tones) this.tone('sawtooth', mtof(n), t, s16 * 15, 0.025, this.music, undefined, 0.25);
-    // B3 lead
-    if (bloom >= 3) {
-      const step = LEAD_STEPS.find(([p]) => p === pos);
-      if (step) this.tone('square', mtof(chord.tones[step[1] % 3]! + 12 + (step[1] === 3 ? 2 : 0)), t, s16 * 1.8, 0.045, this.music);
+    const beat = w.beatIndex;
+    if (low && beat !== this.lastBeat && beat >= 0) {
+      const bt = barStart(barAt(w.t)) + (beat % 4) * (60 / bpmAt(w.t));
+      this.voiceSet('heartbeat', SFX.heartbeat.voices, Math.max(ctx.currentTime, this.at(bt + 60 / bpmAt(w.t))), 1, 1, () => 523.25);
     }
-    // B4 bell
-    if (bloom >= 4 && (pos === 4 || pos === 12 || pos === 14)) this.tone('sine', mtof(chord.tones[(pos >> 2) % 3]! + 24), t, s16 * 4, 0.06, this.music);
+    this.lastBeat = beat;
   }
 
   // ---------------------------------------------------------------- SFX
 
-  /** Melodic SFX pick from the current chord's pentatonic and land on the next 16th (spec §3.5). */
-  private melodic(simT: number, idx: number): { t: number; f: number } {
+  private tone(v: Extract<Voice, { k: 'tone' }>, t: number, f0: number, f1: number | undefined, vol: number): void {
+    const ctx = this.ctx!;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = v.w;
+    o.frequency.setValueAtTime(f0, t);
+    if (f1 !== undefined) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + v.dur);
+    const attack = v.attack ?? 0.004;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + v.dur);
+    o.connect(g).connect(this.sfx);
+    o.start(t);
+    o.stop(t + v.dur + 0.02);
+    this.notes++;
+  }
+
+  private noise(v: Extract<Voice, { k: 'noise' }>, t: number, vol: number, pitch: number): void {
+    const ctx = this.ctx!;
+    const s = ctx.createBufferSource();
+    s.buffer = this.noiseBuf;
+    const bq = ctx.createBiquadFilter();
+    bq.type = v.filter;
+    bq.frequency.setValueAtTime(v.f * pitch, t);
+    if (v.f1 !== undefined) bq.frequency.exponentialRampToValueAtTime(v.f1 * pitch, t + v.dur);
+    bq.Q.value = v.q ?? 0.8;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(Math.max(0.0002, vol), t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + v.dur);
+    s.connect(bq).connect(g).connect(this.sfx);
+    s.start(t, Math.random() * 0.2);
+    s.stop(t + v.dur + 0.02);
+    this.notes++;
+  }
+
+  private voiceSet(id: SfxId, voices: Voice[], t: number, pitch: number, volMul: number, noteHz: (step: number) => number): void {
+    const gain = (GAINS[id] ?? 1) * volMul;
+    for (const v of voices) {
+      const vt = t + (v.at ?? 0);
+      if (v.k === 'noise') {
+        this.noise(v, vt, v.vol * gain, pitch);
+        continue;
+      }
+      let f0 = (v.f0 ?? 440) * pitch;
+      let f1 = v.f1 !== undefined ? v.f1 * pitch : undefined;
+      if (v.step !== undefined) {
+        f0 = noteHz(v.step);
+        f1 = v.glide ? f0 * v.glide : undefined;
+      }
+      this.tone(v, vt, f0, f1, v.vol * gain);
+    }
+  }
+
+  /**
+   * Melodic SFX at sim time t: the next 16th, and a note function along the current chord's own pentatonic (always in
+   * the key), starting `idx` steps above the chord root in octave 5; pitched with the stems' playback rate.
+   */
+  private melodicBase(simT: number, idx: number): { t: number; noteHz: (step: number) => number } {
     const ts = nextSubdivision(simT, 4);
-    const chord = CHORDS[barAt(ts + 1e-6) % CHORDS.length]!;
-    const root = chord.root + 24;
-    const k = Math.max(0, idx);
-    const note = root + PENTA[k % 5]! + 12 * Math.floor(k / 5);
-    return { t: this.at(ts), f: mtof(Math.min(note, 100)) };
+    const b = barAt(ts + 1e-6);
+    const pos = Math.round(((ts - barStart(b)) / barLength(barStart(b))) * 16) % 16;
+    const ch = chords.chords[((b % chords.bars) + chords.bars) % chords.bars]!;
+    const c = pos >= 8 ? ch.second : ch.first;
+    // ascending pentatonic from the chord root, octave 5
+    const pcs = c.penta.map((p) => (p - c.root + 12) % 12).sort((x, y) => x - y);
+    const rate = this.rate(simT);
+    const noteHz = (step: number): number => {
+      const k = Math.max(0, idx + step);
+      let midi = 72 + c.root + pcs[k % 5]! + 12 * Math.floor(k / 5);
+      while (midi > 100) midi -= 12;
+      return mtof(midi) * rate;
+    };
+    return { t: this.anchored ? Math.max(this.ctx!.currentTime, this.at(ts)) : this.ctx!.currentTime, noteHz };
   }
 
   private get ok(): boolean {
     return !!this.ctx && this.ctx.state === 'running';
   }
 
-  private mark(id: string): boolean {
+  /** Plays SFX `id` now (non-melodic) or on the next 16th from the chord (melodic, `step` = pentatonic index). */
+  play(id: SfxId, simT = 0, step = 0): void {
     this.played.set(id, (this.played.get(id) ?? 0) + 1);
-    return this.ok;
-  }
-
-  /** The 12 G1 SFX ids (spec §3.12, §6.2): one voice per event, none shared. */
-  static readonly G1_IDS = ['puff', 'puff-whiff', 'bat-light', 'bat-heavy', 'backfire', 'stick', 'kill-pop', 'wrecker-form', 'launch', 'topple', 'hit-taken', 'pod-take'] as const;
-
-  puff(): void {
-    if (!this.mark('puff')) return;
-    const t = this.ctx!.currentTime;
-    this.noise(t, 0.16, 0.5, this.sfx, 'bandpass', 600, 1.2, 2400);
-    this.tone('sine', 260, t, 0.12, 0.35, this.sfx, 620);
-  }
-
-  whiff(): void {
-    if (!this.mark('puff-whiff')) return;
-    const t = this.ctx!.currentTime;
-    this.noise(t, 0.22, 0.25, this.sfx, 'bandpass', 1800, 2, 500);
-    this.tone('triangle', 420, t, 0.18, 0.12, this.sfx, 260);
-  }
-
-  batLight(): void {
-    if (!this.mark('bat-light')) return;
-    const t = this.ctx!.currentTime;
-    const j = 1 + (Math.random() - 0.5) * 0.16;
-    this.noise(t, 0.06, 0.55, this.sfx, 'lowpass', 5000);
-    this.tone('square', 520 * j, t, 0.1, 0.25, this.sfx, 260 * j);
-  }
-
-  batHeavy(): void {
-    if (!this.mark('bat-heavy')) return;
-    const t = this.ctx!.currentTime;
-    const j = 1 + (Math.random() - 0.5) * 0.16;
-    this.noise(t, 0.12, 0.7, this.sfx, 'lowpass', 2600);
-    this.tone('square', 300 * j, t, 0.2, 0.3, this.sfx, 120 * j);
-    this.tone('sine', 90, t, 0.22, 0.4, this.sfx, 50);
-  }
-
-  backfire(): void {
-    if (!this.mark('backfire')) return;
-    const t = this.ctx!.currentTime;
-    this.tone('sawtooth', 70, t, 0.4, 0.35, this.sfx, 35);
-    this.noise(t, 0.3, 0.6, this.sfx, 'lowpass', 900);
-    this.tone('square', 880, t + 0.02, 0.12, 0.12, this.sfx, 1320);
-  }
-
-  stick(simT: number, mass: number): void {
-    if (!this.mark('stick')) return;
-    const m = this.melodic(simT, mass + 2);
-    this.tone('triangle', m.f, m.t, 0.25, 0.3, this.sfx);
-    this.noise(this.ctx!.currentTime, 0.05, 0.3, this.sfx, 'bandpass', 900);
-  }
-
-  /** Laddered pop: each kill in a chain one pentatonic step higher (spec §3.4.7). */
-  killPop(simT: number, ladder: number): void {
-    if (!this.mark('kill-pop')) return;
-    const m = this.melodic(simT, Math.min(14, ladder));
-    this.tone('sine', m.f, m.t, 0.12, 0.2, this.sfx, m.f * 1.5);
-    this.noise(this.ctx!.currentTime, 0.04, 0.18, this.sfx, 'highpass', 3000);
-  }
-
-  wreckerForm(): void {
-    if (!this.mark('wrecker-form')) return;
-    const t = this.ctx!.currentTime;
-    this.tone('sine', 400, t, 0.3, 0.3, this.sfx, 110);
-    this.tone('triangle', 200, t + 0.08, 0.3, 0.2, this.sfx, 400);
-  }
-
-  launch(): void {
-    if (!this.mark('launch')) return;
-    const t = this.ctx!.currentTime;
-    this.tone('sawtooth', 120, t, 0.4, 0.3, this.sfx, 900);
-    this.noise(t, 0.35, 0.35, this.sfx, 'bandpass', 400, 1, 3000);
-  }
-
-  /** Orbit-end auto-throw (G1.5): a short whoosh, softer than the LAUNCH super. */
-  autoThrow(): void {
-    if (!this.mark('throw')) return;
-    const t = this.ctx!.currentTime;
-    this.noise(t, 0.22, 0.22, this.sfx, 'bandpass', 500, 1, 1800);
-  }
-
-  /** Gem regen restored a heart (G1.5): a rising chord-tone pair on the next 16th. */
-  heal(simT: number): void {
-    if (!this.mark('heal')) return;
-    const a = this.melodic(simT, 7);
-    const b = this.melodic(simT, 9);
-    this.tone('triangle', a.f, a.t, 0.18, 0.22, this.sfx);
-    this.tone('triangle', b.f, b.t + 0.09, 0.26, 0.22, this.sfx);
-  }
-
-  topple(n: number): void {
-    if (!this.mark('topple')) return;
-    const t = this.ctx!.currentTime;
-    for (let i = 0; i < Math.min(5, n); i++) {
-      this.noise(t + i * 0.05, 0.12, 0.45, this.sfx, 'lowpass', 1400 - i * 150);
-      this.tone('square', 160 - i * 15, t + i * 0.05, 0.08, 0.15, this.sfx, 80);
-    }
-  }
-
-  gem(simT: number, n: number): void {
     if (!this.ok) return;
-    const m = this.melodic(simT, 5 + (n % 8));
-    this.tone('sine', m.f, m.t, 0.22, 0.22, this.sfx);
-    this.tone('sine', m.f * 2, m.t, 0.1, 0.08, this.sfx);
-  }
-
-  graze(simT: number, combo: number): void {
-    if (!this.ok) return;
-    const m = this.melodic(simT, 3 + (combo % 10));
-    this.tone('square', m.f, m.t, 0.07, 0.12, this.sfx);
-  }
-
-  podTake(simT: number): void {
-    if (!this.mark('pod-take')) return;
-    for (let i = 0; i < 3; i++) {
-      const m = this.melodic(simT, 7 + i * 2);
-      this.tone('triangle', m.f, m.t + i * 0.06, 0.3, 0.22, this.sfx);
-    }
-  }
-
-  hitTaken(): void {
-    if (!this.mark('hit-taken')) return;
+    const def = SFX[id];
     const ctx = this.ctx!;
-    const t = ctx.currentTime;
-    this.noise(t, 0.3, 0.7, this.sfx, 'lowpass', 1200);
-    this.tone('sawtooth', 220, t, 0.35, 0.35, this.sfx, 55);
-    // 1-beat low-pass flinch on the music.
+    if (def.melodic) {
+      const m = this.melodicBase(simT, step);
+      // R20: melodic pitch never jitters; velocity does.
+      this.voiceSet(id, def.voices, m.t, 1, 0.9 + Math.random() * 0.2, m.noteHz);
+    } else {
+      const j = def.jitter ? 1 + (Math.random() - 0.5) * 0.16 : 1;
+      const vj = def.jitter ? 1 + (Math.random() - 0.5) * 0.16 : 1;
+      this.voiceSet(id, def.voices, ctx.currentTime, j, vj, () => 523.25);
+    }
+    if (def.duck) {
+      // Big hits duck the music 4 dB for 200 ms.
+      const t = ctx.currentTime;
+      this.duck.gain.cancelScheduledValues(t);
+      this.duck.gain.setValueAtTime(this.duck.gain.value, t);
+      this.duck.gain.linearRampToValueAtTime(0.63, t + 0.015);
+      this.duck.gain.setValueAtTime(0.63, t + 0.2);
+      this.duck.gain.linearRampToValueAtTime(1, t + 0.32);
+    }
+  }
+
+  /** A hit: the SFX plus the 1-beat low-pass flinch on the music. */
+  hitTaken(): void {
+    this.play('hit-taken');
+    if (!this.ok) return;
+    const t = this.ctx!.currentTime;
     this.lp.frequency.cancelScheduledValues(t);
     this.lp.frequency.setValueAtTime(500, t);
-    this.lp.frequency.exponentialRampToValueAtTime(18000, t + 0.5);
-  }
-
-  death(): void {
-    if (!this.ok) return;
-    const t = this.ctx!.currentTime;
-    this.tone('triangle', 520, t, 0.7, 0.35, this.sfx, 90);
+    this.lp.frequency.exponentialRampToValueAtTime(this.lowHeart ? 1100 : 20000, t + 0.5);
   }
 }
 

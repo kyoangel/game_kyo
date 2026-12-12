@@ -1,5 +1,5 @@
 const CACHE_NAME = "math-merge-10-v1";
-const APP_SHELL = ["/", "/index.html", "/manifest.json", "/icons/icon.svg"];
+const APP_SHELL = ["./", "./index.html", "./manifest.json", "./icons/icon.svg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

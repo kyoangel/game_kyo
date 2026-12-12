@@ -4,7 +4,7 @@ import { devices, expect, test, type Page } from '@playwright/test';
 
 const OUT = '.superpowers/sdd/meta/mobile';
 const GAME = 'http://localhost:5180/dodge-drop/';
-const SITE = 'http://localhost:5183/dodge-drop/';
+const SITE = 'http://localhost:5183/neon-rush/';
 
 const strip = <T extends { defaultBrowserType?: unknown }>(d: T): Omit<T, 'defaultBrowserType'> => {
   const { defaultBrowserType: _d, ...rest } = d;

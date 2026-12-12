@@ -2783,7 +2783,7 @@ export class PlayScene extends Phaser.Scene {
    * - Comfortable reading speed (~9.5s roll + ~2.4s sequel teaser)
    * - Hold [SPACE] to 3.5x fast-forward
    * - Press [ESC] or click Skip button to jump straight to Results
-   * - Site-only kyoangel Time Goddess Easter egg (clean generic credit on portals)
+   * - Generic credit lines (same on every platform)
    */
   private playSpeedrunCreditsRoll(): void {
     const { width, height } = this.scale;
@@ -2800,10 +2800,8 @@ export class PlayScene extends Phaser.Scene {
     const isStage25Clear = this.meta.loop === HARD_MODE_LOOP - 1;
     const isStage50Clear = this.meta.loop === BOSS_RUSH_UNLOCK_LOOP - 1;
 
-    // Only show the personal kyoangel Time Goddess pun on our own site / local dev (clean generic credit on portals)
-    const isOwnSite = this.kit.platform.features.externalLinks;
-    const goddessCredit = this.kit.t(isOwnSite ? 'credits.goddessSite' : 'credits.goddessPortal');
-    const creatorCredit = this.kit.t(isOwnSite ? 'credits.creatorSite' : 'credits.creatorPortal');
+    const goddessCredit = this.kit.t('credits.goddessPortal');
+    const creatorCredit = this.kit.t('credits.creatorPortal');
 
     // Retro dark cosmic credits box
     const panel = this.add

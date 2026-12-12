@@ -1,27 +1,27 @@
 {
   "name": "Math Merge 10X",
   "short_name": "Merge10X",
-  "start_url": "/game_kyo/merge10x/",
-  "scope": "/game_kyo/merge10x/",
+  "start_url": "/merge10x/",
+  "scope": "/merge10x/",
   "display": "standalone",
   "background_color": "#111827",
   "theme_color": "#1a1a2e",
   "lang": "zh-Hant",
   "icons": [
     {
-      "src": "/game_kyo/merge10x/icons/icon-192.png",
+      "src": "/merge10x/icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/game_kyo/merge10x/icons/icon-512.png",
+      "src": "/merge10x/icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/game_kyo/merge10x/icons/icon-512.png",
+      "src": "/merge10x/icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

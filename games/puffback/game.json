@@ -1,20 +1,32 @@
 {
   "slug": "puffback",
   "version": "0.1.0",
-  "title": { "en": "PUFFBACK", "zh-TW": "PUFFBACK 膨膨反擊" },
+  "title": {
+    "en": "PUFFBACK",
+    "zh-TW": "PUFFBACK 膨膨反擊"
+  },
   "description": {
-    "en": "Dodge the falling junk storm, puff up to smash it back, and roll the wreckage into a giant wrecking ball. The sky falls on the beat.",
-    "zh-TW": "閃避從天而降的垃圾風暴，膨脹身體把它們打回去，再把碎片滾成巨大的破壞球。天空隨著節拍落下。"
+    "en": "No weapons. Your enemies ARE the weapon. Just move: Puffo puffs by itself, bats the swarm back on the beat and rolls it into a giant wrecking ball. Then beat Bulk the Crate Crab with its own crates.",
+    "zh-TW": "沒有武器，敵人就是你的武器。只要移動：膨膨會自己膨脹，隨著節拍把蜂擁而來的敵人打回去，滾成巨大的破壞球。再用貨箱巨蟹自己丟的箱子把牠打倒！"
   },
   "instructions": {
-    "en": "Drag anywhere to move (mouse follows the pointer, or use arrow keys / WASD). Tap, click, or press Space to puff: junk inside your puff is batted back up, sticks together, and becomes a Wrecker that orbits you. Puff again to launch it.",
-    "zh-TW": "在畫面任意處拖曳移動（滑鼠會跟隨游標，也可用方向鍵或 WASD）。輕點、點擊或按空白鍵膨脹：範圍內的垃圾會被打回天上、黏在一起，變成繞著你轉的破壞球。再膨脹一次就能把它發射出去。"
+    "en": "Move anywhere: drag on touch screens, steer with the mouse pointer, or use arrow keys / WASD. Puffo puffs by itself when you move into enemies: batted enemies fly off, stick together and grow into a Wrecker that orbits you. Press LAUNCH (or click / Space) to throw it, or let it throw itself. Standing still only shoves. Grab gems to grow and heal; dodge the red circles.",
+    "zh-TW": "在任意處移動：觸控拖曳、用滑鼠游標帶路，或方向鍵／WASD。往敵人衝過去時膨膨會自動膨脹：被打飛的敵人會黏在一起，長成繞著你轉的破壞球。按「發射」（或點擊、空白鍵）把它丟出去，不按它也會自己丟。站著不動只會把敵人推開。收集寶石來成長和回血，小心紅色圈圈。"
   },
-  "tags": ["arcade", "reflex"],
+  "tags": [
+    "arcade",
+    "reflex"
+  ],
   "orientation": "any",
-  "controls": ["mouse", "touch", "keyboard"],
+  "controls": [
+    "mouse",
+    "touch",
+    "keyboard"
+  ],
   "cover": "cover.svg",
   "scoreFormat": "time",
-  "targets": ["site"],
+  "targets": [
+    "site"
+  ],
   "releases": {}
 }

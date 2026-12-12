@@ -1,12 +1,12 @@
 {
-  "name": "Game Kyo",
-  "short_name": "Game Kyo",
+  "name": "KYMI STUDIO GAMES",
+  "short_name": "KYMI GAMES",
   "start_url": "../",
   "scope": "../",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#1c0f55",
-  "theme_color": "#1c0f55",
+  "background_color": "#FAF7F1",
+  "theme_color": "#FAF7F1",
   "icons": [
     { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }

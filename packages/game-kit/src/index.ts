@@ -26,3 +26,4 @@ export type { TitleExtrasContext } from './titleLayout.ts';
 export { resolveCanvasSize, type CanvasSize, type CanvasSizeProvider } from './frameProvider.ts';
 export { isLandscape, sceneIsLandscape, landscapeFont, LANDSCAPE_MIN_FONT } from './ui/landscape.ts';
 export { registerBounds, type TextBound } from './ui/bounds.ts';
+export { encoderLead, layerTargets, loopPosition, pickFormat, StemPlayer, type StemPlayerOptions, type StemUrls } from './audio/stems.ts';
