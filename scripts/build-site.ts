@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { renderGamePage, renderLobby, type LegacyGame } from '../site/src/render.ts';
@@ -7,7 +8,9 @@ import { buildGames } from './build-games.ts';
 const PUBLIC_PATHS: Record<string, string> = { 'dodge-drop': 'neon-rush' };
 const out = resolve('dist/site');
 const siteUrl = process.env.SITE_URL ?? 'https://games.kymistudio.tw/';
-const opts = { siteUrl: siteUrl.endsWith('/') ? siteUrl : `${siteUrl}/`, siteName: 'KYMI STUDIO', publicPaths: PUBLIC_PATHS };
+// Content hash of the shared stylesheet: new CSS → new URL, so browsers never pair new HTML with stale CSS.
+const assetVersion = createHash('sha256').update(readFileSync('site/static/site.css')).digest('hex').slice(0, 10);
+const opts = { siteUrl: siteUrl.endsWith('/') ? siteUrl : `${siteUrl}/`, siteName: 'KYMI STUDIO', publicPaths: PUBLIC_PATHS, assetVersion };
 
 rmSync(out, { recursive: true, force: true });
 const games = await buildGames('site', out, (slug) => `${PUBLIC_PATHS[slug] ?? slug}/game`);

@@ -13,6 +13,8 @@ export interface RenderOptions {
   siteName: string;
   /** Published URL folder per game slug when it differs from the slug (e.g. dodge-drop → neon-rush). Storage keys keep the slug. */
   publicPaths?: Record<string, string>;
+  /** Cache-busting token appended as ?v= to static/site.css (content hash, set by scripts/build-site.ts). */
+  assetVersion?: string;
 }
 
 /** URL folder a game is published under (defaults to its slug). */
@@ -123,7 +125,7 @@ function lobbyFooter() {
 </footer>`;
 }
 
-function shell(o: { siteName: string; title: string; description: string; canonical: string; root: string; body: string; script?: string; pageClass?: string; icon?: string; lobby?: boolean }): string {
+function shell(o: { siteName: string; title: string; description: string; canonical: string; root: string; body: string; script?: string; pageClass?: string; icon?: string; lobby?: boolean; assetVersion?: string }): string {
   const cls = o.pageClass ? ` class="${o.pageClass}"` : '';
   return `<!doctype html>
 <html lang="en" data-lang="en"${cls}>
@@ -147,7 +149,7 @@ ${o.icon ? `<link rel="icon" type="image/svg+xml" href="${escapeHtml(o.icon)}">\
 <title>${escapeHtml(o.title)}</title>
 <meta name="description" content="${escapeHtml(o.description)}">
 <link rel="canonical" href="${escapeHtml(o.canonical)}">
-<link rel="stylesheet" href="${o.root}static/site.css">
+<link rel="stylesheet" href="${o.root}static/site.css${o.assetVersion ? `?v=${encodeURIComponent(o.assetVersion)}` : ''}">
 <script>${LANG_BOOT}</script>
 </head>
 <body>
@@ -205,6 +207,7 @@ ${legacy.map(legacyCard).join('\n')}
 </main>
 <p class="lobby-support"><a class="support" href="${SUPPORT_URL}" target="_blank" rel="noopener">${bilingual(UI.support!)}</a></p>`;
   return shell({
+    assetVersion: opts.assetVersion,
     siteName: opts.siteName,
     title: `GAMES · ${opts.siteName}`,
     description: pick(UI.tagline!, 'en'),
@@ -222,6 +225,7 @@ export function renderGamePage(game: GameManifest, opts: RenderOptions, assets: 
 <div class="frame ${game.orientation}"><iframe src="./game/index.html?v=${encodeURIComponent(game.version)}" title="${escapeHtml(game.title.en)}" allow="autoplay; fullscreen" allowfullscreen></iframe></div>
 <section class="about"><p>${bilingual(game.description)}</p><h2>${bilingual(UI.howTo!)}</h2><p>${bilingual(game.instructions)}</p></section>`;
   return shell({
+    assetVersion: opts.assetVersion,
     siteName: opts.siteName,
     title: `${game.title.en} · ${opts.siteName}`,
     description: game.description.en,

@@ -138,3 +138,14 @@ describe('mobile page chrome', () => {
     expect(page).toContain('aria-label="← All games"');
   });
 });
+
+describe('static asset cache busting', () => {
+  it('appends ?v=<assetVersion> to site.css on lobby and game pages', () => {
+    const v = { ...opts, assetVersion: 'abc123' };
+    expect(renderLobby([game()], legacy, v)).toContain('static/site.css?v=abc123"');
+    expect(renderGamePage(game(), v)).toContain('static/site.css?v=abc123"');
+  });
+  it('omits the query when no version is given', () => {
+    expect(renderLobby([game()], legacy, opts)).toContain('static/site.css"');
+  });
+});
