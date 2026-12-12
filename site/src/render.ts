@@ -87,6 +87,12 @@ const LOBBY_NAV = `<nav class="site-nav" aria-label="主要導覽">
       <li><a class="site-nav__link" href="https://kymistudio.tw/works.html">相關作品</a></li>
       <li><a class="site-nav__link" href="https://kymistudio.tw/about.html">關於我們</a></li>
     </ul>
+    <button class="site-nav__search-btn" id="nav-search-btn" aria-label="搜尋遊戲">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.5"/>
+        <line x1="16.2" y1="16.2" x2="21" y2="21" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+      </svg>
+    </button>
     <button class="site-nav__hamburger" aria-label="開啟選單" aria-expanded="false" aria-controls="nav-menu">
       <svg width="22" height="22" viewBox="0 0 22 22" fill="none" aria-hidden="true">
         <line x1="2" y1="6"  x2="20" y2="6"  stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
@@ -111,6 +117,106 @@ const NAV_SCRIPT = `(function () {
           navMenu.classList.remove('is-open');
           hamburger.setAttribute('aria-expanded', 'false');
         }
+      });
+    }
+
+    var searchBtn = document.getElementById('nav-search-btn');
+    if (searchBtn) {
+      var overlay = document.createElement('div');
+      overlay.className = 'search-overlay';
+      overlay.innerHTML =
+        '<div class="search-overlay__panel">' +
+          '<div class="search-overlay__field">' +
+            '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.6"/><line x1="16.3" y1="16.3" x2="21" y2="21" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>' +
+            '<input class="search-overlay__input" type="search" placeholder="搜尋遊戲名稱（中文 / English）⋯" aria-label="搜尋遊戲">' +
+            '<button type="button" class="search-overlay__close" aria-label="關閉搜尋">&times;</button>' +
+          '</div>' +
+          '<div class="search-overlay__results"></div>' +
+        '</div>';
+      document.body.appendChild(overlay);
+
+      var searchInput = overlay.querySelector('.search-overlay__input');
+      var searchResults = overlay.querySelector('.search-overlay__results');
+      var searchClose = overlay.querySelector('.search-overlay__close');
+
+      function readGames() {
+        return Array.prototype.map.call(document.querySelectorAll('a.card'), function (c) {
+          var zhTitle = (c.querySelector('h2 [data-l="zh-TW"]') || c.querySelector('h2')).textContent.trim();
+          var enTitle = (c.querySelector('h2 [data-l="en"]') || c.querySelector('h2')).textContent.trim();
+          var descP = c.querySelector('p:not(.alt-name):not(.best)');
+          var zhDesc = descP ? ((descP.querySelector('[data-l="zh-TW"]') || descP).textContent.trim()) : '';
+          var enDesc = descP ? ((descP.querySelector('[data-l="en"]') || descP).textContent.trim()) : '';
+          var tags = c.getAttribute('data-tags') || '';
+          return {
+            href: c.getAttribute('href'),
+            zhTitle: zhTitle,
+            enTitle: enTitle,
+            zhDesc: zhDesc,
+            enDesc: enDesc,
+            haystack: (zhTitle + ' ' + enTitle + ' ' + zhDesc + ' ' + enDesc + ' ' + tags).toLowerCase()
+          };
+        });
+      }
+
+      function setEmpty(text) {
+        searchResults.textContent = '';
+        var el = document.createElement('div');
+        el.className = 'search-overlay__empty';
+        el.textContent = text;
+        searchResults.appendChild(el);
+      }
+
+      function renderSearch(query) {
+        var q = query.trim().toLowerCase();
+        var lang = document.documentElement.getAttribute('data-lang') || 'en';
+        if (!q) {
+          setEmpty(lang === 'zh-TW' ? '輸入關鍵字搜尋遊戲（支援中英文名稱）' : 'Type a keyword to search games (EN / 中文)');
+          return;
+        }
+        var matches = readGames().filter(function (g) { return g.haystack.indexOf(q) !== -1; });
+        if (!matches.length) {
+          setEmpty(lang === 'zh-TW' ? '找不到符合「' + query + '」的遊戲' : 'No games matching "' + query + '"');
+          return;
+        }
+        searchResults.textContent = '';
+        matches.forEach(function (g) {
+          var a = document.createElement('a');
+          a.className = 'search-overlay__result';
+          a.href = g.href;
+          var meta = document.createElement('div');
+          meta.className = 'search-overlay__result-meta';
+          meta.textContent = lang === 'zh-TW' ? g.enTitle : g.zhTitle;
+          var title = document.createElement('div');
+          title.className = 'search-overlay__result-title';
+          title.textContent = lang === 'zh-TW' ? g.zhTitle : g.enTitle;
+          var excerpt = document.createElement('p');
+          excerpt.className = 'search-overlay__result-excerpt';
+          excerpt.textContent = lang === 'zh-TW' ? g.zhDesc : g.enDesc;
+          a.appendChild(meta);
+          a.appendChild(title);
+          a.appendChild(excerpt);
+          searchResults.appendChild(a);
+        });
+      }
+
+      function openSearch() {
+        overlay.classList.add('is-open');
+        document.body.classList.add('modal-open');
+        renderSearch('');
+        setTimeout(function () { searchInput.focus(); }, 50);
+      }
+      function closeSearch() {
+        overlay.classList.remove('is-open');
+        document.body.classList.remove('modal-open');
+        searchInput.value = '';
+      }
+
+      searchBtn.addEventListener('click', openSearch);
+      searchClose.addEventListener('click', closeSearch);
+      overlay.addEventListener('click', function (e) { if (e.target === overlay) closeSearch(); });
+      searchInput.addEventListener('input', function () { renderSearch(searchInput.value); });
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && overlay.classList.contains('is-open')) closeSearch();
       });
     }
   })();

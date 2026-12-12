@@ -114,7 +114,8 @@ describe('renderGamePage', () => {
     expect(lobby).toContain('<footer class="footer">');
     expect(lobby).toContain('aria-current="page">GAMES</a>');
     expect(lobby).toContain('aria-controls="nav-menu"');
-    expect(lobby).not.toContain('nav-search-btn');
+    expect(lobby).toContain('id="nav-search-btn"');
+    expect(lobby).toContain('search-overlay');
     expect(SUPPORT_URL).toBe('https://p.ecpay.com.tw/17369E9');
   });
 });
