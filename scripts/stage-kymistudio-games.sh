@@ -35,6 +35,12 @@ cp -R workspace/dist/. "$DEST/merge10/"
 cp -R workspace-merge10x/dist/. "$DEST/merge10x/"
 cp -R workspace-pixel-squad/dist/. "$DEST/pixel-squad/"
 
+# Hand-maintained 404.html: point it at the same site.css?v=<hash> as the lobby.
+CSS_V="$(grep -o 'site.css?v=[0-9a-f]*' "$DEST/index.html" | head -1 | cut -d= -f2)"
+if [ -n "$CSS_V" ] && [ -f "$DEST/404.html" ]; then
+  perl -pi -e "s{/static/site\.css(\?v=[0-9a-f]*)?\"}{/static/site.css?v=$CSS_V\"}" "$DEST/404.html"
+fi
+
 {
   echo "game-factory commit: $(git rev-parse HEAD)"
   echo "game-factory branch: $(git rev-parse --abbrev-ref HEAD)"
