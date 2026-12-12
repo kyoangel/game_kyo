@@ -26,7 +26,6 @@ const LANGS = ['en', 'zh-TW'] as const;
 
 const UI: Record<string, Record<string, string>> = {
   tagline: { en: 'Free mini games — play instantly in your browser', 'zh-TW': '免費小遊戲，打開瀏覽器就能玩' },
-  saveNote: { en: 'Progress is saved in your browser, per domain. Progress from the old site cannot be transferred.', 'zh-TW': '存檔保存在瀏覽器中，依網域區分，舊站進度無法轉移。' },
   mainSite: { en: 'KYMI STUDIO main site', 'zh-TW': 'KYMI STUDIO 官網' },
   games: { en: 'GAMES', 'zh-TW': 'GAMES' },
   all: { en: 'All', 'zh-TW': '全部' },
@@ -162,7 +161,6 @@ ${legacy.map(legacyCard).join('\n')}
     root: './',
     body,
     script: LOBBY_SCRIPT,
-    footerNote: `<p class="save-note">${bilingual(UI.saveNote!)}</p>`,
   });
 }
 

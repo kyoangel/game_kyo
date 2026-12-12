@@ -65,10 +65,10 @@ describe('renderLobby', () => {
 
 describe('KYMI STUDIO branding', () => {
   const html = renderLobby([game()], legacy, opts);
-  it('has the brand header, main-site link, save note and no Game Kyo wording', () => {
+  it('has the brand header, main-site link, no save note and no Game Kyo wording', () => {
     expect(html).toContain('KYMI STUDIO');
     expect(html).toContain('href="https://kymistudio.tw/"');
-    expect(html).toContain('存檔保存在瀏覽器中，依網域區分，舊站進度無法轉移。');
+    expect(html).not.toContain('舊站進度無法轉移');
     expect(html).not.toContain('Game Kyo');
   });
   it('shows the other-language name on each card', () => {
