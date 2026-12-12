@@ -23,22 +23,21 @@ for pair in "workspace:merge10" "workspace-merge10x:merge10x" "workspace-pixel-s
   (cd "$dir" && npm ci && npm run test:unit && npm run build)
 done
 
-echo "[stage] copy into $DEST"
-# Keep repo metadata; replace all site content.
-find "$DEST" -mindepth 1 -maxdepth 1 \
-  ! -name .git ! -name README.md ! -name .gitignore ! -name _headers \
-  ! -name 404.html ! -name sitemap.xml ! -name robots.txt \
-  -exec rm -rf {} +
-cp -R dist/site/. "$DEST/"
-mkdir -p "$DEST/merge10" "$DEST/merge10x" "$DEST/pixel-squad"
-cp -R workspace/dist/. "$DEST/merge10/"
-cp -R workspace-merge10x/dist/. "$DEST/merge10x/"
-cp -R workspace-pixel-squad/dist/. "$DEST/pixel-squad/"
+PUBLIC="$DEST/public"
+echo "[stage] copy into $PUBLIC"
+mkdir -p "$PUBLIC"
+# Mirror generated assets while keeping the deploy repo's hand-maintained files.
+rsync -a --delete --exclude='/404.html' --exclude='/_headers' \
+  --exclude='/sitemap.xml' --exclude='/robots.txt' dist/site/ "$PUBLIC/"
+mkdir -p "$PUBLIC/merge10" "$PUBLIC/merge10x" "$PUBLIC/pixel-squad"
+cp -R workspace/dist/. "$PUBLIC/merge10/"
+cp -R workspace-merge10x/dist/. "$PUBLIC/merge10x/"
+cp -R workspace-pixel-squad/dist/. "$PUBLIC/pixel-squad/"
 
 # Hand-maintained 404.html: point it at the same site.css?v=<hash> as the lobby.
-CSS_V="$(grep -o 'site.css?v=[0-9a-f]*' "$DEST/index.html" | head -1 | cut -d= -f2)"
-if [ -n "$CSS_V" ] && [ -f "$DEST/404.html" ]; then
-  perl -pi -e "s{/static/site\.css(\?v=[0-9a-f]*)?\"}{/static/site.css?v=$CSS_V\"}" "$DEST/404.html"
+CSS_V="$(grep -o 'site.css?v=[0-9a-f]*' "$PUBLIC/index.html" | head -1 | cut -d= -f2)"
+if [ -n "$CSS_V" ] && [ -f "$PUBLIC/404.html" ]; then
+  perl -pi -e "s{/static/site\.css(\?v=[0-9a-f]*)?\"}{/static/site.css?v=$CSS_V\"}" "$PUBLIC/404.html"
 fi
 
 {
