@@ -389,6 +389,13 @@ export class World {
     return e;
   }
 
+  /** Test hook: the boss enters now (screenshots, e2e). */
+  summonBoss(): void {
+    if (this.boss) return;
+    this.boss = new Boss(this, BOSS_BULK);
+    this.emit({ type: 'bossEnter', x: this.boss.ent.x, y: this.boss.ent.y, kind: 'bulk' });
+  }
+
   removeBoss(b: Boss): void {
     if (b.ent.dead) return;
     b.ent.dead = true;

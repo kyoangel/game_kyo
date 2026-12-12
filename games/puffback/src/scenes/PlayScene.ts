@@ -11,6 +11,7 @@ import { World, type Ent, type SimEvent, type SimInput } from '../sim/world.ts';
 import {
   BEETLE_FUSE, BLOOM_THRESHOLDS, BOMB_RADIUS, CHARGER_WIND, ENEMY, HEARTS, LEAN_MAX_DEG, LOB_FLIGHT, MAX_PARTICLES, POD_LIFE,
   PUFF_VISUAL_SCALE, PUFF_WINDOW, RESULTS_AT, RETRY_ARMED_AT, SIM_DT, DEATH_HITSTOP_MS, DEATH_SLOWMO_MS, type EnemyKind,
+  BOSS_KILL_SLOWMO_MS, PUFF_POSE_S,
 } from '../tuning.ts';
 
 type Mode = 'attract' | 'play' | 'dead';
@@ -65,6 +66,10 @@ export interface PbHook {
   swarm(): void;
   pause(on: boolean): void;
   perfReset(): void;
+  /** G2: Bulk enters now; set its HP fraction; open its lid. */
+  boss(): void;
+  bossHp(frac: number): void;
+  bossLid(): void;
 }
 
 export class PlayScene extends Phaser.Scene {
@@ -86,6 +91,10 @@ export class PlayScene extends Phaser.Scene {
   private armed = false;
   private lastKillSfx = 0;
   private lastGemSfx = 0;
+  private lastPodLandSfx = 0;
+  private lastBossHitSfx = 0;
+  private lastWhoosh = 0;
+  private bossIntroAt = -1e9;
 
   // input
   private tracker = new TapTracker();
@@ -132,6 +141,9 @@ export class PlayScene extends Phaser.Scene {
   private hearts: Phaser.GameObjects.Image[] = [];
   private timer!: Phaser.GameObjects.Text;
   private xpBar!: Phaser.GameObjects.Graphics;
+  private bossBar!: Phaser.GameObjects.Graphics;
+  private bossName!: Phaser.GameObjects.Text;
+  private bossBarShown = false;
   private pauseBtn!: Phaser.GameObjects.Image;
   private logo!: Phaser.GameObjects.Text;
   private ghost!: Phaser.GameObjects.Image;
@@ -259,7 +271,8 @@ export class PlayScene extends Phaser.Scene {
     this.deadAtMs = this.time.now;
     this.freezeMs = DEATH_HITSTOP_MS;
     this.slowMs = DEATH_SLOWMO_MS;
-    this.synth.death();
+    this.synth.play('death');
+    this.synth.stopMusic();
     const secs = Math.floor(this.world.t);
     const best = this.kit.session.best;
     void this.kit.session.gameOver(secs);
@@ -357,6 +370,14 @@ export class PlayScene extends Phaser.Scene {
       .setDepth(100)
       .setScrollFactor(0);
     this.xpBar = this.add.graphics().setDepth(101).setScrollFactor(0);
+    // G2: the boss HP bar replaces the timer while a boss is on (spec §3.9, §6.1 HUD = 4 elements).
+    this.bossBar = this.add.graphics().setDepth(100).setScrollFactor(0).setVisible(false);
+    this.bossName = this.add
+      .text(0, 0, this.kit.t('pb.boss.bulk'), { fontFamily: font, fontSize: '28px', fontStyle: 'bold', color: '#FFFFFF', stroke: '#24305E', strokeThickness: 7 })
+      .setOrigin(0.5)
+      .setDepth(100)
+      .setScrollFactor(0)
+      .setVisible(false);
     this.pauseBtn = this.add.image(0, 0, 'pb-pause').setDepth(102).setScrollFactor(0).setScale(artScale(1));
     this.pauseBtn.setInteractive({ hitArea: new Phaser.Geom.Circle(64, 64, 64), hitAreaCallback: Phaser.Geom.Circle.Contains, useHandCursor: true });
     this.pauseBtn.on('pointerdown', () => {
@@ -427,6 +448,10 @@ export class PlayScene extends Phaser.Scene {
   private setHudVisible(on: boolean): void {
     for (const hrt of this.hearts) hrt.setVisible(on);
     this.timer.setVisible(on);
+    if (!on) {
+      this.bossBar.setVisible(false);
+      this.bossName.setVisible(false);
+    }
     this.xpBar.setVisible(on);
     this.pauseBtn.setVisible(on);
     if (!on) {
@@ -447,6 +472,7 @@ export class PlayScene extends Phaser.Scene {
       this.kit.session.resumeGameplay();
       this.closePanel();
     }
+    this.synth.pause(on);
     this.log(on ? 'pause' : 'resume');
   }
 
@@ -691,7 +717,15 @@ export class PlayScene extends Phaser.Scene {
       }
       if (this.acc > SIM_DT * 8) this.acc = SIM_DT * 8;
     }
-    if (this.mode === 'play') this.synth.pump(this.world);
+    // move-whoosh: a fast drag (only a touch drag outruns the 560 px/s keys/mouse).
+    if (this.mode === 'play' && Math.hypot(this.world.player.vx, this.world.player.vy) > 700 && this.time.now - this.lastWhoosh > 450) {
+      this.lastWhoosh = this.time.now;
+      this.synth.play('move-whoosh');
+    }
+    if (this.mode === 'play') {
+      const b = this.world.boss;
+      this.synth.pump(this.world, { bloom: this.world.bloom, boss: !!b && !b.done, hearts: this.world.player.hearts, playing: true });
+    }
     this.render(real);
   }
 
@@ -715,17 +749,17 @@ export class PlayScene extends Phaser.Scene {
       switch (e.type) {
         case 'puff':
           this.squash = 1;
-          if (sfx) this.synth.puff();
+          if (sfx) this.synth.play('puff');
           this.ringFlash(e.r ?? 86);
           break;
         case 'whiff':
-          if (sfx) this.synth.whiff();
+          if (sfx) this.synth.play('puff-whiff');
           break;
         case 'heal':
           this.pop(this.world.player.x, this.world.player.y - 120, this.kit.t('pb.heal'), 0x7dff9a, 40);
           this.burst(e.x, e.y, 0x7dff9a, 14);
           this.flash(0x7dff9a, 0.12);
-          if (sfx) this.synth.heal(this.world.t);
+          if (sfx) this.synth.play('heal', this.world.t);
           break;
         case 'windup':
           // Clearer Charger telegraph (G1.5): a "!" over it as the 0.9 s dash line appears.
@@ -738,9 +772,9 @@ export class PlayScene extends Phaser.Scene {
           this.burst(e.x, e.y, PAL.friendly, 12);
           this.burst(e.x, e.y, 0xffffff, 6);
           if (sfx) {
-            if (e.kind === 'weight') this.synth.backfire();
-            else if (heavy) this.synth.batHeavy();
-            else this.synth.batLight();
+            if (e.kind === 'weight') this.synth.play('backfire');
+            else if (heavy) this.synth.play('bat-heavy');
+            else this.synth.play('bat-light');
           }
           break;
         }
@@ -749,7 +783,7 @@ export class PlayScene extends Phaser.Scene {
           break;
         case 'stick':
           this.burst(e.x, e.y, PAL.friendly, 8);
-          if (sfx) this.synth.stick(this.world.t, e.mass ?? 1);
+          if (sfx) this.synth.play('stick', this.world.t, Math.min(9, (e.mass ?? 1) + 2));
           break;
         case 'kill': {
           const kind = (e.kind ?? 'mite') as EnemyKind;
@@ -758,7 +792,7 @@ export class PlayScene extends Phaser.Scene {
           const n = e.n ?? 1;
           if (sfx && this.time.now - this.lastKillSfx > 35) {
             this.lastKillSfx = this.time.now;
-            this.synth.killPop(this.world.t, n);
+            this.synth.play('kill-pop', this.world.t, Math.min(14, n));
           }
           if (n >= 3) this.ladder(n);
           break;
@@ -777,14 +811,14 @@ export class PlayScene extends Phaser.Scene {
           break;
         case 'wrecker':
           this.pop(e.x, e.y - 50, this.kit.t('pb.wrecker'), PAL.friendly, 40);
-          if (sfx) this.synth.wreckerForm();
+          if (sfx) this.synth.play('wrecker-form');
           break;
         case 'launch':
           if (e.kind === 'auto') {
             // Orbit end: the Wrecker is thrown by itself (nothing wasted), a softer beat than the super.
             this.shake(e.shake ?? 0.2);
             this.burst(e.x, e.y, PAL.friendly, 10);
-            if (sfx) this.synth.autoThrow();
+            if (sfx) this.synth.play('throw');
             break;
           }
           this.hitstop(e.hitstopMs ?? 40);
@@ -792,7 +826,7 @@ export class PlayScene extends Phaser.Scene {
           this.burst(e.x, e.y, PAL.friendly, 18);
           this.flash(PAL.accent, 0.1);
           this.pop(this.world.player.x, this.world.player.y + 165, this.kit.t('pb.launch'), PAL.accent, 44);
-          if (sfx) this.synth.launch();
+          if (sfx) this.synth.play('launch');
           break;
         case 'boomerang':
           this.burst(e.x, e.y, PAL.friendly, 8);
@@ -805,15 +839,16 @@ export class PlayScene extends Phaser.Scene {
           this.hitstop(e.hitstopMs ?? 60);
           this.shake(e.shake ?? 0.35);
           this.pop(e.x, e.y - 40, `${this.kit.t('pb.topple')} x${e.n ?? 1}`, PAL.accent, 44);
-          if (sfx) this.synth.topple(e.n ?? 1);
+          if (sfx) this.synth.play('topple');
           break;
         case 'backfire':
           this.hitstop(e.hitstopMs ?? 90);
           this.shake(e.shake ?? 0.5);
           this.pop(e.x, e.y - 50, this.kit.t('pb.backfire'), PAL.accent, 46);
-          if (sfx) this.synth.backfire();
+          if (sfx) this.synth.play('backfire');
           break;
         case 'explode':
+          if (sfx) this.synth.play('bomb-boom');
           this.shake(e.shake ?? 0.4);
           this.burst(e.x, e.y, 0xffa040, 22);
           this.burst(e.x, e.y, 0xffffff, 10);
@@ -829,15 +864,22 @@ export class PlayScene extends Phaser.Scene {
         case 'gem':
           if (sfx && this.time.now - this.lastGemSfx > 45) {
             this.lastGemSfx = this.time.now;
-            this.synth.gem(this.world.t, e.n ?? 0);
+            this.synth.play('gem', this.world.t, 5 + ((e.n ?? 0) % 8));
           }
           this.burst(e.x, e.y, (e.mass ?? 1) >= 20 ? PAL.accent : PAL.friendly, 3);
           break;
         case 'graze':
           this.pop(e.x, e.y - 60, this.kit.t('pb.close'), 0xffffff, 30);
-          if (sfx) this.synth.graze(this.world.t, Math.floor(this.world.combo));
+          if (sfx) this.synth.play('graze', this.world.t, 3 + (Math.floor(this.world.combo) % 10));
+          break;
+        case 'fuse':
+          if (sfx) this.synth.play('bomb-tick');
           break;
         case 'podLand':
+          if (sfx && this.time.now - this.lastPodLandSfx > 80) {
+            this.lastPodLandSfx = this.time.now;
+            this.synth.play('pod-land');
+          }
           this.ringFx(e.x, e.y, e.r ?? 200, 0xffffff, 380);
           this.shake(0.15);
           break;
@@ -847,7 +889,7 @@ export class PlayScene extends Phaser.Scene {
           this.pop(this.world.player.x, this.world.player.y + 140, `${this.kit.t(`pb.u.${id}`)}${lv > 0 ? ` ${lv}` : ''}`, PAL.feather, 38);
           this.burst(e.x, e.y, PAL.feather, 16);
           this.flash(0xffffff, 0.15);
-          if (sfx) this.synth.podTake(this.world.t);
+          if (sfx) this.synth.play('pod-take', this.world.t, 7);
           break;
         }
         case 'podBurst':
@@ -859,6 +901,7 @@ export class PlayScene extends Phaser.Scene {
           this.burst(e.x, e.y, PAL.danger, 16);
           this.flash(PAL.danger, 0.3);
           this.synth.hitTaken();
+          this.synth.play('heart-lost');
           break;
         case 'death':
           this.burst(e.x, e.y, PAL.danger, 26);
@@ -866,14 +909,81 @@ export class PlayScene extends Phaser.Scene {
           this.shake(0.7);
           this.onDeath();
           break;
+        case 'bloomDown':
+          if (sfx) this.synth.play('bloom-down');
+          break;
         case 'bloomUp':
+          if (sfx) this.synth.play('bloom-up', this.world.t, 0);
           this.flash(0xffffff, 0.14);
           if ((e.level ?? 0) >= 4) this.pop(this.world.player.x, this.world.player.y + 215, 'OVERPUFF!', PAL.feather, 40);
+          break;
+        case 'land':
+          this.ringFx(e.x, e.y, 46, e.kind === 'shell' ? PAL.danger : 0xffffff, 260);
+          break;
+        case 'bossEnter':
+          this.bossIntroAt = this.time.now;
+          if (sfx) this.synth.play('boss-intro');
+          this.shake(0.3);
+          break;
+        case 'bossPhase':
+          this.shake(e.shake ?? 0.4);
+          this.flash(PAL.danger, 0.16);
+          this.pop(e.x, e.y - 130, this.kit.t(e.n === 3 ? 'pb.bossRage' : 'pb.bossAngry'), PAL.danger, 44);
+          break;
+        case 'bossWind':
+          if (sfx) this.synth.play('boss-wind');
+          break;
+        case 'bossSlam':
+          if (sfx) this.synth.play('boss-slam');
+          this.hitstop(e.hitstopMs ?? 70);
+          this.shake(e.shake ?? 0.6);
+          this.ringFx(e.x, e.y, e.r ?? 120, PAL.danger, 420);
+          this.burst(e.x, e.y, 0xffffff, 14);
+          this.pop(e.x, e.y - 120, this.kit.t('pb.lidOpen'), PAL.accent, 42);
+          break;
+        case 'bossHit': {
+          const lid = e.kind === 'lid';
+          if (sfx && this.time.now - this.lastBossHitSfx > 60) {
+            this.lastBossHitSfx = this.time.now;
+            this.synth.play('boss-hit');
+          }
+          this.burst(e.x, e.y, lid ? PAL.accent : 0xffffff, lid ? 12 : 7);
+          this.shake(lid ? 0.3 : 0.15);
+          this.pop(e.x + (Math.random() - 0.5) * 60, e.y - 70, `${Math.round(e.n ?? 0)}`, lid ? PAL.accent : 0xffffff, lid ? 40 : 32);
+          break;
+        }
+        case 'bossFlee':
+          this.pop(e.x, e.y - 120, this.kit.t('pb.bossFled'), 0xffffff, 40);
+          break;
+        case 'bossKill':
+          if (sfx) this.synth.play('boss-kill', this.world.t, 0);
+          this.hitstop(e.hitstopMs ?? 100);
+          this.slowMs = BOSS_KILL_SLOWMO_MS;
+          this.shake(e.shake ?? 0.9);
+          this.flash(0xffffff, 0.5);
+          this.burst(e.x, e.y, PAL.accent, 30);
+          this.burst(e.x, e.y, PAL.danger, 20);
+          this.shards(e.x, e.y, 0xe8475f, 16);
+          this.chestFx(e.x, e.y);
+          this.pop(this.world.player.x, this.world.player.y - 170, this.kit.t('pb.bossDown'), PAL.accent, 52);
           break;
         default:
           break;
       }
     }
+  }
+
+  /** The boss chest pops out where Bulk fell and bursts open into gold (spec §3.9 kill). */
+  private chestFx(x: number, y: number): void {
+    const c = this.add.image(x, y, 'pb-chest').setDepth(35).setScale(artScale(0.4));
+    this.tweens.add({
+      targets: c, scale: artScale(1.5), y: y - 60, duration: 420, ease: 'Back.easeOut',
+      onComplete: () => {
+        this.burst(c.x, c.y, PAL.accent, 26);
+        this.burst(c.x, c.y, PAL.friendly, 16);
+        this.tweens.add({ targets: c, alpha: 0, scale: artScale(1.9), duration: 380, onComplete: () => c.destroy() });
+      },
+    });
   }
 
   private burst(x: number, y: number, color: number, want: number): void {
@@ -1040,10 +1150,14 @@ export class PlayScene extends Phaser.Scene {
           : e.type === 'mine' ? 'pb-mine'
           : e.type === 'spike' ? 'pb-spike'
           : e.type === 'pea' ? 'pb-pea'
-          : enemyKey('shell', 'angry');
+          : enemyKey(e.kind, 'angry');
         img = this.take(tex);
         img.setDepth(e.type === 'gem' ? 9 : e.type === 'enemy' ? 12 : e.type === 'lob' ? 16 : 14).setScale(artScale());
         this.views.set(e.id, img);
+      }
+      if (e.type === 'enemy' && e.kind === 'bulk') {
+        this.renderBoss(e, img);
+        continue;
       }
       if (e.type === 'enemy') {
         const spec = ENEMY[e.kind];
@@ -1090,7 +1204,7 @@ export class PlayScene extends Phaser.Scene {
         img.setPosition(e.x, e.y).setScale(artScale((0.4 + 0.6 * pop) * (1 + Math.sin(w.t * 9 + e.id) * 0.08)));
       } else if (e.type === 'lob') {
         // Airborne crate shell on an arc toward its landing ring.
-        const k = 1 - Math.max(0, e.burstAt - w.t) / LOB_FLIGHT;
+        const k = 1 - Math.max(0, e.burstAt - w.t) / (e.range || LOB_FLIGHT);
         img.setPosition(e.x, e.y - Math.sin(k * Math.PI) * 160).setRotation(k * 6).setScale(artScale(0.8 + Math.sin(k * Math.PI) * 0.3));
       } else if (e.type === 'mine') {
         img.setPosition(e.x, e.y).setScale(artScale(1 + Math.sin(w.t * 20) * 0.08));
@@ -1118,6 +1232,48 @@ export class PlayScene extends Phaser.Scene {
         this.pods.delete(id);
       }
     }
+  }
+
+  /** Bulk: hops onto the slam spot (airborne: bigger, shadow below), sits with its belly lid open, flashes when hit. */
+  private renderBoss(e: Ent, img: Phaser.GameObjects.Image): void {
+    const w = this.world;
+    const b = w.boss;
+    if (!b || b.ent !== e) return;
+    const g = this.tele;
+    img.setDepth(19);
+    const tex = b.lidOpen ? 'pb-bulk-lid' : enemyKey('bulk', 'angry');
+    if (img.texture.key !== tex) img.setTexture(tex);
+    let lift = 0;
+    let sc = 1;
+    if (b.state === 'hop') {
+      const k = 1 - Math.max(0, b.stateT) / b.spec.slamWind;
+      lift = Math.sin(k * Math.PI) * 170;
+      sc = 1 + Math.sin(k * Math.PI) * 0.18;
+      // the slam circle: fills as it comes down, a white rim in the last 0.25 s
+      const late = b.stateT < 0.25;
+      g.fillStyle(PAL.danger, 0.15 + k * 0.3);
+      g.fillCircle(b.slamX, b.slamY, b.spec.slamR * Math.max(0.15, k));
+      g.lineStyle(late ? 8 : 5, late && Math.floor(w.t * 16) % 2 === 0 ? 0xffffff : PAL.danger, 0.9);
+      g.strokeCircle(b.slamX, b.slamY, b.spec.slamR);
+    }
+    // ground shadow
+    g.fillStyle(0x101633, b.state === 'hop' ? 0.18 : 0.25);
+    g.fillEllipse(e.x, e.y + e.r * 0.95, e.r * 2.1 * (1 - lift / 600), e.r * 0.55);
+    if (b.lidOpen) {
+      // the weak point glows: a pulsing gold ring + "x2"
+      const pulse = 0.5 + 0.5 * Math.sin(this.time.now / 70);
+      g.lineStyle(6, PAL.accent, 0.5 + pulse * 0.4);
+      g.strokeCircle(e.x, e.y, e.r * (1.05 + pulse * 0.06));
+    }
+    const wob = b.state === 'circle' ? Math.sin(w.t * 9) * 0.03 : 0;
+    const hitK = Math.max(0, 1 - (w.t - e.hitAt) / 0.15);
+    img.setPosition(e.x, e.y - lift).setRotation(wob + (b.state === 'flee' ? Math.sin(w.t * 20) * 0.1 : 0));
+    img.setScale(artScale(sc * (1 + hitK * 0.06)), artScale(sc * (1 - hitK * 0.05)));
+    img.setFlipX(w.player.x < e.x);
+    if (w.t - e.hitAt < 0.06 && !reduceMotion) img.setTintFill(0xffffff);
+    else if (b.state === 'enter') img.setTint(Math.floor(this.time.now / 120) % 2 ? 0xffffff : 0xffc0cc);
+    else img.clearTint();
+    img.setAlpha(b.state === 'flee' ? 0.85 : 1);
   }
 
   private renderBall(e: Ent): void {
@@ -1214,12 +1370,21 @@ export class PlayScene extends Phaser.Scene {
         g.fillStyle(PAL.danger, 0.5 + k * 0.4);
         g.fillTriangle(ex + hx * 34, ey + hy * 34, ex - hy * 30, ey + hx * 30, ex + hy * 30, ey - hx * 30);
       } else if (e.type === 'lob') {
-        // Landing ring 0.8 s: closes onto the landing spot.
-        const k = 1 - Math.max(0, e.burstAt - w.t) / LOB_FLIGHT;
-        g.lineStyle(5, PAL.danger, 0.5 + k * 0.4);
-        g.strokeCircle(e.tx, e.ty, 30 + (1 - k) * 60);
-        g.fillStyle(PAL.danger, 0.12 + k * 0.18);
-        g.fillCircle(e.tx, e.ty, 30);
+        // G2 landing telegraph: a ground ring at the exact danger size that fills as the throw comes down, with a
+        // white rim pulsing in the last 0.25 s (G1.5 concern 1: shells were the top damage source).
+        const flight = e.range || LOB_FLIGHT;
+        const k = Math.max(0, Math.min(1, 1 - (e.burstAt - w.t) / flight));
+        const R = e.r + 32;
+        g.fillStyle(0x24305e, 0.22);
+        g.fillEllipse(e.tx, e.ty + 6, R * 2.1, R * 1.3);
+        g.fillStyle(PAL.danger, 0.18 + k * 0.32);
+        g.fillCircle(e.tx, e.ty, R * k);
+        const late = e.burstAt - w.t < 0.25;
+        g.lineStyle(late ? 6 : 4, late && Math.floor(w.t * 16) % 2 === 0 ? 0xffffff : PAL.danger, 0.85);
+        g.strokeCircle(e.tx, e.ty, R);
+        // the shadow of the falling object shrinks onto the spot
+        g.fillStyle(0x101633, 0.25 + k * 0.2);
+        g.fillCircle(e.tx, e.ty, 10 + k * 14);
       } else if (e.type === 'enemy' && e.kind === 'beetle' && e.fuse >= 0 && e.fuse < 1.2) {
         g.lineStyle(4, 0xff7a3d, 0.25 + (1.2 - e.fuse) * 0.5);
         g.strokeCircle(e.x, e.y, BOMB_RADIUS);
@@ -1298,7 +1463,11 @@ export class PlayScene extends Phaser.Scene {
   private renderPuffo(real: number): void {
     const w = this.world;
     const p = w.player;
-    const puffing = p.puffT > 0;
+    // G2: the spiky puffed pose shows only PUFF_POSE_S; the face then eases back while the ring still flashes, so the
+    // cute face reads most of the time (G1.5 concern 2).
+    const sincePuff = w.t - p.lastPuff;
+    const puffing = p.puffT > 0 && sincePuff < PUFF_POSE_S;
+    const easing = p.puffT > 0 && !puffing ? Math.max(0, 1 - (sincePuff - PUFF_POSE_S) / 0.14) : 0;
     const hurt = p.iframes > 0.75;
     this.puffo.setTexture(puffing ? 'pb-puffo-puff' : hurt ? 'pb-puffo-hurt' : p.hearts === 1 && this.mode === 'play' ? 'pb-puffo-nervous' : w.combo >= 20 ? 'pb-puffo-smug' : 'pb-puffo');
     this.squash = Math.max(0, this.squash - real * 5);
@@ -1306,7 +1475,7 @@ export class PlayScene extends Phaser.Scene {
     const speed = Math.hypot(p.vx, p.vy);
     const lean = Math.max(-1, Math.min(1, p.vx / 560)) * LEAN_MAX_DEG;
     const stretch = Math.min(0.12, speed / 5000);
-    const base = puffing ? PUFF_VISUAL_SCALE * (96 / 120) * (w.puffRadius / 86) ** 0.35 : 1;
+    const base = puffing ? PUFF_VISUAL_SCALE * (96 / 120) * (w.puffRadius / 86) ** 0.35 : 1 + easing * 0.22;
     const pop = this.squash * 0.25;
     this.puffo
       .setPosition(p.x, p.y + bob)
@@ -1372,6 +1541,7 @@ export class PlayScene extends Phaser.Scene {
     this.hearts.forEach((h, i) => h.setVisible(i < max).setTexture(i < w.player.hearts ? 'pb-heart' : 'pb-heart-empty'));
     const s = Math.floor(w.t);
     this.timer.setText(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+    this.renderBossBar();
     // XP bar: a thin rim along the top edge.
     const { width } = this.scale;
     const span = w.nextPodXp - (w.nextPodXp - w.podStep);
@@ -1383,6 +1553,38 @@ export class PlayScene extends Phaser.Scene {
     this.xpBar.fillRect(0, 0, width * k, 9);
     this.xpBar.fillStyle(0xffffff, 0.6);
     this.xpBar.fillRect(0, 0, width * k, 3);
+  }
+
+  /** Boss HP bar in the timer's place: fills during the intro, phase ticks at 66/33 %, gold while the lid is open. */
+  private renderBossBar(): void {
+    const w = this.world;
+    const b = w.boss;
+    const on = this.mode === 'play' && !!b && (!b.done || w.t - (b.t0 + (w.stats.bossTTK > 0 ? w.stats.bossTTK : b.fightT + 1.4)) < 1.2);
+    this.bossBarShown = on;
+    this.timer.setVisible(!on && this.mode !== 'attract');
+    this.bossBar.setVisible(on);
+    this.bossName.setVisible(on);
+    if (!on || !b) return;
+    const { width: W, height: H } = this.scale;
+    const portrait = H > W;
+    const bw = portrait ? 340 : 520;
+    const bh = portrait ? 24 : 22;
+    const cx = W / 2;
+    const y = portrait ? 34 : 24;
+    const intro = Math.min(1, (w.t - b.t0) / 1.4);
+    const frac = b.done ? (b.result === 'killed' ? 0 : b.hpFrac) : Math.min(intro, b.hpFrac);
+    const g = this.bossBar;
+    g.clear();
+    g.fillStyle(0x101633, 0.85);
+    g.fillRoundedRect(cx - bw / 2 - 4, y - bh / 2 - 4, bw + 8, bh + 8, 12);
+    const col = b.lidOpen ? (Math.floor(this.time.now / 90) % 2 ? PAL.accent : 0xffffff) : PAL.danger;
+    g.fillStyle(col, 1);
+    g.fillRoundedRect(cx - bw / 2, y - bh / 2, Math.max(bh, bw * frac), bh, 9);
+    g.fillStyle(0xffffff, 0.3);
+    g.fillRect(cx - bw / 2 + 6, y - bh / 2 + 3, Math.max(0, bw * frac - 12), 4);
+    g.fillStyle(0xffffff, 0.85);
+    for (const k of b.spec.phases) g.fillRect(cx - bw / 2 + bw * k - 2, y - bh / 2 - 2, 4, bh + 4);
+    this.bossName.setPosition(cx, y + bh / 2 + 20).setText(this.kit.t('pb.boss.bulk'));
   }
 
   private showCard(secs: number, bestBefore: number): void {
@@ -1479,6 +1681,8 @@ export class PlayScene extends Phaser.Scene {
           armed: scene.armed, orientation: scene.orientation, audio: scene.synth.running, notes: scene.synth.notes, paused: scene.paused,
           levels: { ...w.levels }, xp: w.xp, ladder: w.ladder, sfx: Object.fromEntries(scene.synth.played), reduceMotion,
           wrecker: w.wrecker ? w.wrecker.ballState : null,
+          boss: w.boss ? { state: w.boss.state, hp: w.boss.ent.hp, hpMax: w.boss.hpMax, phase: w.boss.phase, lid: w.boss.lidOpen, done: w.boss.done, result: w.boss.result ?? null, x: w.boss.ent.x, y: w.boss.ent.y } : null,
+          stems: scene.synth.stemsLoaded, layers: scene.synth.layers, layerLog: scene.synth.layerLog.slice(-40),
         };
       },
       get events() {
@@ -1489,7 +1693,7 @@ export class PlayScene extends Phaser.Scene {
           hearts: scene.hearts.filter((h) => h.visible).length, timer: scene.timer.text, pauseVisible: scene.pauseBtn.visible,
           pauseXY: { x: scene.pauseBtn.x, y: scene.pauseBtn.y }, strip: scene.strip, panel: !!scene.panel, card: !!scene.card,
           launchVisible: scene.launchBtn.visible, launchXY: { x: scene.launchBtn.x, y: scene.launchBtn.y }, launchR: LAUNCH_R,
-          hint: scene.hint.visible,
+          hint: scene.hint.visible, bossBar: scene.bossBarShown, timerVisible: scene.timer.visible,
         };
       },
       wrecker() {
@@ -1534,6 +1738,16 @@ export class PlayScene extends Phaser.Scene {
       },
       pause(on: boolean) {
         if (scene.mode === 'play') scene.setPaused(on);
+      },
+      boss() {
+        if (scene.mode === 'play') scene.world.summonBoss();
+      },
+      bossHp(frac: number) {
+        const b = scene.world.boss;
+        if (b && !b.done) b.ent.hp = Math.max(0.5, b.hpMax * frac);
+      },
+      bossLid() {
+        scene.world.boss?.forceLid();
       },
       perfReset() {
         scene.work = [];
