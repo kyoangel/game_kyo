@@ -1,0 +1,202 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+# Superseded pushes cancel their still-running builds. The old GitHub Pages deploy job was removed
+# (2026-12-13): games ship to games.kymistudio.tw via scripts/stage-kymistudio-games.sh.
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: changes-${{ github.ref }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    outputs:
+      releases: ${{ steps.filter.outputs.releases }}
+      merge10: ${{ steps.filter.outputs.merge10 }}
+      merge10x: ${{ steps.filter.outputs.merge10x }}
+      pixel-squad: ${{ steps.filter.outputs.pixel-squad }}
+      platform: ${{ steps.filter.outputs.platform }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Diff against the last commit whose deploy succeeded (not just the previous push), so a
+      # cancelled/superseded run never leaves its changes undeployed.
+      - name: Find last successfully deployed commit
+        id: base
+        run: |
+          sha=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow deploy.yml --branch master --status success --limit 1 --json headSha --jq '.[0].headSha // empty' || true)
+          if [ -n "$sha" ] && git cat-file -e "$sha^{commit}" 2>/dev/null; then echo "sha=$sha" >> "$GITHUB_OUTPUT"; fi
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          base: ${{ steps.base.outputs.sha }}
+          filters: |
+            releases:
+              - 'games/*/game.json'
+            merge10:
+              - 'workspace/**'
+            merge10x:
+              - 'workspace-merge10x/**'
+            pixel-squad:
+              - 'workspace-pixel-squad/**'
+            platform:
+              - 'packages/**'
+              - 'games/**'
+              - 'site/**'
+              - 'scripts/**'
+              - 'templates/**'
+              - 'e2e/**'
+              - 'package.json'
+              - 'package-lock.json'
+              - 'tsconfig*.json'
+              - 'vitest.config.ts'
+              - 'playwright.config.ts'
+              - '.github/workflows/deploy.yml'
+
+  build-merge10:
+    needs: changes
+    concurrency:
+      group: build-merge10-${{ github.ref }}
+      cancel-in-progress: true
+    if: needs.changes.outputs.merge10 == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: workspace/package-lock.json
+      - run: npm ci
+        working-directory: workspace
+      - run: npm run test:unit
+        working-directory: workspace
+      - run: npx playwright install --with-deps chromium
+        working-directory: workspace
+      - run: npm run test:e2e
+        working-directory: workspace
+      - run: npm run build
+        working-directory: workspace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-merge10
+          path: workspace/dist
+
+  build-merge10x:
+    needs: changes
+    concurrency:
+      group: build-merge10x-${{ github.ref }}
+      cancel-in-progress: true
+    if: needs.changes.outputs.merge10x == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: workspace-merge10x/package-lock.json
+      - run: npm ci
+        working-directory: workspace-merge10x
+      - run: npm run test:unit
+        working-directory: workspace-merge10x
+      - run: npx playwright install --with-deps chromium
+        working-directory: workspace-merge10x
+      - run: npm run test:e2e
+        working-directory: workspace-merge10x
+      - run: npm run build
+        working-directory: workspace-merge10x
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-merge10x
+          path: workspace-merge10x/dist
+
+  build-pixel-squad:
+    needs: changes
+    concurrency:
+      group: build-pixel-squad-${{ github.ref }}
+      cancel-in-progress: true
+    if: needs.changes.outputs.pixel-squad == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: workspace-pixel-squad/package-lock.json
+      - run: npm ci
+        working-directory: workspace-pixel-squad
+      - run: npm run test:unit
+        working-directory: workspace-pixel-squad
+      - run: npx playwright install --with-deps chromium
+        working-directory: workspace-pixel-squad
+      - run: npm run test:e2e
+        working-directory: workspace-pixel-squad
+      - run: npm run build
+        working-directory: workspace-pixel-squad
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-pixel-squad
+          path: workspace-pixel-squad/dist
+
+  build-platform:
+    needs: changes
+    concurrency:
+      group: build-platform-${{ github.ref }}
+      cancel-in-progress: true
+    if: needs.changes.outputs.platform == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+        env:
+          PROPERTY_SEEDS: '100'
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:smoke
+      - run: npm run build:site
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-site
+          path: dist/site
+
+  release-portals:
+    needs: [changes, build-platform]
+    if: needs.build-platform.result == 'success' && needs.changes.outputs.releases == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:portals
+      - run: npm run build:portals
+      - name: Create GitHub Releases for new game versions
+        run: node scripts/release-portals.ts

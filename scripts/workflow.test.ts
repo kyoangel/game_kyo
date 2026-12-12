@@ -30,8 +30,8 @@ describe('deploy.yml release-portals job', () => {
     expect(job).toMatch(/node scripts\/release-portals\.ts/);
   });
 
-  it('does not block the pages deploy job', () => {
-    const deploy = jobBlock('deploy');
-    expect(deploy).not.toMatch(/release-portals/);
+  it('has no GitHub Pages deploy job (games ship via kymistudio/games)', () => {
+    expect(jobBlock('deploy')).toBe('');
+    expect(yml).not.toMatch(/deploy-pages|gh-pages/);
   });
 });
