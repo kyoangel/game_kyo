@@ -1,0 +1,55 @@
+{
+  "stress": {
+    "date": "2026-12-12T13:44:53.903Z",
+    "throttle": 4,
+    "viewport": "720x1280",
+    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)",
+    "frames": 600,
+    "workP50": 2.4000000953674316,
+    "workP95": 6.400000095367432,
+    "workP99": 8.900000095367432,
+    "gapP50": 16.699999809265137,
+    "gapP95": 17.200000286102295,
+    "over25": 0,
+    "entities": 182,
+    "enemies": 160,
+    "particlesPeak": 250,
+    "liveEntities": 182,
+    "liveEnemies": 160,
+    "target": {
+      "workP95": 16.6
+    }
+  },
+  "boss": {
+    "date": "2026-12-12T13:45:09.308Z",
+    "throttle": 4,
+    "viewport": "720x1280",
+    "fixture": "stress + Bulk phase 3",
+    "frames": 602,
+    "workP50": 3.5999999046325684,
+    "workP95": 6.5,
+    "workP99": 10.199999809265137,
+    "gapP50": 16.600000381469727,
+    "gapP95": 18.300000190734863,
+    "over25": 0.0016638935108153079,
+    "entities": 188,
+    "enemies": 160,
+    "particlesPeak": 250,
+    "liveEntities": 188,
+    "liveEnemies": 160,
+    "boss": {
+      "state": "circle",
+      "hp": 254,
+      "hpMax": 850,
+      "phase": 3,
+      "lid": false,
+      "done": false,
+      "result": null,
+      "x": -1220.2352647334455,
+      "y": -1073.7638391747287
+    },
+    "target": {
+      "workP95": 16.6
+    }
+  }
+}
