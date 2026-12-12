@@ -30,7 +30,7 @@ test("apple-mobile-web-app meta tags are present", async ({ page }) => {
 const IOS_UA =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) " +
   "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const BASE = "http://localhost:5173/game_kyo/merge10/";
+const BASE = "http://localhost:5173/merge10/";
 
 test("iOS hint appears on first iOS visit after 2 seconds", async ({ browser }) => {
   const ctx = await browser.newContext({ userAgent: IOS_UA, baseURL: BASE });

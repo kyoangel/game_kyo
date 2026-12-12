@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test('game loads and shows battle screen with characters', async ({ page }) => {
-  await page.goto('/game_kyo/pixel-squad/?e2e=1');
+  await page.goto('/pixel-squad/?e2e=1');
   await page.waitForSelector('canvas', { timeout: 8000 });
   const canvas = page.locator('canvas');
   await expect(canvas).toBeVisible();
@@ -11,7 +11,7 @@ test('game loads and shows battle screen with characters', async ({ page }) => {
 });
 
 test('battle state is accessible via test helper', async ({ page }) => {
-  await page.goto('/game_kyo/pixel-squad/?e2e=1');
+  await page.goto('/pixel-squad/?e2e=1');
   await page.waitForSelector('canvas', { timeout: 8000 });
   await page.waitForTimeout(1500);
 
@@ -25,7 +25,7 @@ test('battle state is accessible via test helper', async ({ page }) => {
 });
 
 test('player can click 攻擊 during their turn', async ({ page }) => {
-  await page.goto('/game_kyo/pixel-squad/?e2e=1');
+  await page.goto('/pixel-squad/?e2e=1');
   await page.waitForSelector('canvas', { timeout: 8000 });
   await page.waitForTimeout(2000); // let first player turn arrive
 

@@ -2,7 +2,7 @@
   "name": "Pixel Squad",
   "short_name": "PixelSquad",
   "description": "Post-apocalyptic pixel-art turn-based RPG",
-  "start_url": "/game_kyo/pixel-squad/",
+  "start_url": "/pixel-squad/",
   "display": "standalone",
   "background_color": "#111827",
   "theme_color": "#111827",
