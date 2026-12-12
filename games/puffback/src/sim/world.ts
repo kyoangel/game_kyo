@@ -389,6 +389,11 @@ export class World {
     return e;
   }
 
+  /** Test hook: Puffo takes a hit now (deterministic death in e2e; the auto-puff could shove a spawned enemy away). */
+  hurt(): void {
+    this.takeHit(undefined, 'test');
+  }
+
   /** Test hook: the boss enters now (screenshots, e2e). */
   summonBoss(): void {
     if (this.boss) return;

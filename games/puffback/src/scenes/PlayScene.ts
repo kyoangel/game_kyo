@@ -1729,7 +1729,7 @@ export class PlayScene extends Phaser.Scene {
         w.player.hearts = 1;
         w.player.iframes = 0;
         w.god = false;
-        w.spawnEnemy('crab', w.player.x + 10, w.player.y);
+        w.hurt();
       },
       autopilot(on: boolean) {
         scene.autopilot = on;
