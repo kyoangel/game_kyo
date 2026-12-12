@@ -26,7 +26,9 @@ done
 PUBLIC="$DEST/public"
 echo "[stage] copy into $PUBLIC"
 mkdir -p "$PUBLIC"
-# Mirror generated assets while keeping the deploy repo's hand-maintained files.
+# Mirror the lobby, search-index.json, games and static assets together.
+# Fail before staging if the public index is missing or empty.
+test -s dist/site/search-index.json
 rsync -a --delete --exclude='/404.html' --exclude='/_headers' \
   --exclude='/sitemap.xml' --exclude='/robots.txt' dist/site/ "$PUBLIC/"
 mkdir -p "$PUBLIC/merge10" "$PUBLIC/merge10x" "$PUBLIC/pixel-squad"

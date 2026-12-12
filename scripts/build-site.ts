@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { renderGamePage, renderLobby, type LegacyGame } from '../site/src/render.ts';
+import { buildSearchIndex, renderGamePage, renderLobby, type LegacyGame } from '../site/src/render.ts';
 import { buildGames } from './build-games.ts';
 
 /** Games published under a different URL folder than their internal slug (storage keys keep the slug). */
@@ -18,6 +18,8 @@ const legacy = JSON.parse(readFileSync('site/legacy-games.json', 'utf8')) as Leg
 
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'index.html'), renderLobby(games, legacy, opts));
+const buildDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
+writeFileSync(join(out, 'search-index.json'), JSON.stringify(buildSearchIndex(games, legacy, opts, buildDate)) + '\n');
 for (const game of games) {
   const dir = PUBLIC_PATHS[game.slug] ?? game.slug;
   const favicon = existsSync(join(out, dir, 'game', 'favicon.svg')) ? 'favicon.svg' : undefined;

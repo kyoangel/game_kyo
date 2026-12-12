@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GameManifest } from '../../packages/game-kit/src/manifest.ts';
-import { escapeHtml, renderGamePage, renderLobby, SUPPORT_URL, type LegacyGame } from './render.ts';
+import { buildSearchIndex, escapeHtml, renderGamePage, renderLobby, SUPPORT_URL, type LegacyGame } from './render.ts';
 
 const game = (over: Partial<GameManifest> = {}): GameManifest => ({
   slug: 'dodge-drop',
@@ -17,12 +17,23 @@ const game = (over: Partial<GameManifest> = {}): GameManifest => ({
   ...over,
 });
 const legacy: LegacyGame[] = [
-  { href: './merge10/', icon: '🔢', title: { en: 'Math Merge 10' }, description: { en: 'Make 10' } },
+  { href: './merge10/', icon: '🔢', title: { en: 'Math Merge 10', 'zh-TW': '湊十消消樂' }, description: { en: 'Make 10', 'zh-TW': '湊出 10' } },
 ];
 const opts = { siteUrl: 'https://example.test/root/', siteName: 'KYMI STUDIO', publicPaths: { 'dodge-drop': 'neon-rush' } };
 
 describe('escapeHtml', () => {
   it('escapes the five special characters', () => expect(escapeHtml(`<a href="x">'&'</a>`)).toBe('&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;'));
+});
+
+it('indexes bilingual public names, legacy links and published paths', () => {
+  const updatedAt = '2026-12-12';
+  const { items } = buildSearchIndex([game()], legacy, opts, updatedAt);
+  expect(items).toEqual([
+    { type: 'game', title: '閃避落塊 Dodge Drop', description: 'Dodge <blocks> & win',
+      url: 'https://example.test/root/neon-rush/', tags: ['arcade', 'reflex', 'Dodge Drop'], updatedAt },
+    { type: 'game', title: '湊十消消樂 Math Merge 10', description: '湊出 10',
+      url: 'https://example.test/root/merge10/', tags: ['Math Merge 10'], updatedAt },
+  ]);
 });
 
 describe('renderLobby', () => {
@@ -33,7 +44,6 @@ describe('renderLobby', () => {
     expect(html).not.toContain('href="./dodge-drop/"');
     expect(html).toContain('src="./neon-rush/game/cover.svg"');
     expect(html).toContain('data-slug="dodge-drop"');
-    expect(html).toContain('data-tags="arcade reflex"');
   });
   it('renders both languages, falling back to en', () => {
     expect(html).toContain('<span lang="zh-TW" data-l="zh-TW">閃避落塊</span>');
@@ -52,10 +62,10 @@ describe('renderLobby', () => {
     expect(html).toContain("'/?lang='+l");
     expect(html).toContain('gkLinks(l)');
   });
-  it('includes legacy cards and tag filters', () => {
+  it('includes legacy cards and links to the shared search', () => {
     expect(html).toContain('href="./merge10/"');
-    expect(html).toContain('data-filter="arcade"');
-    expect(html).toContain('data-filter="reflex"');
+    expect(html).toContain('href="https://kymistudio.tw/search/?from=games"');
+    expect(html).not.toContain('data-filter=');
   });
   it('sets canonical to siteUrl and never hard-codes /game_kyo/', () => {
     expect(html).toContain('<link rel="canonical" href="https://example.test/root/">');
@@ -114,8 +124,6 @@ describe('renderGamePage', () => {
     expect(lobby).toContain('<footer class="footer">');
     expect(lobby).toContain('aria-current="page">GAMES</a>');
     expect(lobby).toContain('aria-controls="nav-menu"');
-    expect(lobby).toContain('id="nav-search-btn"');
-    expect(lobby).toContain('search-overlay');
     expect(SUPPORT_URL).toBe('https://p.ecpay.com.tw/17369E9');
   });
 });
