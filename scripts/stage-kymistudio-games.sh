@@ -27,6 +27,7 @@ echo "[stage] copy into $DEST"
 # Keep repo metadata; replace all site content.
 find "$DEST" -mindepth 1 -maxdepth 1 \
   ! -name .git ! -name README.md ! -name .gitignore ! -name _headers \
+  ! -name 404.html ! -name sitemap.xml ! -name robots.txt \
   -exec rm -rf {} +
 cp -R dist/site/. "$DEST/"
 mkdir -p "$DEST/merge10" "$DEST/merge10x" "$DEST/pixel-squad"
