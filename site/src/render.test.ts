@@ -19,7 +19,7 @@ const game = (over: Partial<GameManifest> = {}): GameManifest => ({
 const legacy: LegacyGame[] = [
   { href: './merge10/', icon: '🔢', title: { en: 'Math Merge 10' }, description: { en: 'Make 10' } },
 ];
-const opts = { siteUrl: 'https://example.test/root/', siteName: 'Game Kyo' };
+const opts = { siteUrl: 'https://example.test/root/', siteName: 'KYMI STUDIO', publicPaths: { 'dodge-drop': 'neon-rush' } };
 
 describe('escapeHtml', () => {
   it('escapes the five special characters', () => expect(escapeHtml(`<a href="x">'&'</a>`)).toBe('&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;'));
@@ -28,8 +28,10 @@ describe('escapeHtml', () => {
 describe('renderLobby', () => {
   const html = renderLobby([game()], legacy, opts);
   it('links each game with a relative URL and cover', () => {
-    expect(html).toContain('href="./dodge-drop/"');
-    expect(html).toContain('src="./dodge-drop/game/cover.svg"');
+    expect(html).toContain('href="./neon-rush/"');
+    expect(html).toContain('data-path="neon-rush"');
+    expect(html).not.toContain('href="./dodge-drop/"');
+    expect(html).toContain('src="./neon-rush/game/cover.svg"');
     expect(html).toContain('data-slug="dodge-drop"');
     expect(html).toContain('data-tags="arcade reflex"');
   });
@@ -61,6 +63,22 @@ describe('renderLobby', () => {
   });
 });
 
+describe('KYMI STUDIO branding', () => {
+  const html = renderLobby([game()], legacy, opts);
+  it('has the brand header, main-site link, save note and no Game Kyo wording', () => {
+    expect(html).toContain('KYMI STUDIO');
+    expect(html).toContain('href="https://kymistudio.tw/"');
+    expect(html).toContain('存檔保存在瀏覽器中，依網域區分，舊站進度無法轉移。');
+    expect(html).not.toContain('Game Kyo');
+  });
+  it('shows the other-language name on each card', () => {
+    expect(html).toContain('<p class="alt-name"><span lang="en" data-l="en">閃避落塊</span>');
+  });
+  it('game link toggle uses data-path so published folders follow the language switch', () => {
+    expect(html).toContain("a.getAttribute('data-path')");
+  });
+});
+
 describe('renderGamePage', () => {
   const html = renderGamePage(game(), opts);
   it('embeds the game build in an iframe, versioned so a release is never served from a stale cache', () =>
@@ -71,9 +89,9 @@ describe('renderGamePage', () => {
     expect(html).toContain('href="../static/site.css"');
   });
   it('has SEO title, description and canonical', () => {
-    expect(html).toContain('<title>Dodge Drop · Game Kyo</title>');
+    expect(html).toContain('<title>Dodge Drop · KYMI STUDIO</title>');
     expect(html).toContain('<meta name="description" content="Dodge &lt;blocks&gt; &amp; win">');
-    expect(html).toContain('<link rel="canonical" href="https://example.test/root/dodge-drop/">');
+    expect(html).toContain('<link rel="canonical" href="https://example.test/root/neon-rush/">');
   });
   it('shows instructions', () => expect(html).toContain('Move left and right.'));
   it('uses the game build favicon for the browser tab when the game ships one', () => {
