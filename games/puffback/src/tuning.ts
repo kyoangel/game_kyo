@@ -138,7 +138,7 @@ export const FRAGMENT_RANGE = 320;
 // --- Enemy roster (§3.3) ---
 export type EnemyKind =
   | 'mite' | 'crab' | 'buzzer' | 'lobber' | 'beetle' | 'charger' | 'brute' | 'brick' | 'spiker' | 'splitter'
-  | 'shell' | 'weight' | 'crate';
+  | 'shell' | 'weight' | 'crate' | 'junk' | 'bulk';
 
 export interface EnemySpec {
   mass: number;
@@ -170,6 +170,10 @@ export const ENEMY: Record<EnemyKind, EnemySpec> = {
   shell: { mass: 3, hp: 3, size: 56, speed: 180, bat: 'yes', knock: true, harmless: false, tele: true },
   weight: { mass: 5, hp: 5, size: 66, speed: 0, bat: 'yes', knock: true, harmless: true, tele: false },
   crate: { mass: 3, hp: 3, size: 62, speed: 0, bat: 'yes', knock: true, harmless: true, tele: false },
+  /** G2: harmless drifting junk in the first minute: ammo that never hurts (a gently busy start). */
+  junk: { mass: 1, hp: 1, size: 40, speed: 38, bat: 'yes', knock: true, harmless: true, tele: false },
+  /** G2 boss 1, Bulk the Crate Crab (§3.9). HP and behaviour live in BOSS below. */
+  bulk: { mass: 20, hp: 600, size: 200, speed: 0, bat: 'no', knock: false, harmless: false, tele: true },
 };
 export const ENEMY_HIT_SCALE = 0.9;
 export const SEPARATION_PX = 4;
@@ -243,7 +247,7 @@ export const LATE_SPEEDUP_PER_MIN = 0.06;
 export const LATE_SPEEDUP_CAP = 0.4;
 export const UNLOCK: Readonly<Record<EnemyKind | 'swarm' | 'wall', number>> = {
   mite: 0, crab: 12, buzzer: 30, lobber: 80, swarm: 45, beetle: 55, charger: 70, brute: 90, wall: 120, brick: 120,
-  spiker: 195, splitter: 270, shell: 0, weight: 0, crate: 0,
+  spiker: 195, splitter: 270, shell: 0, weight: 0, crate: 0, junk: 0, bulk: 150,
 };
 export const SWARM_EVERY: readonly [number, number] = [40, 60];
 export const SWARM_MIN = 16;
@@ -350,3 +354,84 @@ export const DEATH_HITSTOP_MS = 80;
 export const DEATH_SLOWMO_MS = 300;
 export const RESULTS_AT = 0.6;
 export const RETRY_ARMED_AT = 0.8;
+
+// --- G2 polish (G1.5 gate concerns, owner 2026-12-12 "keep optimizing") ---
+/** A lobbed shell/crate this close to landing (s) inside puff range triggers the auto-puff: bat (moving) or deflect (still). */
+export const LOB_CATCH_T = 0.24;
+/** A deflected landing shell is shoved this far (px) from Puffo. */
+export const LOB_DEFLECT_PX = 150;
+/** Visual only: the spiky puffed pose shows this long (s), then the face eases back while the ring still flashes. */
+export const PUFF_POSE_S = 0.12;
+/** Harmless drifting junk (first minute): max alive, until when, spawn chance per hat slot. */
+export const JUNK_UNTIL = 60;
+export const JUNK_MAX = 4;
+export const JUNK_CHANCE = 0.3;
+/** Gem trails ahead of Puffo early on: every N s from GEM_TRAIL_FROM until GEM_TRAIL_UNTIL, GEM_TRAIL_N gems apart by GEM_TRAIL_GAP. */
+export const GEM_TRAIL_FROM = 5;
+export const GEM_TRAIL_EVERY = 8;
+export const GEM_TRAIL_UNTIL = 45;
+export const GEM_TRAIL_N = 5;
+export const GEM_TRAIL_GAP = 72;
+/** A mini-swarm (a small arc of Mites) on the crash at ~0:24, before the first full swarm at 0:45. */
+export const MINI_SWARM_AT = 24;
+export const MINI_SWARM_N = 8;
+/** The mini-swarm closes from a narrower arc (a wide open side: it adds bustle, not a trap; R09). */
+export const MINI_SWARM_ARC_DEG = 150;
+
+// --- G2 boss framework (§3.9) ---
+export interface BossSpec {
+  /** Run second it enters (a bar boundary: the tempo changes here). */
+  at: number;
+  hp: number;
+  /** Circles Puffo at this distance (px) at this speed (px/s). */
+  orbit: number;
+  speed: number;
+  /** HP fractions where phases 2 and 3 start. */
+  phases: readonly [number, number];
+  /** Seconds between throws per phase. */
+  throwEvery: readonly [number, number, number];
+  /** Throws per volley per phase. */
+  volley: readonly [number, number, number];
+  /** Seconds between claw slams per phase (the first slam after `slamFirst`). */
+  slamEvery: readonly [number, number, number];
+  slamFirst: number;
+  /** Slam: telegraph circle radius (px), wind-up (s), belly-open window (s), damage multiplier while open. */
+  slamR: number;
+  slamWind: number;
+  lidOpen: number;
+  lidMul: number;
+  /** Flies off if not beaten after this long (s). */
+  flee: number;
+}
+export const BOSS_BULK: BossSpec = {
+  at: 150,
+  hp: 850,
+  orbit: 420,
+  speed: 150,
+  phases: [0.66, 0.33],
+  throwEvery: [2.0, 1.6, 1.6],
+  volley: [1, 2, 2],
+  slamEvery: [9, 7.5, 6],
+  slamFirst: 6,
+  slamR: 120,
+  slamWind: 1.0,
+  lidOpen: 1.5,
+  lidMul: 2,
+  flee: 90,
+};
+/** Boss intro (R07 <= 1.5 s): it walks in from off-screen and does not attack yet; the edge chevron shows 1.0 s ahead. */
+export const BOSS_INTRO = 1.4;
+export const BOSS_CHEVRON = 1.0;
+/** A boss can be hit again by the same ball only after this long (s): an orbiting Wrecker cannot grind it. */
+export const BOSS_HIT_COOLDOWN = 0.5;
+/** Aim assist toward the boss: a bat bends up to this many deg toward it if it lies within the cone. */
+export const BOSS_AIM_BEND_DEG = 35;
+export const BOSS_AIM_CONE_DEG = 110;
+export const BOSS_AIM_RANGE = 1100;
+/** During a boss the director's alive target falls to this share (§3.8). */
+export const BOSS_TARGET_SHARE = 0.6;
+/** Kill: slow-mo (ms, scene), chest gem value, and the chest drops a pod set at once. */
+export const BOSS_KILL_SLOWMO_MS = 600;
+export const BOSS_CHEST_VALUE = 60;
+/** Peas only chip a boss (§3.7). */
+export const BOSS_PEA_CHIP = 0.25;

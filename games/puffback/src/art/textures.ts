@@ -582,7 +582,182 @@ const DRAW: Record<EnemyKind, Drawer> = {
     face(g, cx, cy + s * 0.1, s * 0.6, mood, { mouth: 'frown', eyeColor: '#E6E3FF' });
   },
   crate: (g, cx, cy, s, mood) => DRAW.shell(g, cx, cy, s, mood),
+  junk: (g, cx, cy, s, mood) => {
+    // Harmless drifting junk (G2): a dented tin can, soft lilac-grey, sleepy face; never magenta (it never hurts).
+    const w = s * 0.62;
+    const h = s * 0.74;
+    g.beginPath();
+    g.roundRect(cx - w / 2, cy - h / 2, w, h, s * 0.12);
+    fillStroke(g, vgrad(g, cy - h / 2, cy + h / 2, ['#D9DCF2', '#A9ADD0', '#7E83B3']), mood === 'panic' ? C.friendly : '#4B4F7E', mood === 'panic' ? 5 : 3);
+    g.fillStyle = 'rgba(255,255,255,0.55)';
+    g.fillRect(cx - w * 0.36, cy - h * 0.38, w * 0.12, h * 0.6);
+    g.strokeStyle = 'rgba(75,79,126,0.6)';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(cx - w / 2 + 3, cy - h * 0.22);
+    g.lineTo(cx + w / 2 - 3, cy - h * 0.22);
+    g.moveTo(cx - w / 2 + 3, cy + h * 0.26);
+    g.lineTo(cx + w / 2 - 3, cy + h * 0.26);
+    g.stroke();
+    // a sleepy face: two arcs, a tiny smile
+    g.strokeStyle = '#3B3F6A';
+    g.lineWidth = Math.max(2, s * 0.05);
+    for (const sx of [-1, 1]) {
+      g.beginPath();
+      if (mood === 'panic') {
+        circle(g, cx + sx * w * 0.2, cy + h * 0.02, s * 0.07);
+        g.fillStyle = '#FFFFFF';
+        g.fill();
+        g.stroke();
+      } else g.arc(cx + sx * w * 0.2, cy, s * 0.06, 0.2, Math.PI - 0.2);
+      g.stroke();
+    }
+    g.beginPath();
+    g.arc(cx, cy + h * 0.1, s * 0.06, 0.3, Math.PI - 0.3);
+    g.stroke();
+  },
+  bulk: (g, cx, cy, s, mood) => drawBulk(g, cx, cy, s, mood, false),
 };
+
+/**
+ * Bulk the Crate Crab (G2 boss 1): a huge plank crate on crab legs, two giant claws, eye stalks, and a belly lid (the
+ * weak point). With the lid open the hatch flips up and shows a glowing gold core with a target ring.
+ */
+function drawBulk(g: Ctx, cx: number, cy: number, s: number, mood: Mood, lid: boolean): void {
+  const hw = s * 0.36;
+  const hh = s * 0.27;
+  const rim = mood === 'panic' ? C.friendly : C.dangerOut;
+  // legs
+  g.strokeStyle = C.dangerOut;
+  g.lineWidth = s * 0.035;
+  g.lineCap = 'round';
+  for (const sx of [-1, 1]) {
+    for (let i = 0; i < 3; i++) {
+      const lx = cx + sx * (hw * 0.45 + i * s * 0.07);
+      g.beginPath();
+      g.moveTo(lx, cy + hh * 0.7);
+      g.lineTo(lx + sx * s * 0.08, cy + hh + s * 0.1);
+      g.lineTo(lx + sx * s * 0.11, cy + hh + s * 0.16);
+      g.stroke();
+    }
+  }
+  // claws on arms
+  for (const sx of [-1, 1]) {
+    const kx = cx + sx * s * 0.42;
+    const ky = cy - s * 0.2;
+    g.strokeStyle = C.dangerOut;
+    g.lineWidth = s * 0.05;
+    g.beginPath();
+    g.moveTo(cx + sx * hw * 0.9, cy - hh * 0.2);
+    g.quadraticCurveTo(cx + sx * s * 0.47, cy - hh * 0.1, kx, ky + s * 0.08);
+    g.stroke();
+    // upper pincer
+    poly(g, [[kx - sx * s * 0.08, ky + s * 0.04], [kx - sx * s * 0.02, ky - s * 0.17], [kx + sx * s * 0.1, ky - s * 0.12], [kx + sx * s * 0.04, ky]]);
+    fillStroke(g, vgrad(g, ky - s * 0.17, ky + s * 0.05, [C.dangerHi, C.danger, C.dangerDark]), rim, s * 0.02);
+    // lower pincer
+    poly(g, [[kx - sx * s * 0.07, ky + s * 0.06], [kx + sx * s * 0.08, ky + s * 0.03], [kx + sx * s * 0.07, ky + s * 0.1], [kx - sx * s * 0.04, ky + s * 0.12]]);
+    fillStroke(g, C.dangerDark, rim, s * 0.018);
+  }
+  // eye stalks
+  for (const sx of [-1, 1]) {
+    const ex = cx + sx * hw * 0.4;
+    g.strokeStyle = C.dangerOut;
+    g.lineWidth = s * 0.03;
+    g.beginPath();
+    g.moveTo(ex, cy - hh);
+    g.lineTo(ex + sx * s * 0.02, cy - hh - s * 0.12);
+    g.stroke();
+    circle(g, ex + sx * s * 0.02, cy - hh - s * 0.15, s * 0.06);
+    fillStroke(g, '#FFFFFF', C.dangerOut, s * 0.014);
+    circle(g, ex + sx * s * 0.025, cy - hh - s * 0.145, s * (mood === 'panic' ? 0.018 : 0.03));
+    g.fillStyle = C.eye;
+    g.fill();
+    // angry brow
+    if (mood !== 'panic') {
+      g.strokeStyle = C.dangerOut;
+      g.lineWidth = s * 0.022;
+      g.beginPath();
+      g.moveTo(ex - sx * s * 0.06, cy - hh - s * 0.24);
+      g.lineTo(ex + sx * s * 0.08, cy - hh - s * 0.2);
+      g.stroke();
+    }
+  }
+  // the crate body: planks
+  g.beginPath();
+  g.roundRect(cx - hw, cy - hh, hw * 2, hh * 2, s * 0.04);
+  fillStroke(g, vgrad(g, cy - hh, cy + hh, ['#FF8A5C', C.wood, C.woodLo]), rim, s * 0.028);
+  g.strokeStyle = 'rgba(58,15,46,0.5)';
+  g.lineWidth = s * 0.012;
+  for (const k of [-0.5, 0, 0.5]) {
+    g.beginPath();
+    g.moveTo(cx - hw + 4, cy + hh * k);
+    g.lineTo(cx + hw - 4, cy + hh * k);
+    g.stroke();
+  }
+  // corner bolts
+  g.fillStyle = C.iron;
+  for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+    circle(g, cx + dx * (hw - s * 0.04), cy + dy * (hh - s * 0.04), s * 0.018);
+    g.fill();
+  }
+  // belly lid (the weak point)
+  const lw = hw * 0.9;
+  const lh = hh * 0.95;
+  const ly = cy + hh * 0.02;
+  if (lid) {
+    g.beginPath();
+    g.roundRect(cx - lw / 2, ly - lh / 2, lw, lh, s * 0.03);
+    const core = g.createRadialGradient(cx, ly, 2, cx, ly, lw * 0.6);
+    core.addColorStop(0, '#FFFFFF');
+    core.addColorStop(0.35, C.gold);
+    core.addColorStop(1, '#FF8A3D');
+    fillStroke(g, core, C.dangerOut, s * 0.02);
+    g.strokeStyle = '#FFFFFF';
+    g.lineWidth = s * 0.018;
+    circle(g, cx, ly, lh * 0.32);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(cx - lh * 0.5, ly);
+    g.lineTo(cx + lh * 0.5, ly);
+    g.moveTo(cx, ly - lh * 0.45);
+    g.lineTo(cx, ly + lh * 0.45);
+    g.stroke();
+    // the hatch flipped up above
+    poly(g, [[cx - lw / 2, ly - lh / 2], [cx + lw / 2, ly - lh / 2], [cx + lw * 0.42, ly - lh * 1.05], [cx - lw * 0.42, ly - lh * 1.05]]);
+    fillStroke(g, vgrad(g, ly - lh, ly - lh / 2, [C.woodLo, C.wood]), C.dangerOut, s * 0.02);
+  } else {
+    g.beginPath();
+    g.roundRect(cx - lw / 2, ly - lh / 2, lw, lh, s * 0.03);
+    fillStroke(g, vgrad(g, ly - lh / 2, ly + lh / 2, [C.danger, C.dangerDark]), C.dangerOut, s * 0.02);
+    // a grumpy mouth on the lid
+    g.strokeStyle = C.dangerOut;
+    g.lineWidth = s * 0.02;
+    g.beginPath();
+    g.moveTo(cx - lw * 0.3, ly + lh * 0.18);
+    for (let i = 1; i <= 6; i++) g.lineTo(cx - lw * 0.3 + (i * lw * 0.6) / 6, ly + lh * (i % 2 ? 0.05 : 0.18));
+    g.stroke();
+    g.fillStyle = C.gold;
+    g.fillRect(cx - s * 0.03, ly - lh / 2 - s * 0.005, s * 0.06, s * 0.03);
+  }
+}
+
+function drawChest(g: Ctx, w: number, h: number): void {
+  const cx = w / 2;
+  const cy = h / 2 + 6;
+  const bw = w * 0.7;
+  const bh = h * 0.42;
+  g.beginPath();
+  g.roundRect(cx - bw / 2, cy - bh / 2 + 6, bw, bh, 8);
+  fillStroke(g, vgrad(g, cy - bh / 2, cy + bh / 2, ['#B86B2A', '#7A3F14']), '#3A1E08', 4);
+  g.beginPath();
+  g.ellipse(cx, cy - bh / 2 + 8, bw / 2, bh * 0.45, 0, Math.PI, 0);
+  fillStroke(g, vgrad(g, cy - bh, cy - bh / 2 + 8, ['#D98A3C', '#A55A1E']), '#3A1E08', 4);
+  g.fillStyle = C.gold;
+  g.fillRect(cx - bw / 2, cy - bh / 2 + 4, bw, 7);
+  g.beginPath();
+  g.roundRect(cx - 9, cy - bh / 2, 18, 22, 4);
+  fillStroke(g, C.gold, '#8A5A00', 3);
+}
 
 /** Texture key for an enemy in a mood (the scene picks it per frame). */
 export function enemyKey(kind: EnemyKind, mood: Mood): string {
@@ -832,6 +1007,11 @@ export function ensureArt(scene: Phaser.Scene): void {
   canvas(scene, 'pb-heart', 44, 44, (g, w, h) => drawHeart(g, w, h, true));
   canvas(scene, 'pb-heart-empty', 44, 44, (g, w, h) => drawHeart(g, w, h, false));
   canvas(scene, 'pb-pod', 84, 84, (g, w, h) => drawPod(g, w, h, false));
+  {
+    const c = enemyCanvas('bulk');
+    canvas(scene, 'pb-bulk-lid', c, c, (g, w, h) => drawBulk(g, w / 2, h / 2, ENEMY.bulk.size, 'angry', true));
+  }
+  canvas(scene, 'pb-chest', 96, 96, drawChest);
   for (const id of ICONS) canvas(scene, `pb-icon-${id}`, 48, 48, (g, w, h) => drawIcon(g, w / 2, h / 2, 40, id));
   canvas(scene, 'pb-spark', 16, 16, (g, w) => {
     const grad = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);

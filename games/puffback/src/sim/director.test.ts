@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ESCALATION, AMMO_RANGE, CHARGER_LINE_SEP_DEG, CHARGER_MAX, CHARGER_WIND, ENEMY, HURT_R, SIM_DT, SPAWN_MIN_DIST, SWARM_ARC_DEG, UNLOCK, WALL_GAP } from '../tuning.ts';
+import { MINI_SWARM_AT, MINI_SWARM_N, ESCALATION, AMMO_RANGE, CHARGER_LINE_SEP_DEG, CHARGER_MAX, CHARGER_WIND, ENEMY, HURT_R, SIM_DT, SPAWN_MIN_DIST, SWARM_ARC_DEG, UNLOCK, WALL_GAP } from '../tuning.ts';
 import { isOnGrid } from './beat.ts';
 import { escalation } from './director.ts';
 import type { Orientation } from './view.ts';
@@ -61,7 +61,7 @@ describe('director spawn rules', { timeout: 60_000 }, () => {
     expect(total).toBeGreaterThan(1000);
   });
 
-  it('kinds unlock on schedule; first swarm arc at >= 0:40 with 16 Mites in <= 240 deg', () => {
+  it('kinds unlock on schedule; a mini-swarm of 8 at ~0:24 (G2), first full swarm arc at >= 0:40 with 16 Mites in <= 240 deg', () => {
     const w = new World({ seed: 3, god: true });
     play(w, 300, wander(3), cull);
     const first = new Map<string, number>();
@@ -70,7 +70,12 @@ describe('director spawn rules', { timeout: 60_000 }, () => {
     for (const k of ['crab', 'buzzer', 'lobber', 'beetle', 'charger', 'brute', 'brick', 'spiker', 'splitter']) {
       expect(first.has(k), k).toBe(true);
     }
-    const swarm = w.director.log.filter((r) => r.unit === 'swarm');
+    const all = w.director.log.filter((r) => r.unit === 'swarm');
+    const mini = all.filter((r) => r.t === all[0]!.t);
+    expect(all[0]!.t).toBeGreaterThanOrEqual(MINI_SWARM_AT - 1e-9);
+    expect(all[0]!.t).toBeLessThan(MINI_SWARM_AT + 10);
+    expect(mini.length).toBe(MINI_SWARM_N);
+    const swarm = all.filter((r) => r.t >= 40);
     const t0 = swarm[0]!.t;
     expect(t0).toBeGreaterThanOrEqual(40);
     const firstArc = swarm.filter((r) => r.t === t0);

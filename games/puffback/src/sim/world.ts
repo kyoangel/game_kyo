@@ -17,7 +17,10 @@ import {
   SHELL_SIT, SIM_DT, SMASH_AT, SMASH_HITSTOP_MS, SMASH_SHAKE, SPIKE_RANGE, SPIKE_SPEED, SPIKER_TURN, SPIKES,
   STICK_MASS_SLACK, STICK_SLOWDOWN, STUN_TIME, SWARM_SPEED, THUNDER_DMG, THUNDER_RANGE, THUNDER_TARGETS,
   WHIFF_COOLDOWN, WRECKER_LIFE_MAX, WRECKER_MIN_MASS, WRECKER_RETURN_SPEED, type EnemyKind,
+  LOB_CATCH_T, LOB_DEFLECT_PX, BOSS_AIM_BEND_DEG, BOSS_AIM_CONE_DEG, BOSS_AIM_RANGE, BOSS_BULK, BOSS_CHEST_VALUE,
+  BOSS_HIT_COOLDOWN, BOSS_PEA_CHIP,
 } from '../tuning.ts';
+import { Boss } from './boss.ts';
 import { barAt, barLength, barStart, bpmAt, eighthLength } from './beat.ts';
 import { Director, nearCap } from './director.ts';
 import { escapeArc, type EscapeResult, type Threat } from './fairness.ts';
@@ -44,6 +47,8 @@ export interface WorldOptions {
   stress?: boolean;
   /** Puffo puffs on its own (G1.5, default true). Off: only `SimInput.puff` puffs (escape bot, unit tests). */
   autoPuff?: boolean;
+  /** Run second Bulk enters (default: spec 2:30 when the director runs, else never). Tests set it early. */
+  bossAt?: number;
 }
 
 export interface SimInput {
@@ -135,7 +140,8 @@ export type SimEventType =
   | 'puff' | 'whiff' | 'bat' | 'knock' | 'stick' | 'bounce' | 'shatter' | 'kill' | 'smash' | 'wrecker' | 'launch'
   | 'boomerang' | 'burst' | 'gem' | 'graze' | 'hit' | 'death' | 'bloomUp' | 'bloomDown' | 'spawn' | 'swarm'
   | 'topple' | 'backfire' | 'explode' | 'fuse' | 'windup' | 'dash' | 'lob' | 'land' | 'podDrop' | 'podLand'
-  | 'podTake' | 'podBurst' | 'thunder' | 'mine' | 'pea' | 'damage' | 'beat' | 'hop' | 'heal';
+  | 'podTake' | 'podBurst' | 'thunder' | 'mine' | 'pea' | 'damage' | 'beat' | 'hop' | 'heal'
+  | 'bossEnter' | 'bossFight' | 'bossPhase' | 'bossWind' | 'bossSlam' | 'bossLid' | 'bossHit' | 'bossFlee' | 'bossKill';
 
 export interface SimEvent {
   type: SimEventType;
@@ -211,6 +217,11 @@ export interface WorldStats {
   autoThrows: number;
   heals: number;
   fled: number;
+  /** G2 boss: kills, flights, time from entry to kill (s, -1 = none), damage dealt to it. */
+  bossKills: number;
+  bossFled: number;
+  bossTTK: number;
+  bossDamage: number;
 }
 
 export function bloomLevel(combo: number): number {
@@ -241,8 +252,11 @@ export class World {
     puffs: 0, whiffs: 0, bats: 0, sticks: 0, kills: 0, envKills: 0, wreckers: 0, launches: 0, pickups: 0, gemValue: 0,
     grazes: 0, hits: 0, maxCombo: 0, maxLadder: 0, chain10: [], pods: 0, podsIdle: 0, topples: 0, backfires: 0,
     peaHits: 0, mines: 0, spawned: 0, maxOnScreen: 0, autoPuffs: 0, guards: 0, shoves: 0, autoThrows: 0, heals: 0,
-    fled: 0,
+    fled: 0, bossKills: 0, bossFled: 0, bossTTK: -1, bossDamage: 0,
   };
+  /** The current (or last) boss event (§3.9). */
+  boss: Boss | undefined;
+  private readonly bossAt: number | undefined;
   levels: Levels = emptyLevels();
   t = 0;
   combo = 0;
@@ -287,6 +301,7 @@ export class World {
     this.director = new Director(opts.seed);
     this.god = !!(opts.god || opts.stress);
     this.autoPuff = opts.autoPuff ?? true;
+    this.bossAt = opts.bossAt ?? (opts.director !== false && !opts.stress ? BOSS_BULK.at : undefined);
     this.player = {
       x: 0, y: 0, vx: 0, vy: 0, kvx: 0, kvy: 0, hearts: HEARTS, maxHearts: HEARTS, iframes: 0, puffT: 0, cooldown: 0,
       puffHit: false, lastPuff: -99, puffMode: 'radial', puffDir: 0, puffBats: 0,
@@ -346,6 +361,81 @@ export class World {
     return e;
   }
 
+  /** A boss entity: never refused by the enemy/entity caps (the farthest plain enemy makes room). */
+  spawnBoss(kind: EnemyKind, x: number, y: number, hp: number): Ent {
+    if (this.ents.length >= MAX_ENTITIES || this.enemyCount >= MAX_ENEMIES) {
+      let far = -1;
+      let fd = -1;
+      this.ents.forEach((e, i) => {
+        if (e.type !== 'enemy' || e.dead) return;
+        const d = Math.hypot(e.x - this.player.x, e.y - this.player.y);
+        if (d > fd) {
+          fd = d;
+          far = i;
+        }
+      });
+      if (far >= 0) {
+        this.ents.splice(far, 1);
+        this.enemyCount--;
+      }
+    }
+    const spec = ENEMY[kind];
+    const e = this.blank('enemy', kind, x, y, (spec.size * ENEMY_HIT_SCALE) / 2);
+    this.ents.push(e);
+    this.enemyCount++;
+    e.mass = spec.mass;
+    e.hp = hp;
+    e.state = 'boss';
+    return e;
+  }
+
+  removeBoss(b: Boss): void {
+    if (b.ent.dead) return;
+    b.ent.dead = true;
+    this.enemyCount--;
+  }
+
+  /** The claw slam lands (§3.9): hits Puffo inside the circle, pushes enemies out, knocks two crates loose as ammo. */
+  bossSlam(b: Boss): void {
+    const e = b.ent;
+    const p = this.player;
+    const R = b.spec.slamR;
+    this.emit({ type: 'bossSlam', x: e.x, y: e.y, r: R, shake: 0.6, hitstopMs: 70 });
+    this.near(e.x, e.y, R + 40, (o) => {
+      if (o === e || o.dead) return;
+      const d = Math.hypot(o.x - e.x, o.y - e.y) || 1;
+      if (ENEMY[o.kind].knock) this.kick(o, (o.x - e.x) / d, (o.y - e.y) / d, 160);
+    });
+    if (Math.hypot(p.x - e.x, p.y - e.y) < R + HURT_R * 0.5) this.takeHit(e, 'slam');
+    const a0 = Math.atan2(p.y - e.y, p.x - e.x);
+    for (const s of [-1, 1]) {
+      const a = a0 + s * 1.2;
+      const c = this.spawnEnemy(b.phase === 3 ? 'weight' : 'crate', e.x + Math.cos(a) * (e.r + 50), e.y + Math.sin(a) * (e.r + 50));
+      if (c) {
+        c.owner = e.id;
+        this.kick(c, Math.cos(a), Math.sin(a), 70);
+      }
+    }
+  }
+
+  private killBoss(e: Ent): void {
+    const b = this.boss;
+    if (!b || b.ent !== e || b.done) return;
+    b.done = true;
+    b.result = 'killed';
+    b.state = 'dead';
+    e.dead = true;
+    this.enemyCount--;
+    this.stats.bossKills++;
+    this.stats.bossTTK = this.t - b.t0;
+    this.ladderKill(e.x, e.y, e.kind);
+    this.emit({ type: 'bossKill', x: e.x, y: e.y, hitstopMs: 100, shake: 0.9 });
+    // The chest: a gold gem payout, every gem vacuumed, a pod set on the next bar.
+    this.dropGems(e.x, e.y, BOSS_CHEST_VALUE);
+    for (const g of this.ents) if (g.type === 'gem') g.age = Math.max(g.age, GEM_HOMING_AGE);
+    this.podDue = true;
+  }
+
   /** Turns an enemy into a friendly projectile (bat, tests). */
   makeBall(e: Ent, vx: number, vy: number): void {
     if (e.type === 'enemy') this.enemyCount--;
@@ -367,6 +457,19 @@ export class World {
   dropGems(x: number, y: number, value: number, split: 'kill' | 'burst' = 'kill'): void {
     const parts = split === 'kill' ? killSplit(value) : burstSplit(value / 2);
     for (const v of parts) this.addGem(x + (this.rng() - 0.5) * 30, y + (this.rng() - 0.5) * 30, v);
+  }
+
+  /** Gem trail (G2 gently busy start): separate 1-value gems in a line from (x, y) along a; they never merge. */
+  layTrail(x: number, y: number, a: number, n: number, gap: number): void {
+    let live = 0;
+    for (const g of this.ents) if (g.type === 'gem' && !g.dead) live++;
+    for (let i = 0; i < n && live < GEM_CAP; i++, live++) {
+      const wob = Math.sin(i * 1.3) * 18;
+      const g = this.alloc('gem', 'mite', x + Math.cos(a) * gap * i - Math.sin(a) * wob, y + Math.sin(a) * gap * i + Math.cos(a) * wob, 12);
+      if (!g) return;
+      g.value = 1;
+    }
+    this.emit({ type: 'spawn', x, y, kind: 'trail', inst: 'hat', n });
   }
 
   private addGem(x: number, y: number, value: number): void {
@@ -481,12 +584,19 @@ export class World {
       if (e.dead) continue;
       if (e.type === 'lob') {
         const left = Math.max(0, e.burstAt - this.t);
-        out.push({ kind: 'zone', x: e.tx, y: e.ty, r: ENEMY.shell.size * 0.45, from: left, to: left + SHELL_SIT });
+        out.push({ kind: 'zone', x: e.tx, y: e.ty, r: e.r, from: left, to: left + (ENEMY[e.kind].harmless ? 0.1 : SHELL_SIT) });
         continue;
       }
       if (e.type !== 'enemy') continue;
       const spec = ENEMY[e.kind];
       if (spec.harmless) continue;
+      if (e.kind === 'bulk') {
+        const b = this.boss;
+        if (b && b.ent === e && b.state === 'hop') {
+          out.push({ kind: 'zone', x: b.slamX, y: b.slamY, r: b.spec.slamR - HURT_R / 2, from: Math.max(0, b.stateT), to: b.stateT + 0.15 });
+        } else out.push({ kind: 'line', x: e.x, y: e.y, vx: e.vx, vy: e.vy, r: e.r });
+        continue;
+      }
       const delay = e.stun;
       if (e.state === 'flee') {
         out.push({ kind: 'line', x: e.x, y: e.y, vx: e.vx, vy: e.vy, r: e.r, delay });
@@ -528,8 +638,16 @@ export class World {
     this.movePlayer(input, dt);
     this.camera.follow(this.player.x, this.player.y, this.player.vx, this.player.vy);
     this.handlePuff(input);
+    if (!this.boss && this.bossAt !== undefined && this.t >= this.bossAt) {
+      this.boss = new Boss(this, BOSS_BULK);
+      this.emit({ type: 'bossEnter', x: this.boss.ent.x, y: this.boss.ent.y, kind: 'bulk' });
+    }
     this.buildHash();
     this.moveEnemies(dt);
+    if (this.boss && !this.boss.ent.dead) {
+      this.boss.tick(this, dt);
+      if (this.boss.result === 'fled' && this.stats.bossFled === 0) this.stats.bossFled = 1;
+    }
     this.moveBalls(dt);
     this.batInWindow();
     this.moveMisc(dt);
@@ -554,6 +672,7 @@ export class World {
     if (beat !== this.beatIndex) {
       this.beatIndex = beat;
       this.emit({ type: 'beat', x: 0, y: 0, n: beat });
+      if (this.boss && !this.boss.ent.dead) this.boss.onBeat(this);
       if (this.opts.director !== false) {
         this.capDensity();
         this.director.onBeat(this, beat);
@@ -673,6 +792,12 @@ export class World {
     const half = (AUTO_FRONT_DEG / 2) * DEG;
     let guard = false;
     for (const e of this.ents) {
+      if (e.type === 'lob' && !e.dead && e.burstAt - this.t <= LOB_CATCH_T && Math.hypot(e.tx - p.x, e.ty - p.y) - e.r < R) {
+        // G2: a throw about to land in reach: a moving Puffo bats it out of the air, a still one deflects it.
+        if (moving) return 'strike';
+        guard = true;
+        continue;
+      }
       if (e.type !== 'enemy' || e.dead) continue;
       const spec = ENEMY[e.kind];
       const dx = e.x - p.x;
@@ -763,7 +888,7 @@ export class World {
         if (e.type !== 'enemy' || e.dead) continue;
         const d = Math.hypot(e.x - p.x, e.y - p.y);
         if (d > LAUNCH_SEEK_RANGE) continue;
-        const wgt = 1 / (1 + d / 150);
+        const wgt = (e.kind === 'bulk' ? 8 : 1) / (1 + d / 150);
         sx += (e.x - p.x) * wgt;
         sy += (e.y - p.y) * wgt;
         n++;
@@ -831,6 +956,7 @@ export class World {
       let vx = 0;
       let vy = 0;
       if (e.hitCool > 0) e.hitCool = Math.max(0, e.hitCool - dt);
+      if (e.kind === 'bulk') continue; // the Boss drives it
       if (e.kind === 'spiker' && e.state !== 'flee' && e.age >= SPIKER_LIFE) {
         // Puff-proof hazards drift through and leave; a player who cannot kill them is never buried by them.
         e.state = 'flee';
@@ -851,7 +977,11 @@ export class World {
         vx = Math.cos(e.heading) * FLEE_SPEED;
         vy = Math.sin(e.heading) * FLEE_SPEED;
       } else if (spec.harmless) {
-        // carcass: lies there as ammo
+        // carcass: lies there as ammo; junk drifts slowly across (G2 gently busy start)
+        if (e.kind === 'junk') {
+          vx = Math.cos(e.heading) * spec.speed;
+          vy = Math.sin(e.heading) * spec.speed;
+        }
       } else {
         switch (e.kind) {
           case 'buzzer': {
@@ -1019,16 +1149,25 @@ export class World {
   }
 
   private lob(l: Ent): void {
-    const p = this.player;
-    const s = this.alloc('lob', 'shell', l.x, l.y, ENEMY.shell.size * 0.45);
-    if (!s) return;
-    s.ox = l.x;
-    s.oy = l.y;
-    s.tx = p.x;
-    s.ty = p.y;
-    s.burstAt = this.t + LOB_FLIGHT;
-    s.owner = l.id;
-    this.emit({ type: 'lob', x: l.x, y: l.y, x2: p.x, y2: p.y, id: s.id });
+    this.throwLob(l, this.player.x, this.player.y, 'shell');
+  }
+
+  /**
+   * A lobbed throw from `from` landing at (tx, ty) after `flight` s with a landing ring (Lobber shells, boss crates and
+   * iron weights). The landed object is ammo; a shell sits then rolls, boss throws hit the ring on landing.
+   */
+  throwLob(from: Ent, tx: number, ty: number, kind: EnemyKind, flight = LOB_FLIGHT): Ent | undefined {
+    const s = this.alloc('lob', kind, from.x, from.y, ENEMY[kind].size * 0.45);
+    if (!s) return undefined;
+    s.ox = from.x;
+    s.oy = from.y;
+    s.tx = tx;
+    s.ty = ty;
+    s.burstAt = this.t + flight;
+    s.range = flight;
+    s.owner = from.id;
+    this.emit({ type: 'lob', x: from.x, y: from.y, x2: tx, y2: ty, id: s.id, kind });
+    return s;
   }
 
   // ---------------------------------------------------------------- kills, damage
@@ -1050,6 +1189,10 @@ export class World {
   /** Removes an enemy as a kill: gems, carcass drops, Splitter Mites. `bat` keeps the entity (it became a ball). */
   killEnemy(e: Ent, cause: 'bat' | 'stick' | 'dmg' | 'shatter' | 'topple' | 'env'): void {
     if (e.dead || e.type !== 'enemy') return;
+    if (e.kind === 'bulk') {
+      if (cause !== 'env' && cause !== 'bat') this.killBoss(e);
+      return;
+    }
     if (cause !== 'bat') {
       if (e.type === 'enemy') this.enemyCount--;
       e.dead = true;
@@ -1079,6 +1222,18 @@ export class World {
   /** Damage to an enemy; returns true when it died. */
   damage(e: Ent, dmg: number, cause: 'dmg' | 'env' = 'dmg'): boolean {
     if (e.dead || e.type !== 'enemy') return false;
+    if (e.kind === 'bulk') {
+      // Bosses take damage only from batted junk, balls, spikes, mines and lightning (§3.9); the belly lid doubles it.
+      const b = this.boss;
+      if (cause === 'env' || !b || b.ent !== e || b.done || b.state === 'enter') return false;
+      const d = dmg * b.damageMul;
+      e.hp -= d;
+      e.hitAt = this.t;
+      this.stats.bossDamage += d;
+      this.emit({ type: 'bossHit', x: e.x, y: e.y, n: d, kind: b.lidOpen ? 'lid' : 'body' });
+      if (e.hp <= 0) this.killBoss(e);
+      return e.dead;
+    }
     e.hp -= dmg;
     e.hitAt = this.t;
     if (e.hp <= 0) {
@@ -1243,6 +1398,7 @@ export class World {
       }
       if (b.owner && j.id === b.owner) {
         // BACKFIRE: a shell batted back into its thrower.
+        j.hitCool = j.kind === 'bulk' ? BOSS_HIT_COOLDOWN : j.hitCool;
         this.stats.backfires++;
         this.emit({ type: 'backfire', x: j.x, y: j.y, hitstopMs: 90, shake: 0.5 });
         this.damage(j, DMG_PER_MASS * b.mass * 2);
@@ -1292,7 +1448,7 @@ export class World {
       }
       if (j.hitCool > 0) return;
       // Non-batable (or a fragment): 3 x m damage, the projectile bounces off (-30 %) unless it pierces/orbits.
-      j.hitCool = BALL_HIT_COOLDOWN;
+      j.hitCool = j.kind === 'bulk' ? BOSS_HIT_COOLDOWN : BALL_HIT_COOLDOWN;
       if (j.kind === 'brick' && b.mass >= 3 && !b.fragment) {
         toppled.push(j);
         return;
@@ -1379,6 +1535,16 @@ export class World {
       wsum += wgt;
     }
     const bend = wsum > 0 ? Math.max(-BAT_AIM_BEND_DEG * DEG, Math.min(BAT_AIM_BEND_DEG * DEG, sum / wsum)) : 0;
+    // G2: the boss is the target a bat bends to (its throws are the ammo, §3.9).
+    const b = this.boss;
+    if (b && !b.done && !b.ent.dead && b.state !== 'enter') {
+      const bx = b.ent.x - e.x;
+      const by = b.ent.y - e.y;
+      if (Math.hypot(bx, by) < BOSS_AIM_RANGE) {
+        const da = angDiff(Math.atan2(by, bx), out);
+        if (Math.abs(da) <= (BOSS_AIM_CONE_DEG / 2) * DEG) return out + Math.max(-BOSS_AIM_BEND_DEG * DEG, Math.min(BOSS_AIM_BEND_DEG * DEG, da));
+      }
+    }
     return out + bend;
   }
 
@@ -1418,6 +1584,46 @@ export class World {
       p.puffHit = true;
       this.emit({ type: 'knock', x: e.x, y: e.y, kind: e.kind, mass: e.mass });
     });
+    // G2: throws about to land in reach are caught: batted (moving, in the arc) or deflected (shoved away).
+    for (const l of this.ents) {
+      if (l.type !== 'lob' || l.dead || this.puffTouched.has(l.id) || l.burstAt - this.t > LOB_CATCH_T + PUFF_WINDOW) continue;
+      if (Math.hypot(l.x - p.x, l.y - p.y) - l.r >= R && Math.hypot(l.tx - p.x, l.ty - p.y) - l.r >= R) continue;
+      this.puffTouched.add(l.id);
+      const e = this.spawnEnemy(l.kind, l.x, l.y);
+      if (!e) continue;
+      l.dead = true;
+      e.owner = l.owner;
+      this.puffTouched.add(e.id);
+      p.puffHit = true;
+      const inArc = p.puffMode === 'radial'
+        || (p.puffMode === 'front' && Math.abs(angDiff(Math.atan2(e.y - p.y, e.x - p.x), p.puffDir)) <= (AUTO_BAT_ARC_DEG / 2) * DEG);
+      if (inArc) {
+        this.bat(e);
+        continue;
+      }
+      let dx = e.x - p.x;
+      let dy = e.y - p.y;
+      let d = Math.hypot(dx, dy);
+      if (d < 1) {
+        dx = Math.cos(p.puffDir + Math.PI);
+        dy = Math.sin(p.puffDir + Math.PI);
+        d = 1;
+      }
+      // Place it just outside the hurtbox and shove it on: a deflected throw never lands on Puffo.
+      const out = HURT_R + e.r + 6;
+      if (d < out) {
+        e.x = p.x + (dx / d) * out;
+        e.y = p.y + (dy / d) * out;
+      }
+      this.kick(e, dx / d, dy / d, LOB_DEFLECT_PX);
+      e.stun = STUN_TIME;
+      e.hitAt = this.t;
+      if (e.kind === 'shell') {
+        e.state = 'sit';
+        e.aiT = SHELL_SIT;
+      }
+      this.emit({ type: 'knock', x: e.x, y: e.y, kind: e.kind, mass: e.mass });
+    }
     // Pods can be batted (taken) too.
     for (const pod of this.ents) {
       if (pod.type !== 'pod' || pod.dead || pod.burstAt > 0) continue;
@@ -1432,7 +1638,7 @@ export class World {
     const p = this.player;
     const a = this.aim(e);
     const sp = BAT_SPEED + BAT_SPEED_PER_MASS * e.mass;
-    const fromLobber = e.kind === 'shell' ? e.owner : 0;
+    const fromLobber = e.owner;
     const kind = e.kind;
     this.killEnemy(e, 'bat');
     this.makeBall(e, Math.cos(a) * sp + p.vx * BAT_INHERIT, Math.sin(a) * sp + p.vy * BAT_INHERIT);
@@ -1508,7 +1714,10 @@ export class World {
         this.near(s.x, s.y, s.r, (e) => {
           if (s.dead || e.dead) return;
           s.dead = true;
-          if (s.type === 'pea') {
+          if (s.type === 'pea' && e.kind === 'bulk') {
+            this.damage(e, BOSS_PEA_CHIP);
+            this.stats.peaHits++;
+          } else if (s.type === 'pea') {
             e.stun = Math.max(e.stun, PEA_STUN);
             e.hitAt = this.t;
             this.stats.peaHits++;
@@ -1525,18 +1734,22 @@ export class World {
           });
         }
       } else if (s.type === 'lob') {
-        const k = 1 - Math.max(0, s.burstAt - this.t) / LOB_FLIGHT;
+        const k = 1 - Math.max(0, s.burstAt - this.t) / (s.range || LOB_FLIGHT);
         s.x = s.ox + (s.tx - s.ox) * k;
         s.y = s.oy + (s.ty - s.oy) * k;
         if (k >= 1) {
           s.dead = true;
-          const sh = this.spawnEnemy('shell', s.tx, s.ty);
-          this.emit({ type: 'land', x: s.tx, y: s.ty });
+          const sh = this.spawnEnemy(s.kind, s.tx, s.ty);
+          this.emit({ type: 'land', x: s.tx, y: s.ty, kind: s.kind });
           if (sh) {
-            sh.state = 'sit';
-            sh.aiT = SHELL_SIT;
             sh.owner = s.owner;
+            if (s.kind === 'shell') {
+              sh.state = 'sit';
+              sh.aiT = SHELL_SIT;
+            }
           }
+          // Harmless boss throws (crates, iron weights) hurt only as they land in their ring.
+          if (ENEMY[s.kind].harmless && Math.hypot(p.x - s.tx, p.y - s.ty) < s.r + HURT_R) this.takeHit(sh, `land-${s.kind}`);
         }
       }
     }
@@ -1649,6 +1862,7 @@ export class World {
       if (e.dead) return;
       const spec = ENEMY[e.kind];
       if (spec.harmless) return;
+      if (e.kind === 'bulk' && this.boss?.airborne) return;
       const d = Math.hypot(e.x - p.x, e.y - p.y);
       const edge = d - (HURT_R + e.r);
       if (edge < 0) {
@@ -1687,7 +1901,7 @@ export class World {
     }
   }
 
-  private takeHit(e: Ent | undefined): void {
+  private takeHit(e: Ent | undefined, why?: string): void {
     const p = this.player;
     if (p.iframes > 0 || this.god || this.dead) return;
     p.hearts--;
@@ -1696,7 +1910,7 @@ export class World {
     const lvl = bloomLevel(this.combo);
     this.combo = BLOOM_THRESHOLDS[Math.max(0, lvl - 1)]!;
     this.comboIdle = 0;
-    this.emit({ type: 'hit', x: p.x, y: p.y, kind: e?.kind, hitstopMs: 70, shake: 0.5 });
+    this.emit({ type: 'hit', x: p.x, y: p.y, kind: why ?? e?.kind, hitstopMs: 70, shake: 0.5 });
     if (p.hearts <= 0) {
       this.dead = true;
       this.deathT = this.t;
@@ -1822,7 +2036,7 @@ export class World {
         } else if (e.state === 'flee' && d > FLEE_DESPAWN) {
           e.dead = true;
           this.enemyCount--;
-        } else if (d > RECYCLE_DIST) {
+        } else if (d > RECYCLE_DIST && e.kind !== 'bulk') {
           if (e.kind === 'buzzer' || e.kind === 'brick' || e.kind === 'shell' || spec.harmless) {
             if (d > RECYCLE_DIST + 300 || e.kind !== 'brick') {
               e.dead = true;

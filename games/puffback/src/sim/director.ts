@@ -2,6 +2,8 @@ import {
   AHEAD_ARC_DEG, AHEAD_SHARE, ESCAPE_WALKER_MUL, AMMO_GUARANTEE_S, AMMO_RANGE, ENEMY, ESCALATION, GEM_SPRINKLE, MAX_DELAY_SLOTS,
   MAX_ENEMIES, NEAR_CAP, SPIKER_MAX, MAX_LOBBERS, MAX_WALLS, SECTOR_DEG, SWARM_GAP_HOLD, RECYCLE_AHEAD, FORECAST_S, FORECAST_MIN, SWARM_ARC_DEG, SWARM_EVERY, SWARM_MAX, SWARM_MAX_AT, SWARM_MIN, UNLOCK,
   WALL_GAP, WALL_SPEED, type EnemyKind,
+  GEM_TRAIL_EVERY, GEM_TRAIL_FROM, GEM_TRAIL_GAP, GEM_TRAIL_N, GEM_TRAIL_UNTIL, JUNK_CHANCE, JUNK_MAX, JUNK_UNTIL,
+  MINI_SWARM_AT, MINI_SWARM_ARC_DEG, MINI_SWARM_N, BOSS_TARGET_SHARE,
 } from '../tuning.ts';
 import { eighthLength } from './beat.ts';
 import { escapeArc, type Threat } from './fairness.ts';
@@ -36,7 +38,7 @@ type Unit =
   | { u: 'single'; enemy: EnemyKind }
   | { u: 'buzzers'; n: number }
   | { u: 'wall' }
-  | { u: 'swarm' }
+  | { u: 'swarm'; n?: number; arc?: number }
   | { u: 'gems' };
 
 /** Walkers moved straight toward Puffo for FORECAST_S (never closer than FORECAST_MIN): where they will be soon. */
@@ -112,10 +114,46 @@ export class Director {
   private sectors: number[] = [0];
   dropped = 0;
   delays = 0;
+  /** G2 gently busy start: its own stream so the main spawn sequence is unchanged by the extras. */
+  private readonly extraRng: Rng;
+  private miniDone = false;
+  private nextTrail = GEM_TRAIL_FROM;
 
   constructor(seed: number) {
     this.rng = mulberry32(seed * 104729 + 7);
+    this.extraRng = mulberry32(seed * 7717 + 3);
     this.nextSwarm = UNLOCK.swarm;
+  }
+
+  /**
+   * G2 (G1.5 concern 3, "the first 45 s may feel empty"): harmless drifting junk (ammo that never hurts) and gem trails
+   * ahead of Puffo keep the opening gently busy without adding danger.
+   */
+  private earlyExtras(w: World, t: number): void {
+    const p = w.player;
+    const r = this.extraRng;
+    if (t >= this.nextTrail && t <= GEM_TRAIL_UNTIL) {
+      this.nextTrail = t + GEM_TRAIL_EVERY;
+      const moving = Math.hypot(p.vx, p.vy) > 60;
+      const a = moving ? Math.atan2(p.vy, p.vx) + (r() - 0.5) * 1.2 : r() * Math.PI * 2;
+      w.layTrail(p.x + Math.cos(a) * 190, p.y + Math.sin(a) * 190, a, GEM_TRAIL_N, GEM_TRAIL_GAP);
+      this.accents.push({ t, inst: 'hat' });
+    }
+    if (t < JUNK_UNTIL && r() < JUNK_CHANCE) {
+      let junk = 0;
+      for (const e of w.ents) if (e.type === 'enemy' && !e.dead && e.kind === 'junk') junk++;
+      if (junk >= JUNK_MAX) return;
+      const a = r() * Math.PI * 2;
+      const pos = edgePoint(w.view, w.camera.x, w.camera.y, p.x, p.y, a);
+      const j = w.spawnEnemy('junk', pos.x, pos.y);
+      if (!j) return;
+      // Drifts across, passing 100-260 px from Puffo's spot: easy ammo to steer into.
+      const side = r() < 0.5 ? -1 : 1;
+      const tx = p.x + Math.cos(a + (side * Math.PI) / 2) * (100 + r() * 160);
+      const ty = p.y + Math.sin(a + (side * Math.PI) / 2) * (100 + r() * 160);
+      j.heading = Math.atan2(ty - j.y, tx - j.x);
+      w.emit({ type: 'spawn', x: j.x, y: j.y, kind: 'junk', inst: 'hat', n: 1 });
+    }
   }
 
   // ---------------------------------------------------------------- beat hooks
@@ -133,7 +171,7 @@ export class Director {
       const spec = ENEMY[e.kind];
       if (spec.bat !== 'yes') continue;
       const d = Math.hypot(e.x - p.x, e.y - p.y);
-      if (d < AMMO_RANGE) has = true;
+      if (d < AMMO_RANGE - 12 && !spec.harmless) has = true;
       if (e.rush) rushing = true;
       if (!e.swarm && !spec.harmless && d < bd) {
         bd = d;
@@ -169,7 +207,11 @@ export class Director {
 
   onSlot(w: World, t: number, slot: number, bar: number): void {
     const inst: Inst = slot === 0 && bar % 2 === 0 ? 'crash' : slot % 4 === 0 ? 'kick' : slot % 2 === 0 ? 'snare' : 'hat';
-    const { target, floor } = escalation(t);
+    const esc = escalation(t);
+    const floor = esc.floor;
+    // During a boss the alive target falls (§3.8): the boss and its throws are the threat.
+    const target = w.boss && !w.boss.done ? esc.target * BOSS_TARGET_SHARE : esc.target;
+    if (inst === 'hat') this.earlyExtras(w, t);
     this.credit = Math.min(this.credit + floor * eighthLength(t + 1e-9), 6);
     if (this.delayed) {
       const d = this.delayed;
@@ -196,6 +238,10 @@ export class Director {
     if (this.forceAmmo) {
       this.forceAmmo = false;
       return { u: 'group', enemy: 'mite', n: 2 };
+    }
+    if (inst === 'crash' && !this.miniDone && t >= MINI_SWARM_AT) {
+      this.miniDone = true;
+      return { u: 'swarm', n: MINI_SWARM_N, arc: MINI_SWARM_ARC_DEG };
     }
     // Density cap (R09): with the walkers around Puffo at the cap, only line units (Buzzers, walls) may come.
     const full = w.nearWalkers >= nearCap(t);
@@ -323,11 +369,11 @@ export class Director {
         out.push({ kind: 'buzzer', x: start.x - Math.cos(heading) * 72 * i, y: start.y - Math.sin(heading) * 72 * i, heading });
       }
     } else if (unit.u === 'swarm') {
-      const n = Math.min(MAX_ENEMIES - w.enemyCount, Math.round(SWARM_MIN + (SWARM_MAX - SWARM_MIN) * Math.max(0, Math.min(1, (w.t - UNLOCK.swarm) / (SWARM_MAX_AT - UNLOCK.swarm)))));
+      const n = Math.min(MAX_ENEMIES - w.enemyCount, unit.n ?? Math.round(SWARM_MIN + (SWARM_MAX - SWARM_MIN) * Math.max(0, Math.min(1, (w.t - UNLOCK.swarm) / (SWARM_MAX_AT - UNLOCK.swarm)))));
       const open = w.escape().bestAngle;
       this.gapAngle = open;
       this.gapUntil = w.t + SWARM_GAP_HOLD;
-      const arc = (SWARM_ARC_DEG * Math.PI) / 180;
+      const arc = ((unit.arc ?? SWARM_ARC_DEG) * Math.PI) / 180;
       const mid = open + Math.PI;
       for (let i = 0; i < n; i++) {
         const a = mid + ((n === 1 ? 0.5 : i / (n - 1)) - 0.5) * arc;

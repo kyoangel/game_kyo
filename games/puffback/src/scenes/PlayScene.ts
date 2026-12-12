@@ -42,7 +42,7 @@ const WALKERS = new Set<EnemyKind>(['mite', 'crab', 'beetle', 'brute', 'splitter
 const ENEMY_TINT: Record<EnemyKind, number> = {
   mite: PAL.danger, crab: PAL.danger, buzzer: PAL.danger, lobber: PAL.danger, beetle: PAL.iron, charger: PAL.danger,
   brute: PAL.iron, brick: 0xe8355c, spiker: PAL.dangerDark, splitter: PAL.danger, shell: 0xe8475f, weight: PAL.iron,
-  crate: 0xe8475f,
+  crate: 0xe8475f, junk: 0xa9add0, bulk: PAL.danger,
 };
 
 let reduceMotion = false;

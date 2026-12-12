@@ -113,8 +113,20 @@ export class Bot {
         else if (e.type === 'pod' && e.burstAt === 0) score += 900 / (60 + Math.hypot(e.x - ex, e.y - ey));
       }
       if (huntT) {
-        const d = Math.hypot(huntT.x - ex, huntT.y - ey);
-        score += 26 - Math.abs(d - w.puffRadius * 0.7) * 0.08;
+        const boss = w.boss && !w.boss.done && w.boss.state !== 'enter' ? w.boss.ent : undefined;
+        if (boss && ENEMY[huntT.kind].harmless) {
+          // Boss ammo (G2): come at the crate from the far side so the bat sends it at the boss.
+          const ux = huntT.x - boss.x;
+          const uy = huntT.y - boss.y;
+          const ul = Math.hypot(ux, uy) || 1;
+          const behind = Math.acos(Math.max(-1, Math.min(1, ((p.x - huntT.x) * ux + (p.y - huntT.y) * uy) / (ul * (Math.hypot(p.x - huntT.x, p.y - huntT.y) || 1)))));
+          const ax = behind < 0.8 ? huntT.x : huntT.x + (ux / ul) * w.puffRadius * 1.1;
+          const ay = behind < 0.8 ? huntT.y : huntT.y + (uy / ul) * w.puffRadius * 1.1;
+          score += 34 - Math.hypot(ax - ex, ay - ey) * 0.09;
+        } else {
+          const d = Math.hypot(huntT.x - ex, huntT.y - ey);
+          score += 26 - Math.abs(d - w.puffRadius * 0.7) * 0.08;
+        }
       }
       if (stay) score += 2;
       if (score > best) {
@@ -171,11 +183,12 @@ export class Bot {
     const p = w.player;
     let best: Ent | undefined;
     let bs = -Infinity;
+    const bossOn = !!w.boss && !w.boss.done;
     for (const e of w.ents) {
       if (e.type !== 'enemy' || e.dead || ENEMY[e.kind].bat !== 'yes') continue;
       const d = Math.hypot(e.x - p.x, e.y - p.y);
       if (d > 520) continue;
-      const s = e.mass * 40 - d * 0.4;
+      const s = e.mass * 40 - d * 0.4 + (bossOn && ENEMY[e.kind].harmless ? 120 : 0);
       if (s > bs) {
         bs = s;
         best = e;
@@ -189,6 +202,16 @@ export class Bot {
     const wr = w.wrecker;
     if (this.profile.launch === 'never' || !wr || wr.ballState !== 'orbit') return false;
     const p = w.player;
+    const b = w.boss;
+    if (b && !b.done && b.state !== 'enter') {
+      // A boss: launch when heading at it (the belly-lid window most of all).
+      const toB = Math.atan2(b.ent.y - p.y, b.ent.x - p.x);
+      let da = Math.abs(toB - Math.atan2(p.vy, p.vx));
+      if (da > Math.PI) da = Math.PI * 2 - da;
+      const d = Math.hypot(b.ent.x - p.x, b.ent.y - p.y);
+      if (Math.hypot(p.vx, p.vy) > 150 && da < 0.35 && d < 800) return true;
+      return false;
+    }
     let ahead = 0;
     for (const e of w.ents) if (e.type === 'enemy' && !e.dead && Math.hypot(e.x - p.x, e.y - p.y) < 520) ahead++;
     return ahead >= 7;
@@ -240,6 +263,8 @@ export interface BotRun {
   podTimes: number[];
   /** What hit Puffo (enemy kind, or 'blast'). */
   hitKinds: Record<string, number>;
+  /** G2 boss: entered? result, time to kill (s, -1), alive 15 s after its entry (entry survival). */
+  boss: { entered: boolean; result: 'killed' | 'fled' | 'none' | 'died'; ttk: number; survivedEntry: boolean };
 }
 
 export function runBot(profile: BotProfile, seed: number, opts: { maxT?: number; mode?: Orientation; god?: boolean } = {}): BotRun {
@@ -268,10 +293,17 @@ export function runBot(profile: BotProfile, seed: number, opts: { maxT?: number;
   }
   const survival = w.dead ? w.deathT : maxT;
   const total = bloomT.reduce((a, b) => a + b, 0) || 1;
+  const b = w.boss;
+  const boss: BotRun['boss'] = {
+    entered: !!b,
+    result: !b ? 'none' : b.result === 'killed' ? 'killed' : b.result === 'fled' ? 'fled' : w.dead ? 'died' : 'none',
+    ttk: w.stats.bossTTK,
+    survivedEntry: !!b && survival >= b.t0 + 15,
+  };
   return {
     bot: profile.name, seed, survival, puffs: w.stats.puffs, puffsPerMin: w.stats.puffs / (survival / 60), stats: { ...w.stats },
     kills300, pickups300, onScreen240, chains180: w.stats.chain10.filter((t) => t <= 180).length,
-    bloomShare: bloomT.map((b) => b / total), firstPodT: podTimes[0] ?? -1, podTimes, hitKinds,
+    bloomShare: bloomT.map((x) => x / total), firstPodT: podTimes[0] ?? -1, podTimes, hitKinds, boss,
   };
 }
 
