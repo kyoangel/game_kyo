@@ -147,6 +147,20 @@ describe('StemPlayer', () => {
     expect(p.position(15)).toBeCloseTo(3 + 128 / 120, 6);
   });
 
+  it('padSec: a stem rendered with wrapped pre/post-roll loops inside it (both loop points mid-stream)', async () => {
+    const f = fakeCtx();
+    const p = new StemPlayer(f.ctx, f.ctx.createGain() as unknown as AudioNode, {
+      loopSec: 3, padSec: 0.5, stems: { drums: urls('drums') }, fetcher: f.fetcher, canPlay: () => 'probably',
+    });
+    // the fake decodes to 4 s = 3 s loop + 2 x 0.5 s pad: no mp3 lead is inferred from the pad
+    await p.load(['drums']);
+    p.start(11, 1);
+    const s = f.sources[0]!;
+    expect(s.loopStart).toBeCloseTo(0.5, 9);
+    expect(s.loopEnd).toBeCloseTo(3.5, 9);
+    expect(s.startedAt).toEqual([11, 1.5]);
+  });
+
   it('stop() stops every source; start() again restarts cleanly', async () => {
     const f = fakeCtx();
     const p = make(f);

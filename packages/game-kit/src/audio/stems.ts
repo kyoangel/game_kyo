@@ -17,6 +17,11 @@ export interface StemUrls {
 export interface StemPlayerOptions {
   /** Loop length in seconds of the buffers at rate 1 (bars x bar seconds at the render tempo). */
   loopSec: number;
+  /**
+   * Seconds of wrapped pre-roll (the loop's tail) before the loop and post-roll (its head) after it in each file, so
+   * both loop points sit mid-stream: no codec edge artifact at the seam. Default 0.
+   */
+  padSec?: number;
   stems: Record<string, StemUrls>;
   fetcher?: Fetcher;
   /** `HTMLMediaElement.canPlayType` stand-in (tests, workers). */
@@ -130,11 +135,12 @@ export class StemPlayer {
         try {
           const data = await this.fetcher(url);
           const buffer = await this.ctx.decodeAudioData(data);
-          const expected = Math.round(this.opts.loopSec * buffer.sampleRate);
+          const pad = this.opts.padSec ?? 0;
+          const expected = Math.round((this.opts.loopSec + 2 * pad) * buffer.sampleRate);
           const gain = this.ctx.createGain();
           gain.gain.value = this.opts.gains?.[name] ?? 0;
           gain.connect(this.out);
-          const st: Loaded = { buffer, lead: url.endsWith('.mp3') ? encoderLead(buffer.length, expected, buffer.sampleRate) : 0, gain, src: null };
+          const st: Loaded = { buffer, lead: pad + (url.endsWith('.mp3') ? encoderLead(buffer.length, expected, buffer.sampleRate) : 0), gain, src: null };
           this.stems.set(name, st);
           if (this.playing) {
             // Join the running loop in sync, a few ms ahead of now.

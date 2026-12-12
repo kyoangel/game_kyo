@@ -1,0 +1,395 @@
+{
+ "date": "2026-12-12T13:30:24.375Z",
+ "ogg": {
+  "lufs": -16.031715098892896,
+  "truePeakFull": -2.4471664352154994,
+  "truePeakBoss": -2.2292460843965385,
+  "worstStemTp": -3.6083777192242117,
+  "worstStem": "drums",
+  "clips": 0,
+  "seam": {
+   "head": -13.62988915325168,
+   "tail": -14.456407247917252,
+   "perStem": [
+    "drums 0.030/0.204",
+    "bass 0.001/0.015",
+    "arp 0.013/0.066",
+    "pad 0.004/0.012",
+    "lead 0.027/0.060",
+    "bell 0.017/0.101",
+    "boss 0.005/0.030"
+   ]
+  },
+  "onsets": {
+   "n": 60,
+   "inGrid": 60,
+   "worstMs": 1.8958333333323196
+  },
+  "centroids": {
+   "drums": 539.7939657393337,
+   "bass": 195.15771477741515,
+   "arp": 3096.5481405338433,
+   "pad": 567.6758077619877,
+   "lead": 1128.2989239315684,
+   "bell": 3534.9587937212896,
+   "boss": 942.455781835702
+  },
+  "stemLufs": {
+   "drums": -21.55569431725923,
+   "bass": -23.57456137405946,
+   "arp": -28.05694089113972,
+   "pad": -27.9889450697622,
+   "lead": -20.76003712154058,
+   "bell": -27.063750765377645,
+   "boss": -24.980863078774785
+  }
+ },
+ "sfx": {
+  "musicLufsAtBus": -22.967464823386024,
+  "perId": {
+   "move-whoosh": {
+    "peak": -16.446398966985015,
+    "lufs": -35.87792496693243
+   },
+   "puff": {
+    "peak": -6.997750162572696,
+    "lufs": -25.710913211443444
+   },
+   "puff-whiff": {
+    "peak": -11.001182922994296,
+    "lufs": -28.525479954976134
+   },
+   "bat-light": {
+    "peak": -6.00050253638063,
+    "lufs": -23.560649308863127
+   },
+   "bat-heavy": {
+    "peak": -2.997367244093383,
+    "lufs": -19.54145587193643
+   },
+   "backfire": {
+    "peak": -3.0001757626095884,
+    "lufs": -17.894925672206842
+   },
+   "stick": {
+    "peak": -7.998026776837426,
+    "lufs": -24.20503791965572
+   },
+   "kill-pop": {
+    "peak": -8.998065948208422,
+    "lufs": -28.01671310868934
+   },
+   "wrecker-form": {
+    "peak": -3.998654152261774,
+    "lufs": -16.782067116680114
+   },
+   "launch": {
+    "peak": -3.9991915326999012,
+    "lufs": -18.69032267635921
+   },
+   "topple": {
+    "peak": -3.999760946113271,
+    "lufs": -18.471620815120787
+   },
+   "bomb-tick": {
+    "peak": -14.00124669107624,
+    "lufs": -31.238276724988065
+   },
+   "bomb-boom": {
+    "peak": -3.002501648826033,
+    "lufs": -17.70949172615738
+   },
+   "gem": {
+    "peak": -10.00222362308991,
+    "lufs": -26.0561840057932
+   },
+   "graze": {
+    "peak": -11.99933042877098,
+    "lufs": -27.99908274134417
+   },
+   "pod-land": {
+    "peak": -4.001467769021636,
+    "lufs": -18.81501683341482
+   },
+   "pod-take": {
+    "peak": -5.999792862971387,
+    "lufs": -16.999344946329547
+   },
+   "evolution": {
+    "peak": -3.9984375686304885,
+    "lufs": -13.522456952642338
+   },
+   "hit-taken": {
+    "peak": -3.0011455375720884,
+    "lufs": -19.30914577967356
+   },
+   "heart-lost": {
+    "peak": -8.000182704441425,
+    "lufs": -24.74424883736014
+   },
+   "shield-pop": {
+    "peak": -3.9996321274197366,
+    "lufs": -22.06918175109483
+   },
+   "bloom-up": {
+    "peak": -8.999017871651432,
+    "lufs": -22.412975256212874
+   },
+   "bloom-down": {
+    "peak": -8.999944364757278,
+    "lufs": -24.164523349313527
+   },
+   "boss-intro": {
+    "peak": -3.0013386278652976,
+    "lufs": -15.716425882065955
+   },
+   "boss-hit": {
+    "peak": -5.000175733958596,
+    "lufs": -23.379363251990004
+   },
+   "boss-kill": {
+    "peak": -1.9963621700408893,
+    "lufs": -14.2996143457284
+   },
+   "throw": {
+    "peak": -10.297777910879775,
+    "lufs": -30.19706399247888
+   },
+   "heal": {
+    "peak": -7.001239217240171,
+    "lufs": -18.37888550353938
+   },
+   "boss-slam": {
+    "peak": -2.997590225261941,
+    "lufs": -16.32257805869782
+   },
+   "boss-wind": {
+    "peak": -11.531596410310542,
+    "lufs": -18.34863137637109
+   },
+   "death": {
+    "peak": -4.001555581002172,
+    "lufs": -15.930694930289974
+   },
+   "heartbeat": {
+    "peak": -7.999724947682244,
+    "lufs": -26.363053788172518
+   }
+  },
+  "medianOverMusic": 3.4260089514495924
+ },
+ "mp3": {
+  "lufs": -16.514321358734406,
+  "truePeakFull": -4.417094559427678,
+  "truePeakBoss": -4.729792471826958,
+  "worstStemTp": -6.349133559058697,
+  "worstStem": "drums",
+  "clips": 0,
+  "seam": {
+   "head": -14.015252897487724,
+   "tail": -15.980742920484577,
+   "perStem": [
+    "drums 0.045/0.137",
+    "bass 0.000/0.014",
+    "arp 0.006/0.062",
+    "pad 0.003/0.012",
+    "lead 0.003/0.063",
+    "bell 0.018/0.077",
+    "boss 0.002/0.029"
+   ]
+  },
+  "onsets": {
+   "n": 65,
+   "inGrid": 65,
+   "worstMs": 1.4583333333333393
+  },
+  "centroids": {
+   "drums": 357.7134014324678,
+   "bass": 195.01857417841083,
+   "arp": 2967.7624030208185,
+   "pad": 570.3434368071156,
+   "lead": 1135.6334798828486,
+   "bell": 3418.15144328168,
+   "boss": 736.5499940768179
+  },
+  "stemLufs": {
+   "drums": -22.100788136295787,
+   "bass": -24.038001585703167,
+   "arp": -28.55834120149525,
+   "pad": -28.430307173971205,
+   "lead": -21.210858250697203,
+   "bell": -27.51174388972175,
+   "boss": -25.436345486588603
+  }
+ },
+ "rows": [
+  {
+   "check": "ogg: stem lengths equal (samples, file / loop)",
+   "value": "1584000 / 1536000",
+   "target": "all 1584000 / 1536000",
+   "pass": true
+  },
+  {
+   "check": "ogg: full mix loudness (LUFS)",
+   "value": "-16.03",
+   "target": "-16 +/- 1",
+   "pass": true
+  },
+  {
+   "check": "ogg: full mix true peak (dBTP)",
+   "value": "-2.45",
+   "target": "< -1",
+   "pass": true
+  },
+  {
+   "check": "ogg: boss mix true peak (dBTP)",
+   "value": "-2.23",
+   "target": "< -1",
+   "pass": true
+  },
+  {
+   "check": "ogg: loudest stem true peak (dBTP)",
+   "value": "-3.61 (drums)",
+   "target": "< -1",
+   "pass": true
+  },
+  {
+   "check": "ogg: samples at |x| >= 0.999 (all stems)",
+   "value": "0",
+   "target": "0",
+   "pass": true
+  },
+  {
+   "check": "ogg: loop seam, full mix RMS last vs first 50 ms (dB)",
+   "value": "-0.83",
+   "target": "|d| <= 3",
+   "pass": true
+  },
+  {
+   "check": "ogg: loop seam wrap jump per stem (playback wrap end->start / p99.9 step)",
+   "value": "drums 0.030/0.204, bass 0.001/0.015, arp 0.013/0.066, pad 0.004/0.012, lead 0.027/0.060, bell 0.017/0.101, boss 0.005/0.030",
+   "target": "< max(0.05, p99.9)",
+   "pass": true
+  },
+  {
+   "check": "ogg: drum onsets within +/-5 ms of the 16th grid",
+   "value": "60/60 (worst 1.9 ms)",
+   "target": ">= 98 %, worst <= 5 ms",
+   "pass": true
+  },
+  {
+   "check": "ogg: centroid bass (Hz)",
+   "value": "195",
+   "target": "< 400",
+   "pass": true
+  },
+  {
+   "check": "ogg: centroid lead (Hz)",
+   "value": "1128",
+   "target": "1000-4000",
+   "pass": true
+  },
+  {
+   "check": "SFX peak (dBFS, loudest of 32 voices incl. extras)",
+   "value": "-2.00",
+   "target": "<= -1",
+   "pass": true
+  },
+  {
+   "check": "SFX bus over music (LU, median of max-momentary vs music)",
+   "value": "3.43",
+   "target": "1 to 4",
+   "pass": true
+  },
+  {
+   "check": "SFX ids (spec §6.2) distinct",
+   "value": "26",
+   "target": "26",
+   "pass": true
+  },
+  {
+   "check": "mp3: stem lengths equal (samples, file / loop)",
+   "value": "1584000 / 1536000",
+   "target": "all 1584000 / 1536000",
+   "pass": true
+  },
+  {
+   "check": "mp3: full mix loudness (LUFS)",
+   "value": "-16.51",
+   "target": "-16 +/- 1",
+   "pass": true
+  },
+  {
+   "check": "mp3: full mix true peak (dBTP)",
+   "value": "-4.42",
+   "target": "< -1",
+   "pass": true
+  },
+  {
+   "check": "mp3: boss mix true peak (dBTP)",
+   "value": "-4.73",
+   "target": "< -1",
+   "pass": true
+  },
+  {
+   "check": "mp3: loudest stem true peak (dBTP)",
+   "value": "-6.35 (drums)",
+   "target": "< -1",
+   "pass": true
+  },
+  {
+   "check": "mp3: samples at |x| >= 0.999 (all stems)",
+   "value": "0",
+   "target": "0",
+   "pass": true
+  },
+  {
+   "check": "mp3: loop seam, full mix RMS last vs first 50 ms (dB)",
+   "value": "-1.97",
+   "target": "|d| <= 3",
+   "pass": true
+  },
+  {
+   "check": "mp3: loop seam wrap jump per stem (playback wrap end->start / p99.9 step)",
+   "value": "drums 0.045/0.137, bass 0.000/0.014, arp 0.006/0.062, pad 0.003/0.012, lead 0.003/0.063, bell 0.018/0.077, boss 0.002/0.029",
+   "target": "< max(0.05, p99.9)",
+   "pass": true
+  },
+  {
+   "check": "mp3: drum onsets within +/-5 ms of the 16th grid",
+   "value": "65/65 (worst 1.5 ms)",
+   "target": ">= 98 %, worst <= 5 ms",
+   "pass": true
+  },
+  {
+   "check": "mp3: centroid bass (Hz)",
+   "value": "195",
+   "target": "< 400",
+   "pass": true
+  },
+  {
+   "check": "mp3: centroid lead (Hz)",
+   "value": "1136",
+   "target": "1000-4000",
+   "pass": true
+  },
+  {
+   "check": "generated notes in the key (C major)",
+   "value": "709/709",
+   "target": "all",
+   "pass": true
+  },
+  {
+   "check": "ogg: sizes (first payload drums+bass / all stems)",
+   "value": "393 KB / 1383 KB",
+   "target": "first < 1 MB, all < 4 MB",
+   "pass": true
+  },
+  {
+   "check": "mp3: sizes (first payload drums+bass / all stems)",
+   "value": "646 KB / 2259 KB",
+   "target": "first < 1 MB, all < 4 MB",
+   "pass": true
+  }
+ ]
+}

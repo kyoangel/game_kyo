@@ -1,0 +1,448 @@
+{
+ "movement": 1,
+ "bpm": 120,
+ "bars": 16,
+ "beatsPerBar": 4,
+ "key": "C major",
+ "scale": [
+  0,
+  2,
+  4,
+  5,
+  7,
+  9,
+  11
+ ],
+ "sampleRate": 48000,
+ "loopSamples": 1536000,
+ "loopSec": 32,
+ "padSamples": 24000,
+ "padSec": 0.5,
+ "stems": [
+  "drums",
+  "bass",
+  "arp",
+  "pad",
+  "lead",
+  "bell",
+  "boss"
+ ],
+ "chords": [
+  {
+   "bar": 0,
+   "chord": "C",
+   "first": {
+    "name": "C",
+    "root": 0,
+    "penta": [
+     0,
+     2,
+     4,
+     7,
+     9
+    ]
+   },
+   "second": {
+    "name": "C",
+    "root": 0,
+    "penta": [
+     0,
+     2,
+     4,
+     7,
+     9
+    ]
+   }
+  },
+  {
+   "bar": 1,
+   "chord": "G",
+   "first": {
+    "name": "G",
+    "root": 7,
+    "penta": [
+     7,
+     9,
+     11,
+     2,
+     4
+    ]
+   },
+   "second": {
+    "name": "G",
+    "root": 7,
+    "penta": [
+     7,
+     9,
+     11,
+     2,
+     4
+    ]
+   }
+  },
+  {
+   "bar": 2,
+   "chord": "Am",
+   "first": {
+    "name": "Am",
+    "root": 9,
+    "penta": [
+     9,
+     0,
+     2,
+     4,
+     7
+    ]
+   },
+   "second": {
+    "name": "Am",
+    "root": 9,
+    "penta": [
+     9,
+     0,
+     2,
+     4,
+     7
+    ]
+   }
+  },
+  {
+   "bar": 3,
+   "chord": "F",
+   "first": {
+    "name": "F",
+    "root": 5,
+    "penta": [
+     5,
+     7,
+     9,
+     0,
+     2
+    ]
+   },
+   "second": {
+    "name": "F",
+    "root": 5,
+    "penta": [
+     5,
+     7,
+     9,
+     0,
+     2
+    ]
+   }
+  },
+  {
+   "bar": 4,
+   "chord": "C",
+   "first": {
+    "name": "C",
+    "root": 0,
+    "penta": [
+     0,
+     2,
+     4,
+     7,
+     9
+    ]
+   },
+   "second": {
+    "name": "C",
+    "root": 0,
+    "penta": [
+     0,
+     2,
+     4,
+     7,
+     9
+    ]
+   }
+  },
+  {
+   "bar": 5,
+   "chord": "G",
+   "first": {
+    "name": "G",
+    "root": 7,
+    "penta": [
+     7,
+     9,
+     11,
+     2,
+     4
+    ]
+   },
+   "second": {
+    "name": "G",
+    "root": 7,
+    "penta": [
+     7,
+     9,
+     11,
+     2,
+     4
+    ]
+   }
+  },
+  {
+   "bar": 6,
+   "chord": "F",
+   "first": {
+    "name": "F",
+    "root": 5,
+    "penta": [
+     5,
+     7,
+     9,
+     0,
+     2
+    ]
+   },
+   "second": {
+    "name": "F",
+    "root": 5,
+    "penta": [
+     5,
+     7,
+     9,
+     0,
+     2
+    ]
+   }
+  },
+  {
+   "bar": 7,
+   "chord": "G",
+   "first": {
+    "name": "G",
+    "root": 7,
+    "penta": [
+     7,
+     9,
+     11,
+     2,
+     4
+    ]
+   },
+   "second": {
+    "name": "G",
+    "root": 7,
+    "penta": [
+     7,
+     9,
+     11,
+     2,
+     4
+    ]
+   }
+  },
+  {
+   "bar": 8,
+   "chord": "Am",
+   "first": {
+    "name": "Am",
+    "root": 9,
+    "penta": [
+     9,
+     0,
+     2,
+     4,
+     7
+    ]
+   },
+   "second": {
+    "name": "Am",
+    "root": 9,
+    "penta": [
+     9,
+     0,
+     2,
+     4,
+     7
+    ]
+   }
+  },
+  {
+   "bar": 9,
+   "chord": "F",
+   "first": {
+    "name": "F",
+    "root": 5,
+    "penta": [
+     5,
+     7,
+     9,
+     0,
+     2
+    ]
+   },
+   "second": {
+    "name": "F",
+    "root": 5,
+    "penta": [
+     5,
+     7,
+     9,
+     0,
+     2
+    ]
+   }
+  },
+  {
+   "bar": 10,
+   "chord": "Dm",
+   "first": {
+    "name": "Dm",
+    "root": 2,
+    "penta": [
+     2,
+     5,
+     7,
+     9,
+     0
+    ]
+   },
+   "second": {
+    "name": "Dm",
+    "root": 2,
+    "penta": [
+     2,
+     5,
+     7,
+     9,
+     0
+    ]
+   }
+  },
+  {
+   "bar": 11,
+   "chord": "G",
+   "first": {
+    "name": "G",
+    "root": 7,
+    "penta": [
+     7,
+     9,
+     11,
+     2,
+     4
+    ]
+   },
+   "second": {
+    "name": "G",
+    "root": 7,
+    "penta": [
+     7,
+     9,
+     11,
+     2,
+     4
+    ]
+   }
+  },
+  {
+   "bar": 12,
+   "chord": "C",
+   "first": {
+    "name": "C",
+    "root": 0,
+    "penta": [
+     0,
+     2,
+     4,
+     7,
+     9
+    ]
+   },
+   "second": {
+    "name": "C",
+    "root": 0,
+    "penta": [
+     0,
+     2,
+     4,
+     7,
+     9
+    ]
+   }
+  },
+  {
+   "bar": 13,
+   "chord": "G",
+   "first": {
+    "name": "G",
+    "root": 7,
+    "penta": [
+     7,
+     9,
+     11,
+     2,
+     4
+    ]
+   },
+   "second": {
+    "name": "G",
+    "root": 7,
+    "penta": [
+     7,
+     9,
+     11,
+     2,
+     4
+    ]
+   }
+  },
+  {
+   "bar": 14,
+   "chord": "Am",
+   "first": {
+    "name": "Am",
+    "root": 9,
+    "penta": [
+     9,
+     0,
+     2,
+     4,
+     7
+    ]
+   },
+   "second": {
+    "name": "Am",
+    "root": 9,
+    "penta": [
+     9,
+     0,
+     2,
+     4,
+     7
+    ]
+   }
+  },
+  {
+   "bar": 15,
+   "chord": "F/G",
+   "first": {
+    "name": "F",
+    "root": 5,
+    "penta": [
+     5,
+     7,
+     9,
+     0,
+     2
+    ]
+   },
+   "second": {
+    "name": "G",
+    "root": 7,
+    "penta": [
+     7,
+     9,
+     11,
+     2,
+     4
+    ]
+   }
+  }
+ ]
+}
