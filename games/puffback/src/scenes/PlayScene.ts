@@ -133,6 +133,7 @@ export class PlayScene extends Phaser.Scene {
   private pops: Phaser.GameObjects.Text[] = [];
   private popIdx = 0;
   private ladderText!: Phaser.GameObjects.Text;
+  private calloutText!: Phaser.GameObjects.Text;
   private flashRect!: Phaser.GameObjects.Rectangle;
   private bolts: Array<{ x1: number; y1: number; x2: number; y2: number; until: number }> = [];
   private rings: Array<{ x: number; y: number; r: number; color: number; born: number; life: number }> = [];
@@ -354,6 +355,11 @@ export class PlayScene extends Phaser.Scene {
       .text(0, 0, '', { fontFamily: this.kit.theme.font, fontSize: '34px', fontStyle: 'bold', color: '#FFD23F', stroke: '#24305E', strokeThickness: 8 })
       .setOrigin(0.5)
       .setDepth(41)
+      .setVisible(false);
+    this.calloutText = this.add
+      .text(0, 0, '', { fontFamily: this.kit.theme.font, fontSize: '54px', fontStyle: 'bold', color: '#FFD23F', stroke: '#24305E', strokeThickness: 10 })
+      .setOrigin(0.5)
+      .setDepth(42)
       .setVisible(false);
     const { width: w, height: h } = this.scale;
     this.flashRect = this.add.rectangle(0, 0, w, h, 0xffffff, 1).setOrigin(0).setDepth(90).setScrollFactor(0).setAlpha(0);
@@ -939,7 +945,7 @@ export class PlayScene extends Phaser.Scene {
           this.shake(e.shake ?? 0.6);
           this.ringFx(e.x, e.y, e.r ?? 120, PAL.danger, 420);
           this.burst(e.x, e.y, 0xffffff, 14);
-          this.pop(e.x, e.y - 120, this.kit.t('pb.lidOpen'), PAL.accent, 42);
+          this.pop(e.x, e.y - 175, this.kit.t('pb.lidOpen'), PAL.accent, 42);
           break;
         case 'bossHit': {
           const lid = e.kind === 'lid';
@@ -965,12 +971,21 @@ export class PlayScene extends Phaser.Scene {
           this.burst(e.x, e.y, PAL.danger, 20);
           this.shards(e.x, e.y, 0xe8475f, 16);
           this.chestFx(e.x, e.y);
-          this.pop(this.world.player.x, this.world.player.y - 170, this.kit.t('pb.bossDown'), PAL.accent, 52);
+          this.callout(this.kit.t('pb.bossDown'));
           break;
         default:
           break;
       }
     }
+  }
+
+  /** A held diegetic callout over Puffo (the boss kill): pops in, holds ~1.4 s, fades (readable through the slow-mo). */
+  private callout(text: string): void {
+    const t = this.calloutText;
+    this.tweens.killTweensOf(t);
+    t.setText(text).setAlpha(1).setScale(0.3).setVisible(true);
+    this.tweens.add({ targets: t, scale: 1, duration: 260, ease: 'Back.easeOut' });
+    this.tweens.add({ targets: t, alpha: 0, delay: 1400, duration: 400, onComplete: () => t.setVisible(false) });
   }
 
   /** The boss chest pops out where Bulk fell and bursts open into gold (spec §3.9 kill). */
@@ -1497,6 +1512,7 @@ export class PlayScene extends Phaser.Scene {
       this.ring.strokePath();
     }
     this.ladderText.setPosition(p.x, p.y - 96);
+    this.calloutText.setPosition(p.x, p.y - 160);
 
     this.renderLaunch();
     if (this.ghost.visible) this.ghost.setPosition(p.x + 10, p.y + 110 + Math.sin(this.time.now / 300) * 10);
@@ -1577,14 +1593,17 @@ export class PlayScene extends Phaser.Scene {
     g.clear();
     g.fillStyle(0x101633, 0.85);
     g.fillRoundedRect(cx - bw / 2 - 4, y - bh / 2 - 4, bw + 8, bh + 8, 12);
-    const col = b.lidOpen ? (Math.floor(this.time.now / 90) % 2 ? PAL.accent : 0xffffff) : PAL.danger;
-    g.fillStyle(col, 1);
-    g.fillRoundedRect(cx - bw / 2, y - bh / 2, Math.max(bh, bw * frac), bh, 9);
-    g.fillStyle(0xffffff, 0.3);
-    g.fillRect(cx - bw / 2 + 6, y - bh / 2 + 3, Math.max(0, bw * frac - 12), 4);
+    // gold (pulsing brightness) while the belly lid is open: the x2 window
+    const col = b.lidOpen ? lerpColor(PAL.accent, 0xfff3b0, 0.5 + 0.5 * Math.sin(this.time.now / 60)) : PAL.danger;
+    if (frac > 0.002) {
+      g.fillStyle(col, 1);
+      g.fillRoundedRect(cx - bw / 2, y - bh / 2, Math.max(bh, bw * frac), bh, 9);
+      g.fillStyle(0xffffff, 0.3);
+      g.fillRect(cx - bw / 2 + 6, y - bh / 2 + 3, Math.max(0, bw * frac - 12), 4);
+    }
     g.fillStyle(0xffffff, 0.85);
     for (const k of b.spec.phases) g.fillRect(cx - bw / 2 + bw * k - 2, y - bh / 2 - 2, 4, bh + 4);
-    this.bossName.setPosition(cx, y + bh / 2 + 20).setText(this.kit.t('pb.boss.bulk'));
+    this.bossName.setPosition(cx, y + bh / 2 + 24).setText(this.kit.t('pb.boss.bulk'));
   }
 
   private showCard(secs: number, bestBefore: number): void {
