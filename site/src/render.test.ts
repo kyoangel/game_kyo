@@ -102,10 +102,19 @@ describe('renderGamePage', () => {
     expect(html).toContain("get('lang')");
     expect(html).toContain('contentWindow.location.reload()');
   });
-  it('links to the support page in a new tab, on the lobby too', () => {
-    for (const page of [html, renderLobby([game()], legacy, opts)]) {
-      expect(page).toContain(`<a class="support" href="${SUPPORT_URL}" target="_blank" rel="noopener">`);
-    }
+  it('keeps the wrapper navigation compact and puts lobby support above the shared footer', () => {
+    const lobby = renderLobby([game()], legacy, opts);
+    const support = `<a class="support" href="${SUPPORT_URL}" target="_blank" rel="noopener">`;
+    expect(html).not.toContain('class="site-nav"');
+    expect(html).not.toContain('class="footer"');
+    expect(html).not.toContain(support);
+    expect(html).toContain('← 回遊戲大廳');
+    expect(lobby.indexOf(support)).toBeGreaterThan(0);
+    expect(lobby.indexOf(support)).toBeLessThan(lobby.indexOf('<footer'));
+    expect(lobby).toContain('<footer class="footer">');
+    expect(lobby).toContain('aria-current="page">GAMES</a>');
+    expect(lobby).toContain('aria-controls="nav-menu"');
+    expect(lobby).not.toContain('nav-search-btn');
     expect(SUPPORT_URL).toBe('https://p.ecpay.com.tw/17369E9');
   });
 });

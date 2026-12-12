@@ -26,13 +26,12 @@ const LANGS = ['en', 'zh-TW'] as const;
 
 const UI: Record<string, Record<string, string>> = {
   tagline: { en: 'Free mini games — play instantly in your browser', 'zh-TW': '免費小遊戲，打開瀏覽器就能玩' },
-  mainSite: { en: 'KYMI STUDIO main site', 'zh-TW': 'KYMI STUDIO 官網' },
   games: { en: 'GAMES', 'zh-TW': 'GAMES' },
   all: { en: 'All', 'zh-TW': '全部' },
   best: { en: 'Best', 'zh-TW': '最高分' },
   bestTime: { en: 'Best time', 'zh-TW': '最佳時間' },
   howTo: { en: 'How to play', 'zh-TW': '玩法' },
-  back: { en: '← All games', 'zh-TW': '← 所有遊戲' },
+  back: { en: '← All games', 'zh-TW': '← 回遊戲大廳' },
   support: { en: '☕ Support the developer', 'zh-TW': '☕ 支持作者' },
 };
 
@@ -76,7 +75,55 @@ const LOBBY_SCRIPT =
   "if(v&&c.getAttribute('data-best')==='bestTime'){var n=Math.max(0,Math.floor(Number(v)));v=Math.floor(n/60)+':'+('0'+n%60).slice(-2);}" +
   "if(v){var el=c.querySelector('.best');el.hidden=false;el.querySelector('b').textContent=v;}});";
 
-function shell(o: { siteName: string; title: string; description: string; canonical: string; root: string; body: string; script?: string; pageClass?: string; icon?: string; footerNote?: string }): string {
+const LOBBY_NAV = `<nav class="site-nav" aria-label="主要導覽">
+  <div class="site-nav__inner">
+    <a class="site-nav__brand" href="https://kymistudio.tw/">KYMI STUDIO</a>
+    <ul class="site-nav__links" id="nav-menu">
+      <li><a class="site-nav__link" href="https://blog.kymistudio.tw/">BLOG</a></li>
+      <li><a class="site-nav__link is-active" href="https://games.kymistudio.tw/" aria-current="page">GAMES</a></li>
+      <li><a class="site-nav__link" href="https://kymistudio.tw/apps.html">APP 下載</a></li>
+      <li><a class="site-nav__link" href="https://kymistudio.tw/works.html">相關作品</a></li>
+      <li><a class="site-nav__link" href="https://kymistudio.tw/about.html">關於我們</a></li>
+    </ul>
+    <button class="site-nav__hamburger" aria-label="開啟選單" aria-expanded="false" aria-controls="nav-menu">
+      <svg width="22" height="22" viewBox="0 0 22 22" fill="none" aria-hidden="true">
+        <line x1="2" y1="6"  x2="20" y2="6"  stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        <line x1="2" y1="11" x2="20" y2="11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        <line x1="2" y1="16" x2="20" y2="16" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+      </svg>
+    </button>
+  </div>
+</nav>`;
+
+const NAV_SCRIPT = `(function () {
+    var hamburger = document.querySelector('.site-nav__hamburger');
+    var navMenu = document.querySelector('.site-nav__links');
+
+    if (hamburger && navMenu) {
+      hamburger.addEventListener('click', function () {
+        var open = navMenu.classList.toggle('is-open');
+        hamburger.setAttribute('aria-expanded', open);
+      });
+      document.addEventListener('click', function (e) {
+        if (!e.target.closest('.site-nav')) {
+          navMenu.classList.remove('is-open');
+          hamburger.setAttribute('aria-expanded', 'false');
+        }
+      });
+    }
+  })();
+document.querySelectorAll('.js-year').forEach(function (el) { el.textContent = new Date().getFullYear(); });`;
+
+function lobbyFooter() {
+  return `<footer class="footer">
+  <p class="footer__brand">KYMI STUDIO</p>
+  <nav class="footer__links" aria-label="站點連結"><a href="https://kymistudio.tw/">主站</a><a href="https://blog.kymistudio.tw/">BLOG</a><a href="https://games.kymistudio.tw/">GAMES</a></nav>
+  <div class="footer__contact"><a class="footer__contact-label" href="mailto:hello@kymistudio.tw">hello@kymistudio.tw</a></div>
+  <p class="footer__copyright">© <span class="js-year">${new Date().getFullYear()}</span> KYMI STUDIO 趣味工作室. All rights reserved.</p>
+</footer>`;
+}
+
+function shell(o: { siteName: string; title: string; description: string; canonical: string; root: string; body: string; script?: string; pageClass?: string; icon?: string; lobby?: boolean }): string {
   const cls = o.pageClass ? ` class="${o.pageClass}"` : '';
   return `<!doctype html>
 <html lang="en" data-lang="en"${cls}>
@@ -104,10 +151,10 @@ ${o.icon ? `<link rel="icon" type="image/svg+xml" href="${escapeHtml(o.icon)}">\
 <script>${LANG_BOOT}</script>
 </head>
 <body>
-<div class="lang-switch"><button data-set-lang="en">EN</button><button data-set-lang="zh-TW">繁中</button></div>
+${o.lobby ? LOBBY_NAV : ''}
 ${o.body}
-<footer class="site-footer"><a class="support" href="${SUPPORT_URL}" target="_blank" rel="noopener">${bilingual(UI.support!)}</a>${o.footerNote ?? ''}<p class="brand-line"><a href="${BRAND_URL}">KYMI STUDIO</a></p></footer>
-<script>${LANG_TOGGLE}${o.script ?? ''}</script>
+${o.lobby ? lobbyFooter() : ''}
+<script>${LANG_TOGGLE}${o.script ?? ''}${o.lobby ? NAV_SCRIPT : ''}</script>
 </body>
 </html>
 `;
@@ -147,12 +194,16 @@ export function renderLobby(games: GameManifest[], legacy: LegacyGame[], opts: R
   const filters = [`<button data-filter="*">${bilingual(UI.all!)}</button>`]
     .concat(tags.map((t) => `<button data-filter="${escapeHtml(t)}">${escapeHtml(t)}</button>`))
     .join('');
-  const body = `<header class="lobby-head"><p class="brand"><a href="${BRAND_URL}">KYMI STUDIO</a></p><h1>${bilingual(UI.games!)}</h1><p class="tagline">${bilingual(UI.tagline!)}</p><p class="main-link"><a href="${BRAND_URL}">${bilingual(UI.mainSite!)} →</a></p></header>
+  const body = `<header class="lobby-head">
+<div class="lang-switch"><button data-set-lang="en">EN</button><button data-set-lang="zh-TW">繁中</button></div>
+<h1>${bilingual(UI.games!)}</h1><p class="tagline">${bilingual(UI.tagline!)}</p>
+</header>
 <nav class="filters">${filters}</nav>
 <main class="grid">
 ${games.map((g) => gameCard(g, opts)).join('\n')}
 ${legacy.map(legacyCard).join('\n')}
-</main>`;
+</main>
+<p class="lobby-support"><a class="support" href="${SUPPORT_URL}" target="_blank" rel="noopener">${bilingual(UI.support!)}</a></p>`;
   return shell({
     siteName: opts.siteName,
     title: `GAMES · ${opts.siteName}`,
@@ -161,6 +212,7 @@ ${legacy.map(legacyCard).join('\n')}
     root: './',
     body,
     script: LOBBY_SCRIPT,
+    lobby: true,
   });
 }
 

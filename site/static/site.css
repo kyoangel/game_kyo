@@ -1,32 +1,49 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 /* KYMI STUDIO design language: warm paper background, khaki accents, serif headings, ALL-CAPS labels. */
 :root {
-  --bg: #FAF7F1; --bg-soft: #F2ECE1; --card: #FFFFFF; --text: #6B6254; --ink: #4A4234; --muted: #9C9182;
-  --accent: #8C7752; --khaki: #B6A179; --line: #E4DCCC;
+  --color-bg:        #FAF7F1;   /* warm paper white */
+  --color-bg-soft:   #F2ECE1;   /* alternate section wash */
+  --color-card:      #FFFFFF;   /* card surface */
+  --color-khaki:     #B6A179;   /* primary khaki accent */
+  --color-khaki-deep:#8C7752;   /* deeper khaki for emphasis / hover */
+  --color-ink:       #4A4234;   /* warm charcoal-brown for headings */
+  --color-text:      #6B6254;   /* body text */
+  --color-text-soft: #9C9182;   /* muted / captions */
+  --color-line:      #E4DCCC;   /* hairline borders */
+  --color-line-soft: #ECE5D8;
+
   --font-display: 'Cormorant Garamond', 'Noto Serif TC', serif;
   --font-heading: 'Noto Serif TC', serif;
-  --font-body: 'Noto Sans TC', -apple-system, system-ui, sans-serif;
+  --font-body:    'Noto Sans TC', -apple-system, sans-serif;
+
+  --max-width: 1080px;
+  --bg: var(--color-bg);
+  --bg-soft: var(--color-bg-soft);
+  --card: var(--color-card);
+  --text: var(--color-text);
+  --ink: var(--color-ink);
+  --muted: var(--color-text-soft);
+  --accent: var(--color-khaki-deep);
+  --khaki: var(--color-khaki);
+  --line: var(--color-line);
 }
-body { min-height: 100vh; background: var(--bg); color: var(--text); font-family: var(--font-body); font-weight: 300; line-height: 1.8; letter-spacing: .02em; padding: 32px 16px 64px; -webkit-font-smoothing: antialiased; }
+body { min-height: 100vh; background: var(--bg); color: var(--text); font-family: var(--font-body); font-weight: 300; line-height: 1.8; letter-spacing: .02em; padding: 0; -webkit-font-smoothing: antialiased; }
+html.game-page body { padding: 32px 16px 64px; }
 a { color: inherit; text-decoration: none; }
 ::selection { background: var(--khaki); color: var(--bg); }
 [data-l] { display: none; }
 html[data-lang="en"] [data-l="en"], html[data-lang="zh-TW"] [data-l="zh-TW"] { display: revert; }
-.lang-switch { position: absolute; top: 12px; right: 16px; display: flex; gap: 6px; }
+.lang-switch { display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 0.75rem; }
 button { background: transparent; color: var(--accent); border: 1px solid var(--line); border-radius: 999px; padding: 3px 12px; cursor: pointer; font: inherit; font-size: .8rem; letter-spacing: .12em; text-transform: uppercase; }
 button:hover { border-color: var(--khaki); }
 header { text-align: center; margin-bottom: 24px; }
 h1, h2 { font-family: var(--font-heading); font-weight: 500; color: var(--ink); }
 h1 { font-size: 2rem; }
-.lobby-head { padding-top: 24px; margin-bottom: 36px; }
-.brand { font-family: var(--font-display); font-size: .95rem; letter-spacing: .4em; text-transform: uppercase; color: var(--accent); margin-bottom: 8px; }
+.lobby-head { max-width: var(--max-width); margin: 0 auto 36px; padding: 24px 16px 0; }
 .lobby-head h1 { font-family: var(--font-display); font-weight: 500; letter-spacing: .3em; text-transform: uppercase; font-size: clamp(2rem, 6vw, 3rem); }
 .tagline { color: var(--muted); margin-top: 6px; }
-.main-link { margin-top: 10px; font-size: .8rem; letter-spacing: .18em; text-transform: uppercase; }
-.main-link a { color: var(--accent); border-bottom: 1px solid var(--line); padding-bottom: 2px; }
-.main-link a:hover { border-color: var(--accent); }
-.filters { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 24px; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 24px; max-width: 1080px; margin: 0 auto; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 0 16px 24px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 24px; max-width: var(--max-width); margin: 0 auto; padding-inline: 16px; }
 .card { display: block; background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; color: inherit; transition: transform .2s, box-shadow .2s, border-color .2s; }
 .card:hover { transform: translateY(-3px); border-color: var(--khaki); box-shadow: 0 8px 24px rgba(140, 119, 82, .12); }
 .card[hidden] { display: none; }
@@ -47,17 +64,15 @@ h1 { font-size: 2rem; }
 .about { max-width: 720px; margin: 24px auto 0; line-height: 1.6; }
 .about h2 { font-size: 1.1rem; margin: 16px 0 4px; }
 
-.site-footer { text-align: center; margin: 32px auto 8px; }
+.lobby-support { text-align: center; margin: 32px auto; }
 .support { display: inline-block; padding: 8px 18px; border-radius: 999px; border: 1px solid var(--khaki); color: var(--accent); font-size: .95rem; }
 .support:hover { color: var(--ink); border-color: var(--accent); }
-.brand-line { margin-top: 14px; font-family: var(--font-display); letter-spacing: .4em; text-transform: uppercase; font-size: .8rem; }
-.brand-line a { color: var(--accent); }
 
 /* Game page on phones/tablets: the game owns the whole first screen, no page scroll. */
 @media (max-width: 820px), (pointer: coarse) {
   html.game-page, html.game-page body { height: 100%; overflow: hidden; overscroll-behavior: none; }
   html.game-page body { padding: 0; min-height: 0; touch-action: none; }
-  html.game-page .lang-switch, html.game-page .game-header h1, html.game-page .about, html.game-page .site-footer { display: none; }
+  html.game-page .game-header h1, html.game-page .about { display: none; }
   html.game-page .game-header { margin: 0; display: block; }
   html.game-page .frame.portrait, html.game-page .frame.landscape, html.game-page .frame.any {
     position: fixed; inset: 0; width: 100%; height: 100dvh; max-width: none; aspect-ratio: auto; border-radius: 0; margin: 0;
@@ -77,3 +92,143 @@ h1 { font-size: 2rem; }
 
 /* Long manifest descriptions: keep the lobby cards even. */
 .card p:not(.alt-name):not(.best) { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+
+.site-nav {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: rgba(250,247,241,0.92);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--color-line);
+}
+.site-nav__inner {
+  max-width: var(--max-width);
+  margin: 0 auto;
+  padding: 0 1.5rem;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+}
+.site-nav__brand {
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  letter-spacing: 0.22em;
+  color: var(--color-ink);
+  flex-shrink: 0;
+  margin-right: auto;
+}
+.site-nav__search-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0.4rem;
+  color: var(--color-ink);
+  line-height: 0;
+  flex-shrink: 0;
+  transition: color 0.2s ease;
+}
+.site-nav__search-btn:hover { color: var(--color-khaki-deep); }
+.site-nav__links {
+  display: flex;
+  gap: 2rem;
+  list-style: none;
+}
+@media (max-width: 820px) {
+  .site-nav__links { gap: 1.2rem; }
+}
+.site-nav__link {
+  font-size: 0.82rem;
+  letter-spacing: 0.2em;
+  color: var(--color-text);
+  transition: color 0.25s ease;
+  padding-bottom: 0.2em;
+}
+.site-nav__link:hover { color: var(--color-ink); }
+.site-nav__link.is-active {
+  color: var(--color-khaki-deep);
+  border-bottom: 1px solid var(--color-khaki);
+}
+.site-nav__hamburger {
+  display: none;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0.4rem;
+  color: var(--color-ink);
+  line-height: 0;
+}
+@media (max-width: 640px) {
+  .site-nav__hamburger { display: block; }
+  .site-nav__links {
+    display: none;
+    position: absolute;
+    top: 64px;
+    left: 0;
+    right: 0;
+    background: var(--color-bg);
+    border-bottom: 1px solid var(--color-line);
+    flex-direction: column;
+    padding: 1.25rem 1.5rem;
+    gap: 1.25rem;
+    z-index: 99;
+  }
+  .site-nav__links.is-open { display: flex; }
+}
+
+.footer {
+  position: relative;
+  z-index: 2;
+  text-align: center;
+  padding: clamp(3rem, 7vw, 5rem) 1.5rem clamp(2.5rem, 5vw, 3.5rem);
+  border-top: 1px solid var(--color-line);
+}
+.footer__brand {
+  font-family: var(--font-display);
+  font-size: 1.4rem;
+  letter-spacing: 0.3em;
+  color: var(--color-ink);
+  margin-bottom: 0.6rem;
+}
+.footer__line {
+  font-family: var(--font-heading);
+  font-size: 0.85rem;
+  color: var(--color-khaki-deep);
+  letter-spacing: 0.12em;
+  margin-bottom: 2.25rem;
+}
+
+.footer__links {
+  display: flex;
+  justify-content: center;
+  gap: 1.5rem;
+  margin-bottom: 1.25rem;
+  font-size: 0.8rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+.footer__contact {
+  margin-bottom: 2.25rem;
+}
+.footer__contact-label {
+  display: inline-block;
+  font-size: 0.95rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--color-ink);
+  border-bottom: 1px solid transparent;
+  padding-bottom: 0.15em;
+  transition: color 0.3s ease, border-color 0.3s ease;
+}
+.footer__contact-label:hover {
+  color: var(--color-khaki-deep);
+  border-color: var(--color-khaki);
+}
+
+.footer__copyright {
+  font-size: 0.62rem;
+  letter-spacing: 0.1em;
+  color: var(--color-text-soft);
+  opacity: 0.65;
+}
