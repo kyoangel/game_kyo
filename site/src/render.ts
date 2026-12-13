@@ -1,3 +1,4 @@
+import { analyticsHead } from './analytics.ts';
 import type { GameManifest } from '../../packages/game-kit/src/manifest.ts';
 import { SUPPORT_URL } from '../../packages/platform/src/support.ts';
 
@@ -152,6 +153,7 @@ ${o.icon ? `<link rel="icon" type="image/svg+xml" href="${escapeHtml(o.icon)}">\
 <meta name="description" content="${escapeHtml(o.description)}">
 <link rel="canonical" href="${escapeHtml(o.canonical)}">
 <link rel="stylesheet" href="${o.root}static/site.css${o.assetVersion ? `?v=${encodeURIComponent(o.assetVersion)}` : ''}">
+${analyticsHead(o.root)}
 <script>${LANG_BOOT}</script>
 </head>
 <body>
@@ -175,7 +177,7 @@ function altName(title: Record<string, string>): string {
 function gameCard(g: GameManifest, opts: RenderOptions): string {
   const timed = g.scoreFormat === 'time';
   const path = publicPath(g.slug, opts);
-  return `<a class="card" href="./${path}/" data-slug="${g.slug}" data-path="${path}" data-best="${timed ? 'bestTime' : 'best'}">
+  return `<a class="card" data-ga-event="game_click" data-ga-name="${escapeHtml(pick(g.title, 'zh-TW'))}" href="./${path}/" data-slug="${g.slug}" data-path="${path}" data-best="${timed ? 'bestTime' : 'best'}">
 <img src="./${path}/game/${escapeHtml(g.cover)}" alt="" loading="lazy" width="320" height="180">
 <h2>${bilingual(g.title)}</h2>
 ${altName(g.title)}
@@ -185,7 +187,7 @@ ${altName(g.title)}
 }
 
 function legacyCard(g: LegacyGame): string {
-  return `<a class="card legacy" href="${escapeHtml(g.href)}">
+  return `<a class="card legacy" data-ga-event="game_click" data-ga-name="${escapeHtml(pick(g.title, 'zh-TW'))}" href="${escapeHtml(g.href)}">
 <div class="icon">${escapeHtml(g.icon)}</div>
 <h2>${bilingual(g.title)}</h2>
 ${altName(g.title)}

@@ -1,0 +1,28 @@
+(() => {
+  window.dataLayer = window.dataLayer || [];
+  function gtag() { window.dataLayer.push(arguments); }
+  window.gtag = gtag;
+  window.kymiTrack = (name, params = {}) => gtag('event', name, params);
+  gtag('js', new Date());
+  gtag('config', 'G-Q92BN5T9TH', {
+    page_location: location.origin + location.pathname,
+    page_referrer: document.referrer ? new URL(document.referrer).origin : '',
+    send_page_view: window.top === window,
+  });
+
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest?.('a[href]');
+    if (!link) return;
+    const { hostname, pathname } = link;
+    if (link.dataset.gaEvent === 'sponsor_click' || hostname === 'p.ecpay.com.tw') {
+      window.kymiTrack('sponsor_click');
+    } else if (link.dataset.gaEvent === 'game_click' ||
+               (hostname === 'games.kymistudio.tw' && /^\/[a-z0-9-]+\/$/.test(pathname))) {
+      const name = link.dataset.gaName || link.querySelector('h3')?.textContent || link.textContent.trim();
+      if (name) window.kymiTrack('game_click', { game_name: name });
+    } else if (link.dataset.gaEvent === 'app_download' || ['apps.apple.com', 'play.google.com'].includes(hostname)) {
+      const name = link.dataset.gaName || link.closest('article')?.querySelector('.app-entry__name, .card__name')?.textContent;
+      window.kymiTrack('app_download', { app_name: name || link.textContent.trim() });
+    }
+  }, true);
+})();

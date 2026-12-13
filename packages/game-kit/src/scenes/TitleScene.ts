@@ -91,7 +91,11 @@ export class TitleScene extends Phaser.Scene {
     if (supportUrl) {
       addButton(this, width / 2, height - (lay.landscape ? 44 : 40), kit.t('gk.support'), {
         width: lay.landscape ? 340 : 280, height: lay.landscape ? 56 : 44, fill: 0x2a1a5e, textColor: theme.muted, fontSize: lay.landscape ? 26 : 20, strokeThickness: 3,
-        onClick: () => { window.open(supportUrl, '_blank', 'noopener'); },
+        onClick: () => {
+          const site = window as Window & { kymiTrack?: (event: 'sponsor_click') => void };
+          site.kymiTrack?.('sponsor_click');
+          window.open(supportUrl, '_blank', 'noopener');
+        },
       });
     }
 

@@ -36,6 +36,8 @@ cp -R workspace/dist/. "$PUBLIC/merge10/"
 cp -R workspace-merge10x/dist/. "$PUBLIC/merge10x/"
 cp -R workspace-pixel-squad/dist/. "$PUBLIC/pixel-squad/"
 
+node scripts/stage-game-analytics.ts "$PUBLIC"
+
 # Hand-maintained 404.html: point it at the same site.css?v=<hash> as the lobby.
 CSS_V="$(grep -o 'site.css?v=[0-9a-f]*' "$PUBLIC/index.html" | head -1 | cut -d= -f2)"
 if [ -n "$CSS_V" ] && [ -f "$PUBLIC/404.html" ]; then
