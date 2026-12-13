@@ -225,7 +225,7 @@ export function renderLobby(games: GameManifest[], legacy: LegacyGame[], opts: R
 ${games.map((g) => gameCard(g, opts)).join('\n')}
 ${legacy.map(legacyCard).join('\n')}
 </main>
-<p class="lobby-support"><a class="support" href="${SUPPORT_URL}" target="_blank" rel="noopener">${bilingual(UI.support!)}</a></p>`;
+<p class="lobby-support"><a class="support" data-sponsor-location="games_lobby" href="${SUPPORT_URL}" target="_blank" rel="noopener">${bilingual(UI.support!)}</a></p>`;
   return shell({
     assetVersion: opts.assetVersion,
     siteName: opts.siteName,

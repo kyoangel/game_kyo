@@ -15,7 +15,11 @@
     if (!link) return;
     const { hostname, pathname } = link;
     if (link.dataset.gaEvent === 'sponsor_click' || hostname === 'p.ecpay.com.tw') {
-      window.kymiTrack('sponsor_click');
+      window.kymiTrack('sponsor_click', {
+        sponsor_location: link.dataset.sponsorLocation || 'other',
+        sponsor_provider: link.dataset.sponsorProvider ||
+          (link.protocol === 'mailto:' ? 'email' : hostname === 'p.ecpay.com.tw' ? 'ecpay' : 'other'),
+      });
     } else if (link.dataset.gaEvent === 'game_click' ||
                (hostname === 'games.kymistudio.tw' && /^\/[a-z0-9-]+\/$/.test(pathname))) {
       const name = link.dataset.gaName || link.querySelector('h3')?.textContent || link.textContent.trim();

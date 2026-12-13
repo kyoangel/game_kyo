@@ -67,9 +67,9 @@ describe('renderLobby', () => {
     expect(html).toContain('href="https://kymistudio.tw/search/?from=games"');
     expect(html).not.toContain('data-filter=');
   });
-  it('sets canonical to siteUrl and never hard-codes /game_kyo/', () => {
+  it('sets canonical to siteUrl and omits legacy game directory prefixes', () => {
     expect(html).toContain('<link rel="canonical" href="https://example.test/root/">');
-    expect(html).not.toContain('/game_kyo/');
+    expect(html).not.toMatch(/\/game_[\w-]+\//);
   });
 });
 
@@ -114,7 +114,7 @@ describe('renderGamePage', () => {
   });
   it('keeps the wrapper navigation compact and puts lobby support above the shared footer', () => {
     const lobby = renderLobby([game()], legacy, opts);
-    const support = `<a class="support" href="${SUPPORT_URL}" target="_blank" rel="noopener">`;
+    const support = `<a class="support" data-sponsor-location="games_lobby" href="${SUPPORT_URL}" target="_blank" rel="noopener">`;
     expect(html).not.toContain('class="site-nav"');
     expect(html).not.toContain('class="footer"');
     expect(html).not.toContain(support);
