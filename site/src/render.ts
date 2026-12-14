@@ -1,5 +1,6 @@
 import { analyticsHead } from './analytics.ts';
 import type { GameManifest } from '../../packages/game-kit/src/manifest.ts';
+import { bestKeyFor, type ScoreFormat } from '../../packages/game-kit/src/scoreFormat.ts';
 import { SUPPORT_URL } from '../../packages/platform/src/support.ts';
 
 export interface LegacyGame {
@@ -7,7 +8,56 @@ export interface LegacyGame {
   icon: string;
   title: Record<string, string>;
   description: Record<string, string>;
+  category: 'puzzle' | 'strategy';
+  tags: Tag[];
+  recordKeys: string[];
+  recordFormat?: 'stars';
 }
+
+type Category = 'action' | LegacyGame['category'];
+type Tag = 'touch' | 'advanced' | 'endless' | 'bosses' | 'upgrades' | 'turnBased' | 'twoBoards';
+type RecordFormat = ScoreFormat | 'stars';
+
+const CATEGORIES = {
+  action: { en: 'Action', 'zh-TW': '動作' },
+  puzzle: { en: 'Puzzle', 'zh-TW': '益智' },
+  strategy: { en: 'Strategy', 'zh-TW': '策略' },
+} satisfies Record<Category, Record<string, string>>;
+
+const TAGS = {
+  touch: { en: 'Touch', 'zh-TW': '支援觸控' },
+  advanced: { en: 'Advanced', 'zh-TW': '進階版' },
+  endless: { en: 'Endless mode', 'zh-TW': '無盡模式' },
+  bosses: { en: 'Boss fights', 'zh-TW': '首領戰' },
+  upgrades: { en: 'Upgrades', 'zh-TW': '可強化' },
+  turnBased: { en: 'Turn-based', 'zh-TW': '回合制' },
+  twoBoards: { en: 'Two board sizes', 'zh-TW': '兩種盤面' },
+} satisfies Record<Tag, Record<string, string>>;
+
+const ACTION_GAMES: Record<string, { copy: Record<string, string>; tags: Tag[] }> = {
+  'dodge-drop': {
+    copy: { en: 'Dodge falling storm clouds and skim past them to earn shields.', 'zh-TW': '閃開落下的雷雲，用擦邊閃避賺取護盾。' },
+    tags: ['endless'],
+  },
+  'neon-rush-stages': {
+    copy: { en: 'Pilot your plane through three stages and outlast each storm boss.', 'zh-TW': '駕駛小飛機闖過三關，撐過每一場風暴首領戰。' },
+    tags: ['advanced', 'bosses'],
+  },
+  'chrono-blade': {
+    copy: { en: 'Cleave through hordes, choose a blessing and parry the Demon Lord’s fireballs.', 'zh-TW': '橫掃怪物群、挑選祝福，用衝刺斬彈回魔王的火球。' },
+    tags: ['bosses', 'upgrades'],
+  },
+  'chrono-rush': {
+    copy: { en: 'Race the clock, gear up in villages and storm the Demon Castle.', 'zh-TW': '和倒數時鐘賽跑，進村強化裝備，再攻進魔王城。' },
+    tags: ['bosses', 'upgrades'],
+  },
+  puffback: {
+    copy: { en: 'Bat enemies back on the beat and roll them into a giant wrecking ball.', 'zh-TW': '跟著節拍把敵人打回去，將牠們捲成巨大的破壞球。' },
+    tags: ['bosses'],
+  },
+};
+
+const RECOMMENDED = 'dodge-drop';
 
 export interface RenderOptions {
   siteUrl: string;
@@ -32,6 +82,9 @@ const UI: Record<string, Record<string, string>> = {
   games: { en: 'GAMES', 'zh-TW': 'GAMES' },
   best: { en: 'Best', 'zh-TW': '最高分' },
   bestTime: { en: 'Best time', 'zh-TW': '最佳時間' },
+  bestProgress: { en: 'Best progress', 'zh-TW': '最佳進度' },
+  bestStars: { en: 'Best stars', 'zh-TW': '最多星星' },
+  startHere: { en: 'Start here', 'zh-TW': '新手先玩這款' },
   howTo: { en: 'How to play', 'zh-TW': '玩法' },
   back: { en: '← All games', 'zh-TW': '← 回遊戲大廳' },
   support: { en: '☕ Support the developer', 'zh-TW': '☕ 支持作者' },
@@ -68,11 +121,36 @@ const LANG_TOGGLE =
   // The embedded game reads the language at boot: reload it so it follows the switch.
   "var f=document.querySelector('.frame iframe');if(f){try{f.contentWindow.location.reload()}catch(e){f.src=f.src}}});});";
 
-const LOBBY_SCRIPT =
-  "document.querySelectorAll('[data-slug]').forEach(function(c){var v=null;" +
-"try{v=localStorage.getItem('gk:'+c.getAttribute('data-slug')+':'+(c.getAttribute('data-best')||'best'))}catch(e){}" +
-  "if(v&&c.getAttribute('data-best')==='bestTime'){var n=Math.max(0,Math.floor(Number(v)));v=Math.floor(n/60)+':'+('0'+n%60).slice(-2);}" +
-  "if(v){var el=c.querySelector('.best');el.hidden=false;el.querySelector('b').textContent=v;}});";
+const LOBBY_SCRIPT = `
+  document.querySelectorAll('.best[data-record-keys]').forEach(function (record) {
+    var format = record.dataset.recordFormat;
+    var values = JSON.parse(record.dataset.recordKeys).map(function (key) {
+      try {
+        var raw = localStorage.getItem(key);
+        if (format === 'stars') {
+          var ratings = JSON.parse(raw)?.bestStarRatings;
+          if (!ratings || typeof ratings !== 'object' || Array.isArray(ratings)) return 0;
+          return Object.values(ratings).reduce(function (sum, value) {
+            return sum + (Number.isInteger(value) && value >= 1 && value <= 3 ? value : 0);
+          }, 0);
+        }
+        var value = Number(raw);
+        return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+      } catch (_) { return 0; }
+    });
+    var n = record.dataset.legacy === 'true' ? Math.max(0, ...values) : values.find(function (value) { return value > 0; });
+    if (!n) return;
+    record.querySelectorAll('b').forEach(function (value) {
+      if (format === 'time') value.textContent = Math.floor(n/60) + ':' + String(n % 60).padStart(2, '0');
+      else if (format === 'progress') {
+        var stage = Math.ceil(n / 100);
+        var percent = n % 100 || 100;
+        value.textContent = value.lang === 'zh-TW' ? '第 ' + stage + ' 關 · ' + percent + '%' : 'Stage ' + stage + ' · ' + percent + '%';
+      } else value.textContent = String(n);
+    });
+    record.hidden = false;
+  });
+`;
 
 const LOBBY_NAV = `<nav class="site-nav" aria-label="主要導覽">
   <div class="site-nav__inner">
@@ -174,24 +252,42 @@ function altName(title: Record<string, string>): string {
   return `<p class="alt-name">${bilingual({ en: zh, 'zh-TW': en })}</p>`;
 }
 
-function gameCard(g: GameManifest, opts: RenderOptions): string {
-  const timed = g.scoreFormat === 'time';
-  const path = publicPath(g.slug, opts);
-  return `<a class="card" data-ga-event="game_click" data-ga-name="${escapeHtml(pick(g.title, 'zh-TW'))}" href="./${path}/" data-slug="${g.slug}" data-path="${path}" data-best="${timed ? 'bestTime' : 'best'}">
-<img src="./${path}/game/${escapeHtml(g.cover)}" alt="" loading="lazy" width="320" height="180">
-<h2>${bilingual(g.title)}</h2>
+function recordLine(keys: string[], format: RecordFormat, legacy = false): string {
+  const label = { points: UI.best, time: UI.bestTime, progress: UI.bestProgress, stars: UI.bestStars }[format]!;
+  const values = LANGS.map((lang) => `<b lang="${lang}" data-l="${lang}"></b>`).join('');
+  return `<p class="best" hidden data-record-format="${format}" data-record-keys="${escapeHtml(JSON.stringify(keys))}" data-legacy="${legacy}">${bilingual(label)} · ${values}</p>`;
+}
+
+function cardText(g: { title: Record<string, string>; description: Record<string, string> }, tags: Tag[], record: string, recommended = false): string {
+  const badge = recommended ? `<span class="start-badge">${bilingual(UI.startHere!)}</span>` : '';
+  const chips = tags.map((tag) => `<li${tag === 'advanced' ? ' class="advanced"' : ''}>${bilingual(TAGS[tag])}</li>`).join('');
+  return `<div class="card-info">
+<h3>${bilingual(g.title)}</h3>
 ${altName(g.title)}
-<p>${bilingual(g.description)}</p>
-<p class="best" hidden>${bilingual(timed ? UI.bestTime! : UI.best!)}: <b></b></p>
+<p class="card-copy">${bilingual(g.description)}</p>
+<ul class="play-tags">${chips}</ul>
+${record}
+</div>${badge}`;
+}
+
+function gameCard(g: GameManifest, opts: RenderOptions): string {
+  const format = g.scoreFormat ?? 'points';
+  const key = bestKeyFor(g.slug, format).slice(g.slug.length + 1);
+  const record = recordLine([`gk:${g.slug}:v1:${key}`, `gk:${g.slug}:${key}`], format);
+  const path = publicPath(g.slug, opts);
+  const listing = ACTION_GAMES[g.slug];
+  const tags: Tag[] = [...(listing?.tags ?? [])];
+  if (g.controls.includes('touch')) tags.unshift('touch');
+  return `<a class="card" data-ga-event="game_click" data-ga-name="${escapeHtml(pick(g.title, 'zh-TW'))}" href="./${path}/" data-slug="${g.slug}" data-path="${path}" data-best="${key}">
+<img src="./${path}/game/${escapeHtml(g.cover)}" alt="" loading="lazy" width="320" height="180">
+${cardText({ title: g.title, description: listing?.copy ?? g.description }, tags, record, g.slug === RECOMMENDED)}
 </a>`;
 }
 
 function legacyCard(g: LegacyGame): string {
   return `<a class="card legacy" data-ga-event="game_click" data-ga-name="${escapeHtml(pick(g.title, 'zh-TW'))}" href="${escapeHtml(g.href)}">
-<div class="icon">${escapeHtml(g.icon)}</div>
-<h2>${bilingual(g.title)}</h2>
-${altName(g.title)}
-<p>${bilingual(g.description)}</p>
+<div class="icon" aria-hidden="true">${escapeHtml(g.icon)}</div>
+${cardText(g, g.tags, recordLine(g.recordKeys, g.recordFormat ?? 'points', true))}
 </a>`;
 }
 
@@ -217,13 +313,22 @@ export function buildSearchIndex(games: GameManifest[], legacy: LegacyGame[], op
 }
 
 export function renderLobby(games: GameManifest[], legacy: LegacyGame[], opts: RenderOptions): string {
+  const cards: Record<Category, string[]> = {
+    action: [...games].sort((a, b) => Number(b.slug === RECOMMENDED) - Number(a.slug === RECOMMENDED)).map((g) => gameCard(g, opts)),
+    puzzle: [],
+    strategy: [],
+  };
+  for (const game of legacy) cards[game.category].push(legacyCard(game));
+  const sections = (Object.keys(CATEGORIES) as Category[]).map((category) => cards[category].length ? `<section class="game-category" aria-labelledby="category-${category}">
+<h2 id="category-${category}">${bilingual(CATEGORIES[category])}</h2>
+<div class="grid">${cards[category].join('\n')}</div>
+</section>` : '');
   const body = `<header class="lobby-head">
 <div class="lang-switch"><button data-set-lang="en">EN</button><button data-set-lang="zh-TW">繁中</button></div>
 <h1>${bilingual(UI.games!)}</h1><p class="tagline">${bilingual(UI.tagline!)}</p>
 </header>
-<main class="grid">
-${games.map((g) => gameCard(g, opts)).join('\n')}
-${legacy.map(legacyCard).join('\n')}
+<main class="catalog">
+${sections.join('\n')}
 </main>
 <p class="lobby-support"><a class="support" data-sponsor-location="games_lobby" href="${SUPPORT_URL}" target="_blank" rel="noopener">${bilingual(UI.support!)}</a></p>`;
   return shell({

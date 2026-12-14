@@ -1,5 +1,30 @@
 [
-  { "href": "./merge10/", "icon": "🔢", "title": { "en": "Math Merge 10", "zh-TW": "湊十消消樂" }, "description": { "en": "Slide tiles so numbers add up to 10.", "zh-TW": "滑動格子，讓數字相加為 10 來消除" } },
-  { "href": "./merge10x/", "icon": "✖️", "title": { "en": "Math Merge 10X", "zh-TW": "湊十消消樂 X" }, "description": { "en": "Clear 2, 3 or 4 tiles that sum to 10 on a 4×4 or 5×5 board.", "zh-TW": "2·3·4 個格子加總 = 10 即消除，可選 4×4 或 5×5 盤面" } },
-  { "href": "./pixel-squad/", "icon": "⚔️", "title": { "en": "Pixel Squad", "zh-TW": "像素小隊" }, "description": { "en": "Turn-based wasteland RPG: build a squad and take on enemy stages.", "zh-TW": "末日廢土回合制 RPG，組建小隊挑戰敵方關卡" } }
+  {
+    "href": "./merge10/",
+    "icon": "🔢",
+    "title": { "en": "Math Merge 10", "zh-TW": "湊十消消樂" },
+    "description": { "en": "Slide tiles to make ten and clear space for your next move.", "zh-TW": "滑動格子湊成 10，消除數字並為下一步騰出空間。" },
+    "category": "puzzle",
+    "tags": ["touch", "endless"],
+    "recordKeys": ["mathMerge10BestScore"]
+  },
+  {
+    "href": "./merge10x/",
+    "icon": "✖️",
+    "title": { "en": "Math Merge 10X", "zh-TW": "湊十消消樂 X" },
+    "description": { "en": "Make ten with pairs or trios on a 4×4 or 5×5 board.", "zh-TW": "在 4×4 或 5×5 盤面上，用兩個或三個格子湊成 10。" },
+    "category": "puzzle",
+    "tags": ["touch", "advanced", "twoBoards"],
+    "recordKeys": ["merge10xBestScore4", "merge10xBestScore5"]
+  },
+  {
+    "href": "./pixel-squad/",
+    "icon": "⚔️",
+    "title": { "en": "Pixel Squad", "zh-TW": "像素小隊" },
+    "description": { "en": "Recruit a squad and plan your moves through turn-based wasteland battles.", "zh-TW": "招募隊員，在廢土的回合制戰鬥中安排每一步。" },
+    "category": "strategy",
+    "tags": ["touch", "turnBased"],
+    "recordKeys": ["pixelSquad_save_0", "pixelSquad_save_1", "pixelSquad_save_2"],
+    "recordFormat": "stars"
+  }
 ]

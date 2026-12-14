@@ -17,7 +17,7 @@ const game = (over: Partial<GameManifest> = {}): GameManifest => ({
   ...over,
 });
 const legacy: LegacyGame[] = [
-  { href: './merge10/', icon: '🔢', title: { en: 'Math Merge 10', 'zh-TW': '湊十消消樂' }, description: { en: 'Make 10', 'zh-TW': '湊出 10' } },
+  { href: './merge10/', icon: '🔢', title: { en: 'Math Merge 10', 'zh-TW': '湊十消消樂' }, description: { en: 'Make 10', 'zh-TW': '湊出 10' }, category: 'puzzle', tags: ['touch'], recordKeys: ['mathMerge10BestScore'] },
 ];
 const opts = { siteUrl: 'https://example.test/root/', siteName: 'KYMI STUDIO', publicPaths: { 'dodge-drop': 'neon-rush' } };
 
@@ -47,9 +47,10 @@ describe('renderLobby', () => {
   });
   it('renders both languages, falling back to en', () => {
     expect(html).toContain('<span lang="zh-TW" data-l="zh-TW">閃避落塊</span>');
-    expect(html).toContain('<span lang="zh-TW" data-l="zh-TW">Dodge &lt;blocks&gt; &amp; win</span>');
+    const fallback = renderLobby([game({ slug: 'example-game' })], [], opts);
+    expect(fallback).toContain('<span lang="zh-TW" data-l="zh-TW">Dodge &lt;blocks&gt; &amp; win</span>');
   });
-  it('escapes manifest text', () => expect(html).not.toContain('<blocks>'));
+  it('escapes manifest text', () => expect(renderLobby([game({ slug: 'example-game' })], [], opts)).not.toContain('<blocks>'));
   it('a time-scored game card reads its bestTime key and shows m:ss under "Best time"', () => {
     expect(html).toContain('data-best="best"');
     const timed = renderLobby([{ ...game(), scoreFormat: 'time' }], [], opts);
