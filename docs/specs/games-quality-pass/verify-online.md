@@ -149,3 +149,21 @@
     4. **Observed**: `canvas.getBoundingClientRect()` is `{ x: 227, y: -152, width: 390, height: 693 }` — top and bottom of the game screen are permanently clipped off-screen.
 - **Cold load**: **PASS** — `508 ms` desktop / `508 ms` mobile (`< 3s`), `0` audio files fetched before first user input.
 - **Best record / save survives reload**: **PASS** — `pixelSquad_save_0` and `pixelSquad_save_0:v1` written on slot start and survive reload.
+
+---
+
+## Re-verification after fix round 2
+
+- **Verified URL**: `https://games.kymistudio.tw/` (live production, read-only re-verification)
+- **Date**: `2026-12-14`
+- **Method**: Real Playwright Chromium against live production (`1280x720` desktop and `390x844` ↔ `844x390` mobile with `hasTouch: true, isMobile: true`), fresh browser contexts per test, plus visual screenshot inspection of all rotation and battle states.
+- **Overall Result**: **ALL 4 LIVE FAILS FIXED — 4/4 PASS + 3/3 SMOKE CHECKS PASS (`0` page errors, `0` console errors across all runs).**
+
+| # | Live Repro / Check | Result | Evidence |
+| --- | --- | --- | --- |
+| 1 | `/merge10/` corrupt `:v1` best score & mute fallback | **PASS** | Seeded `mathMerge10BestScore = "500"`, `mathMerge10BestScore:v1 = "corrupt-nan"`, `mathMerge10Muted = "true"`, `mathMerge10Muted:v1 = "not-a-bool"`, reloaded and started `#mode-endless`: HUD displayed `Best: 500` and `#hud-mute` displayed `🔇`. After scoring a 10-point merge (`Score: 10`), HUD remained `Best: 500` and `localStorage['mathMerge10BestScore']` remained `"500"` (not lowered or wiped). Also verified `mathMerge10Muted = "false"` + `mathMerge10Muted:v1 = "garbage"` falls back to `🔊`. `0` page/console errors. |
+| 2 | `/merge10x/` corrupt `:v1` best score (`4×4` & `5×5`) & mute fallback | **PASS** | Verified both `merge10xBestScore4` (`4×4`) and `merge10xBestScore5` (`5×5`) with original `"500"` and `:v1 = "corrupt-nan"`: after reload, HUD displayed `Best: 500` for both board sizes; after scoring a 10-point merge (`Score: 10`), HUD remained `Best: 500` and both original keys remained `"500"`. Verified `mathMerge10Muted = "true"` + `:v1 = "not-a-bool"` → `🔇` and `"false"` + `:v1 = "garbage"` → `🔊`. `0` page/console errors. |
+| 3 | `/pixel-squad/` mobile touch rotation (`390x844` → `844x390` → `390x844`) | **PASS** | Tested on both Title and mid-Battle (Stage 1-1 `廢城入口`, entered via touch taps) with `hasTouch: true, isMobile: true`: `390x844` canvas `{ x: 0, y: 75, w: 390, h: 693.3 }` → rotated to `844x390` canvas `{ x: 312, y: 0, w: 219.4, h: 390 }` (fully inside viewport, `0` overflow, no clipping) → rotated back to `390x844` canvas `{ x: 0, y: 75, w: 390, h: 693.3 }`. Visual screenshots confirmed the entire battle canvas, character portrait (`倖存者・輸出`), and bottom command menu (`自動`, `▶ 攻擊`, `技能`, `防禦`) remain completely visible in portrait, landscape, and back to portrait. `0` page/console errors. |
+| 4 | `/pixel-squad/` battle Pause → Restart & battle transitions | **PASS** | Re-ran the exact muted repro (mute SFX & Music on Title → Slot 1 → reload → Slot 1 → `世界地圖` → Stage 1-1 → `#battle-pause` → `重新開始` + 2s wait) and an unmuted stress flow (Base → World Map → Base → World Map → Stage 1-1 → Pause → Resume → Pause → Restart #1 → Pause → Restart #2 + 2s wait → Pause → Lobby): `0` page errors and `0` console errors (previous 10× `TypeError: Cannot set properties of null (setting 'volume')` is gone). |
+| 5 | Smoke checks: `/merge10/`, `/merge10x/`, `/pixel-squad/` | **PASS** | **All 3 pass**: `/merge10/` starts `#mode-endless`, scores `10`, persists `Best: 10` (`mathMerge10BestScore` & `:v1 = "10"`) across reload, pauses (`#endless-pause`), and returns to `https://games.kymistudio.tw/`; `/merge10x/` starts `4×4` (`2 個消除`), scores `10`, persists `Best: 10` (`merge10xBestScore4` & `:v1 = "10"`) across reload, pauses (`#hud-pause`), and returns to `https://games.kymistudio.tw/`; `/pixel-squad/` starts Slot 1, persists `pixelSquad_save_0` & `:v1` across reload, enters Battle, pauses (`#battle-pause`), resumes/restarts, and returns to `https://games.kymistudio.tw/`. |
+
