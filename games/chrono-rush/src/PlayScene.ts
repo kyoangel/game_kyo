@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { addButton, ensureTextures, getKit, type Fx, type GameInput, type Kit } from '@gf/game-kit';
+import { addButton, ensureTextures, fitScale, getKit, type Fx, type GameInput, type Kit } from '@gf/game-kit';
 import { ensureBiomeTile, ensureExtraArt } from './art.ts';
 import { addRpgButton, drawRpgPanel } from './rpgUi.ts';
 import { BALANCE, diagnoseDefeat, FEATURES, medalForTimeLeft } from './balance.ts';
@@ -904,14 +904,14 @@ export class PlayScene extends Phaser.Scene {
     void muteBtn;
 
     this.timerBadge = this.add
-      .rectangle(width / 2, barH / 2, m ? 220 : 196, m ? 72 : 64, 0x1e1b4b, 0.96)
+      .rectangle(width / 2, barH / 2, m ? 220 : 196, barH - 12, 0x1e1b4b, 0.96)
       .setStrokeStyle(4, 0xfacc15)
       .setScrollFactor(0)
       .setDepth(101);
     this.timerText = this.add
-      .text(width / 2, barH / 2, '30.0', {
+      .text(width / 2, barH / 2 - 11, '30.0', {
         fontFamily: font,
-        fontSize: m ? '48px' : '42px',
+        fontSize: m ? '43px' : '38px',
         fontStyle: 'bold',
         color: '#facc15',
         stroke: '#09050f',
@@ -922,9 +922,9 @@ export class PlayScene extends Phaser.Scene {
       .setDepth(102);
 
     this.pausedBanner = this.add
-      .text(width / 2, barH + 14, '', {
+      .text(width / 2, barH * 0.8, '', {
         fontFamily: font,
-        fontSize: m ? '21px' : '18px',
+        fontSize: m ? '16px' : '14px',
         fontStyle: 'bold',
         color: '#38bdf8',
         stroke: '#09050f',
@@ -962,8 +962,8 @@ export class PlayScene extends Phaser.Scene {
       .setDepth(102);
 
     // Sleek bottom-center Horizontal Realm Progress Bar (Oakvale -> Villages -> Demon Castle)
+    const rw = 360;
     if (!this.isBossRush) {
-      const rw = 360;
       const rx = width / 2;
       const ry = height - 28;
       const barItems: Phaser.GameObjects.GameObject[] = [
@@ -1014,19 +1014,28 @@ export class PlayScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(102);
 
+    const hintX = 24;
+    const progressLeft = width / 2 - (rw + 28) / 2;
     this.controlsHintText = this.add
-      .text(24, height - 28, m ? this.kit.t('touchControlsHint') : 'WASD: Move  •  SPACE: Dash  •  ESC: Pause', {
+      .text(hintX, height - 12, this.controlsHint(), {
         fontFamily: font,
-        fontSize: '16px',
+        fontSize: m ? '20px' : '16px',
         fontStyle: 'bold',
         color: '#cbd5e1',
         stroke: '#09050f',
         strokeThickness: 3,
+        wordWrap: { width: progressLeft - hintX - 16 },
       })
-      .setOrigin(0, 0.5)
+      .setOrigin(0, 1)
       .setScrollFactor(0)
       .setDepth(101)
       .setAlpha(0.9);
+  }
+
+  private controlsHint(): string {
+    const touch = window.matchMedia('(pointer: coarse)').matches;
+    if (this.mode === 'boss') return this.kit.t(touch ? 'touchBossControlsHint' : 'bossControls');
+    return this.kit.t(touch ? 'touchControlsHint' : 'controlsHint');
   }
 
   private syncMusicIntensity(): void {
@@ -1457,7 +1466,7 @@ export class PlayScene extends Phaser.Scene {
       this.arenaComboText.setText(`🔥 ${this.arenaCombo} COMBO  •  NEXT ${nextMult.toFixed(1)}x DMG`);
     }
 
-    this.controlsHintText.setText(this.kit.t(this.isMobile ? 'touchControlsHint' : 'bossControls'));
+    this.controlsHintText.setText(this.controlsHint());
     if (!this.isBossRush && this.meta.loop <= 2) {
       this.showOnboardingTip(this.kit.t('onboard.boss'));
     }
@@ -1486,7 +1495,7 @@ export class PlayScene extends Phaser.Scene {
     this.mode = 'overworld';
     this.castleReentryCooldown = 1.6;
     this.heroSprite.setPosition(CASTLE_POS.x - 120, CASTLE_POS.y);
-    this.controlsHintText.setText(this.kit.t(this.isMobile ? 'touchControlsHint' : 'controlsHint'));
+    this.controlsHintText.setText(this.controlsHint());
     this.kit.audio.sfx('click');
     this.syncMusicIntensity();
   }
@@ -3937,8 +3946,9 @@ export class PlayScene extends Phaser.Scene {
           ? ''
           : villageClockRunning
             ? this.kit.t('goddessVillageClock')
-            : 'TIME PAUSED',
+            : this.kit.t('villageClockPaused'),
     );
+    this.pausedBanner.setScale(fitScale(this.pausedBanner.width, this.timerBadge.width - 14));
 
     const readyForBoss = canEasilyBeatBoss(this.hero, this.bossHp, this.bossSpec);
     if (readyForBoss && !this.bossReadyAlerted && this.mode === 'overworld') {

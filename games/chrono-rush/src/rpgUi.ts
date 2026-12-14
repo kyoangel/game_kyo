@@ -205,7 +205,9 @@ export function addRpgButton(
     txt.setX(textOffsetX - totalW / 2 + iconW + gap + txt.width / 2);
   }
 
-  const hit = scene.add.zone(0, 0, w, h).setInteractive({ useHandCursor: !disabled });
+  const hit = scene.add.zone(0, 0, w, h)
+    .setScrollFactor(container.scrollFactorX, container.scrollFactorY)
+    .setInteractive({ useHandCursor: !disabled });
   container.add(hit);
 
   hit.on('pointerover', () => {
