@@ -1,3 +1,4 @@
+import { storage, readObject } from "./storage";
 import { type GameGrid } from "./grid";
 
 // ── Public types ──────────────────────────────────────────────────────────────
@@ -79,18 +80,15 @@ const EMPTY_STATS: GameStats = {
 };
 
 function loadUnlocked(): Record<string, number> {
-  try { return JSON.parse(localStorage.getItem(TROPHY_KEY) ?? "{}") as Record<string, number>; }
-  catch { return {}; }
+  return readObject(TROPHY_KEY) as Record<string, number>;
 }
 
 function loadStats(): GameStats {
-  try {
-    return { ...EMPTY_STATS, ...(JSON.parse(localStorage.getItem(STATS_KEY) ?? "{}") as Partial<GameStats>) };
-  } catch { return { ...EMPTY_STATS }; }
+  return { ...EMPTY_STATS, ...readObject(STATS_KEY) } as GameStats;
 }
 
 function saveStats(stats: GameStats): void {
-  localStorage.setItem(STATS_KEY, JSON.stringify(stats));
+  storage.setItem(STATS_KEY, JSON.stringify(stats));
 }
 
 // ── Grid helpers ──────────────────────────────────────────────────────────────
@@ -236,7 +234,7 @@ export function checkTrophies(event: TrophyCheckEvent): string[] {
     }
   }
 
-  if (newlyUnlocked.length > 0) localStorage.setItem(TROPHY_KEY, JSON.stringify(unlocked));
+  if (newlyUnlocked.length > 0) storage.setItem(TROPHY_KEY, JSON.stringify(unlocked));
   return newlyUnlocked;
 }
 

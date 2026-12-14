@@ -49,7 +49,10 @@ export const ADV_BOARD_MIN = 200;
 
 /** Square board size so that the whole adventure screen fits the viewport (iPhone 390x844 -> 366). */
 export function boardPixelSize(viewportWidth: number, viewportHeight: number): number {
-  const size = Math.min(viewportWidth - ADV_SIDE_MARGIN, viewportHeight - ADV_CHROME_HEIGHT, ADV_BOARD_MAX);
+  const shortLandscape = viewportWidth >= 600 && viewportHeight <= 540 && viewportWidth > viewportHeight;
+  const width = viewportWidth - (shortLandscape ? 324 : ADV_SIDE_MARGIN);
+  const height = viewportHeight - (shortLandscape ? 16 : ADV_CHROME_HEIGHT);
+  const size = Math.min(width, height, ADV_BOARD_MAX);
   return Math.max(ADV_BOARD_MIN, Math.floor(size));
 }
 

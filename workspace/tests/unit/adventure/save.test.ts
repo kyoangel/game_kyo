@@ -78,19 +78,19 @@ describe("saveRun / loadRun / clearRun", () => {
     expect(() => saveRun(memoryStore({}, true), busyRun())).not.toThrow();
   });
 
-  it("corrupt data is discarded: loadRun returns null and removes the key", () => {
+  it("an unreadable save is preserved for recovery", () => {
     const bad = ["", "{", "null", "[]", "42", '"x"', "{\"version\":1}", '{"version":99,"run":{}}'];
     bad.forEach((raw) => {
       const store = memoryStore({ [RUN_SAVE_KEY]: raw });
       expect(loadRun(store)).toBeNull();
-      expect(store.data[RUN_SAVE_KEY]).toBeUndefined();
+      expect(store.data[RUN_SAVE_KEY]).toBe(raw);
     });
   });
 
-  it("a version mismatch discards the save", () => {
+  it("an unknown version remains stored", () => {
     const store = memoryStore({ [RUN_SAVE_KEY]: JSON.stringify({ version: RUN_SAVE_VERSION + 1, run: busyRun() }) });
     expect(loadRun(store)).toBeNull();
-    expect(store.data[RUN_SAVE_KEY]).toBeUndefined();
+    expect(store.data[RUN_SAVE_KEY]).toBeDefined();
   });
 
   it("a store whose getItem throws reads as no save", () => {

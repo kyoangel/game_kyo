@@ -59,7 +59,15 @@ export function getAdventureTrophy(id: string): AdventureTrophyDef | undefined {
 /** trophy id -> unlock timestamp. Corrupt storage reads as "nothing unlocked". */
 export function loadAdventureTrophies(store: KeyValueStore): Record<string, number> {
   try {
-    const parsed: unknown = JSON.parse(store.getItem(ADVENTURE_TROPHY_KEY) ?? "{}");
+    const raw = store.readItem
+      ? store.readItem(ADVENTURE_TROPHY_KEY, (candidate) => {
+        try {
+          const value: unknown = JSON.parse(candidate);
+          return value !== null && typeof value === "object" && !Array.isArray(value);
+        } catch { return false; }
+      })
+      : store.getItem(ADVENTURE_TROPHY_KEY);
+    const parsed: unknown = JSON.parse(raw ?? "{}");
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
     const result: Record<string, number> = {};
     Object.entries(parsed).forEach(([id, at]) => {

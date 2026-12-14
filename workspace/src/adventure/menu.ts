@@ -41,7 +41,7 @@ export function initMenu(deps: MenuDeps): Menu {
     adventure.hide();
     setScreen("menu");
     endlessHomeEl.hidden = true;
-    const saved = loadRun(store); // an invalid save is deleted here and reads as "no save"
+    const saved = loadRun(store);
     continueEl.hidden = saved === null;
     if (saved) continueInfoEl.textContent = continueSummary(saved);
     menuEl.hidden = false;

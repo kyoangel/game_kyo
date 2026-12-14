@@ -59,6 +59,7 @@
     }
     #hud-buttons {
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
       width: 100%;
@@ -599,8 +600,16 @@
       display: flex; align-items: center; justify-content: center;
       font-family: sans-serif; color: #e5e7eb;
     }
-    #mode-menu-card { width: min(340px, 88vw); display: flex; flex-direction: column; gap: 12px; text-align: center; }
+    #mode-menu-card { max-height: 100%; overflow: auto; width: min(340px, 88vw); display: flex; flex-direction: column; gap: 12px; text-align: center; }
     #mode-menu-card h1 { margin: 0; font-size: 30px; color: #fde047; letter-spacing: 0.02em; }
+    #control-guide { color: #dbeafe; font-size: 14px; }
+    #control-guide summary { cursor: pointer; }
+    #control-guide p { margin: 4px 0; }
+    #pause-menu { width: min(280px, 85vw); background: #1f2937; color: #f9fafb; border: 1px solid #64748b; border-radius: 12px; }
+    #pause-menu::backdrop { background: #0009; }
+    #pause-menu button { display: block; width: 100%; margin-top: 8px; }
+    #endless-pause { position: fixed; top: max(6px, env(safe-area-inset-top)); right: max(6px, env(safe-area-inset-right)); z-index: 40; }
+    body:not([data-screen="endless"]) #endless-pause { display: none; }
     #mode-menu-sub { margin: 0 0 12px; font-size: 14px; color: #9ca3af; }
     .lobby-link { display: grid; min-height: 44px; place-items: center; color: #bfdbfe; font-size: 14px; }
     .mm-btn {
@@ -616,6 +625,17 @@
       width: 100%; max-width: 460px; box-sizing: border-box; padding: 6px 12px;
       display: flex; flex-direction: column; gap: 6px; font-family: sans-serif; color: #e5e7eb;
       position: relative;
+    }
+    @media (orientation: landscape) and (min-width: 600px) and (max-height: 540px) {
+      #adv-screen {
+        max-width: 800px;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: start;
+        column-gap: 12px;
+      }
+      #adv-screen > :not(#adv-board-wrap) { grid-column: 2; }
+      #adv-board-wrap { grid-area: 1 / 1 / span 7 / 2; align-self: center; }
     }
     #adv-top { display: flex; align-items: center; gap: 8px; }
     .adv-icon-btn {
@@ -845,11 +865,18 @@
       </div>
     </div>
   </div>
+  <dialog id="pause-menu" aria-label="暫停">
+    <form method="dialog"><button class="mm-btn" autofocus>繼續</button></form>
+    <button class="mm-btn" type="button" data-restart>重新開始</button>
+    <a class="lobby-link" href="../">返回遊戲大廳</a>
+  </dialog>
+  <button id="endless-pause" class="adv-icon-btn" data-pause aria-label="暫停">⏸</button>
   <button id="endless-home" aria-label="回首頁" hidden>🏠</button>
   <div id="mode-menu" hidden>
     <div id="mode-menu-card">
       <h1>Math Merge 10</h1>
       <p id="mode-menu-sub">湊 10，施展魔法</p>
+      <details id="control-guide"><summary>操作提示</summary><p></p></details>
       <button id="mode-adventure" class="mm-btn mm-primary">⚔ 冒險<small>回合制戰鬥 · 魔法師對決怪物</small></button>
       <button id="mode-continue" class="mm-btn" hidden>▶ 繼續冒險<small id="mode-continue-info"></small></button>
       <button id="mode-endless" class="mm-btn">🎯 修練<small>無盡模式 · 挑戰最高分</small></button>
@@ -864,6 +891,7 @@
         <div id="adv-stage"></div>
         <div id="adv-progress"></div>
       </div>
+      <button class="adv-icon-btn" data-pause aria-label="暫停">⏸</button>
       <button id="adv-mute" class="adv-icon-btn" aria-label="靜音">🔊</button>
     </div>
     <div id="adv-enemy-card">
@@ -906,6 +934,7 @@
     <div class="adv-modal-card">
       <h3 id="adv-offers-title"></h3>
       <div id="adv-offers-list"></div>
+      <button class="mm-link" type="button" data-pause>暫停</button>
       <button id="adv-offers-home" class="mm-link" type="button">回首頁</button>
     </div>
   </div>
@@ -917,6 +946,7 @@
       <div class="adv-result-buttons">
         <button id="adv-result-again" class="mm-btn mm-primary">再來一次</button>
         <button id="adv-result-home" class="mm-btn">回首頁</button>
+        <a class="lobby-link" href="../">返回遊戲大廳</a>
       </div>
     </div>
   </div>

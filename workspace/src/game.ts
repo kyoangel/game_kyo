@@ -1,3 +1,5 @@
+import { storage, readObject } from "./storage";
+import { isPaused } from "./flow";
 import {
   createInitialState,
   slide,
@@ -38,7 +40,8 @@ const PALETTE_KEY = "mathMerge10Palette";
 const POWERUP_KEY = "mathMerge10Powerups";
 const PLAY_COUNT_KEY = "mathMerge10PlayCount";
 const LIFETIME_ELIM_KEY = "mathMerge10LifetimeElim";
-const HUD_HEIGHT = 64;
+const HUD_HEIGHT = 80;
+const WRAPPED_HUD_HEIGHT = 132;
 const CANVAS_PADDING = 16;
 const CANVAS_MAX = 500;
 
@@ -103,25 +106,21 @@ function updateHudScore(): void {
 }
 
 function loadBestScore(): number {
-  const value = Number(localStorage.getItem(BEST_SCORE_KEY));
+  const value = Number(storage.getItem(BEST_SCORE_KEY));
   return Number.isFinite(value) ? value : 0;
 }
 
 function loadPalette(): PaletteId {
-  const stored = localStorage.getItem(PALETTE_KEY);
+  const stored = storage.getItem(PALETTE_KEY);
   return isPaletteId(stored) ? stored : PALETTE_ORDER[0];
 }
 
 function loadPowerups(): PowerupState {
-  try {
-    const raw = localStorage.getItem(POWERUP_KEY);
-    if (raw) return { ...emptyPowerups(), ...JSON.parse(raw) };
-  } catch { /* ignore */ }
-  return emptyPowerups();
+  return { ...emptyPowerups(), ...readObject(POWERUP_KEY) } as PowerupState;
 }
 
 function savePowerups(): void {
-  localStorage.setItem(POWERUP_KEY, JSON.stringify(powerups));
+  storage.setItem(POWERUP_KEY, JSON.stringify(powerups));
 }
 
 const POWERUP_UNLOCK_TIPS: Record<PowerupId, string> = {
@@ -221,11 +220,11 @@ function applyBomb(row: number, col: number): void {
 }
 
 function loadPlayCount(): number {
-  return parseInt(localStorage.getItem(PLAY_COUNT_KEY) ?? "0", 10);
+  return parseInt(storage.getItem(PLAY_COUNT_KEY) ?? "0", 10);
 }
 
 function loadLifetimeElim(): number {
-  return parseInt(localStorage.getItem(LIFETIME_ELIM_KEY) ?? "0", 10);
+  return parseInt(storage.getItem(LIFETIME_ELIM_KEY) ?? "0", 10);
 }
 
 // Present only inside the Capacitor-wrapped iOS app (see index.html), never on web.
@@ -241,7 +240,7 @@ function reportBestScoreToGameCenter(score: number): void {
 function updateBestScore(score: number): void {
   if (score <= bestScore) return;
   bestScore = score;
-  localStorage.setItem(BEST_SCORE_KEY, String(bestScore));
+  storage.setItem(BEST_SCORE_KEY, String(bestScore));
   reportBestScoreToGameCenter(bestScore);
 }
 
@@ -423,7 +422,7 @@ function startAnimationLoop(): void {
 function handleKeydown(event: KeyboardEvent): void {
   const direction = KEY_TO_DIRECTION[event.key];
   if (!direction) return;
-  if (getScreen() !== "endless") return; // the menu or the adventure screen is showing
+  if (getScreen() !== "endless" || isPaused()) return; // the menu or the adventure screen is showing
 
   if (isGameOver(state.grid)) return;
   if (board.isEliminating) return;
@@ -460,7 +459,7 @@ function handleKeydown(event: KeyboardEvent): void {
   if (eliminatedPairs.length > 0) {
     const oldElim = loadLifetimeElim();
     const newElim = oldElim + eliminatedPairs.length;
-    localStorage.setItem(LIFETIME_ELIM_KEY, String(newElim));
+    storage.setItem(LIFETIME_ELIM_KEY, String(newElim));
     const bombs = computeEliminationAward(oldElim, newElim);
     if (bombs > 0) {
       powerups.bomb += bombs;
@@ -537,7 +536,7 @@ window.addEventListener("keydown", handleKeydown);
 
 paletteToggleEl.addEventListener("click", () => {
   currentPalette = nextPalette(currentPalette);
-  localStorage.setItem(PALETTE_KEY, currentPalette);
+  storage.setItem(PALETTE_KEY, currentPalette);
   render();
 });
 
@@ -607,7 +606,7 @@ canvas.addEventListener(
 );
 
 canvas.addEventListener("click", (e) => {
-  if (activePowerup === null) return;
+  if (activePowerup === null || isPaused()) return;
   const rect = canvas.getBoundingClientRect();
   const cs = canvas.width / GRID_SIZE;
   const col = Math.floor((e.clientX - rect.left) / cs);
@@ -628,11 +627,9 @@ canvas.addEventListener("click", (e) => {
 
 // ── Responsive resize ─────────────────────────────────────────────────────────
 function resizeCanvas(): void {
-  const available = Math.min(
-    window.innerWidth - CANVAS_PADDING,
-    window.innerHeight - HUD_HEIGHT - CANVAS_PADDING,
-  );
-  const size = Math.min(available, CANVAS_MAX);
+  const available = Math.min(window.innerWidth - CANVAS_PADDING, window.innerHeight - HUD_HEIGHT - CANVAS_PADDING);
+  const hudHeight = available < 420 ? WRAPPED_HUD_HEIGHT : HUD_HEIGHT;
+  const size = Math.max(1, Math.min(available, window.innerHeight - hudHeight - CANVAS_PADDING, CANVAS_MAX));
   canvas.width = size;
   canvas.height = size;
   render();
@@ -642,6 +639,9 @@ window.addEventListener("resize", resizeCanvas);
 
 function setState(newState: GameState): void {
   state = newState;
+  activePowerup = null;
+  touchStart = null;
+  canvas.style.outline = "";
   board.reset();
   spawnPending = false;
   trophyToastQueue.length = 0;
@@ -655,7 +655,7 @@ function setState(newState: GameState): void {
 
   if (newState.score === 0) {
     const newCount = loadPlayCount() + 1;
-    localStorage.setItem(PLAY_COUNT_KEY, String(newCount));
+    storage.setItem(PLAY_COUNT_KEY, String(newCount));
     const award = computePlayCountAward(newCount);
     if (award) {
       powerups[award]++;
@@ -667,9 +667,11 @@ function setState(newState: GameState): void {
   render();
 }
 
-playAgainEl.addEventListener("click", () => {
+export function restartEndless(): void {
   setState(createInitialState(GRID_SIZE, rng));
-});
+}
+
+playAgainEl.addEventListener("click", restartEndless);
 
 (window as unknown as { __getGameState: () => GameState }).__getGameState = () => state;
 
@@ -689,7 +691,7 @@ playAgainEl.addEventListener("click", () => {
 };
 
 (window as unknown as { __setLifetimeElim: (n: number) => void }).__setLifetimeElim = (n) => {
-  localStorage.setItem(LIFETIME_ELIM_KEY, String(n));
+  storage.setItem(LIFETIME_ELIM_KEY, String(n));
 };
 
 updateMuteButton();

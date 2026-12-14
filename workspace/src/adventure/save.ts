@@ -1,8 +1,8 @@
 /**
  * Saving and loading a run (spec 6.1). The whole `RunState` is stored as JSON
  * under `mathMerge10AdventureRun` with a version number. Anything that does not
- * validate (bad JSON, wrong version, impossible values) is thrown away and
- * reported as "no save"; loading never throws. A finished run (victory or
+ * validate (bad JSON, wrong version, impossible values) is left in storage
+ * for recovery; loading never throws. A finished run (victory or
  * defeat) is not worth resuming, so saving one deletes the save instead.
  */
 import { STONE } from "../grid";
@@ -243,19 +243,18 @@ export function saveRun(store: KeyValueStore, run: RunState): void {
   }
 }
 
-/** The saved run, or null. A save that fails validation is deleted so it cannot trip the next launch. */
+/** Return a resumable run without changing any saved data. */
 export function loadRun(store: KeyValueStore): RunState | null {
-  let raw: string | null = null;
+  const activeRun = (raw: string | null): RunState | null => {
+    const run = parseRun(raw);
+    return run && run.phase !== "victory" && run.phase !== "defeat" ? run : null;
+  };
   try {
-    raw = store.getItem(RUN_SAVE_KEY);
+    const raw = store.readItem
+      ? store.readItem(RUN_SAVE_KEY, (candidate) => activeRun(candidate) !== null)
+      : store.getItem(RUN_SAVE_KEY);
+    return activeRun(raw);
   } catch {
     return null;
   }
-  if (raw === null) return null;
-  const run = parseRun(raw);
-  if (!run || run.phase === "victory" || run.phase === "defeat") {
-    clearRun(store); // invalid, or a finished run that is not worth resuming
-    return null;
-  }
-  return run;
 }

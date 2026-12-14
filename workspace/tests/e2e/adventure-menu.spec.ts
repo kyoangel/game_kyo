@@ -105,7 +105,7 @@ test("🏠 from a battle goes to the menu, which then offers 繼續冒險; conti
   expect(await getRun(page)).toEqual(before);
 });
 
-test("a corrupt save is discarded: no 繼續冒險, no crash, and the key is cleaned up", async ({ page }) => {
+test("an unreadable save is preserved without offering Continue", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("./");
@@ -113,7 +113,7 @@ test("a corrupt save is discarded: no 繼續冒險, no crash, and the key is cle
   await page.reload();
   await expect(page.locator("#mode-menu")).toBeVisible();
   await expect(page.locator("#mode-continue")).toBeHidden();
-  expect(await page.evaluate(() => localStorage.getItem("mathMerge10AdventureRun"))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem("mathMerge10AdventureRun"))).toContain('"phase":"battle"');
   await page.evaluate(() => localStorage.setItem("mathMerge10AdventureRun", "not json at all"));
   await page.reload();
   await expect(page.locator("#mode-continue")).toBeHidden();

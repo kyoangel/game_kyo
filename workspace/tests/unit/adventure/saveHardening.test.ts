@@ -115,13 +115,13 @@ describe("offers vs run state (finding 3)", () => {
 });
 
 describe("loadRun on finished runs (finding 4)", () => {
-  it("returns null and clears the key for victory and defeat saves", () => {
+  it("returns null for victory and defeat saves without modifying them", () => {
     const defeat = runInBattle(gridWith([[1]]), { status: "defeat", heroHp: 0 }, { phase: "defeat", heroHp: 0 });
     const victory = runInBattle(gridWith([[1]]), { status: "victory", enemyHp: 0 }, { phase: "victory" }, LAST);
     [defeat, victory].forEach((run) => {
       const store = memoryStore({ [RUN_SAVE_KEY]: serializeRun(run) });
       expect(loadRun(store)).toBeNull();
-      expect(store.data[RUN_SAVE_KEY]).toBeUndefined();
+      expect(store.data[RUN_SAVE_KEY]).toBe(serializeRun(run));
     });
   });
 });

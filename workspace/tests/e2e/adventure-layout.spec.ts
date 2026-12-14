@@ -58,3 +58,16 @@ for (const phone of PHONES) {
     });
   });
 }
+
+test("a rotated phone fits the battle board and spell controls side by side", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await startAdventure(page, 1);
+  await pickOffer(page, 0);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect.poll(async () => {
+    const board = (await page.locator("#adv-board").boundingBox())!;
+    const spells = (await page.locator("#adv-spells").boundingBox())!;
+    return board.height >= 300 && board.y + board.height <= 390
+      && spells.y + spells.height <= 390 && spells.x >= board.x + board.width;
+  }).toBe(true);
+});

@@ -1,3 +1,4 @@
+import { isPaused } from "../flow";
 /**
  * The adventure screen (spec 9.3 `view.ts`): wires the pure run/battle layer
  * to the DOM and to the shared `BoardRenderer`. All rules live in run.ts and
@@ -547,7 +548,7 @@ export function createAdventureView(deps: AdventureViewDeps): AdventureView {
 
   window.addEventListener("keydown", (event) => {
     const direction = KEY_TO_DIRECTION[event.key];
-    if (!direction || !active) return;
+    if (!direction || !active || isPaused()) return;
     event.preventDefault();
     onDirection(direction);
   });
