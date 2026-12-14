@@ -89,4 +89,37 @@ test.describe('Pixel Squad on a touch screen', () => {
     await expect(menu).toBeHidden();
     await expect(pauseButton).toBeVisible();
   });
+
+  test('refits the canvas inside the viewport on portrait to landscape rotation and back', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await page.goto('/pixel-squad/?e2e=1');
+    await expect(page.getByRole('button', { name: '暫停' })).toBeVisible();
+    await page.waitForTimeout(300);
+
+    const readRect = () => page.locator('canvas').evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+    });
+
+    await expect.poll(async () => {
+      const r = await readRect();
+      return r.left >= 0 && r.top >= 0 && r.right <= 391 && r.bottom <= 845;
+    }).toBe(true);
+
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect.poll(async () => {
+      const r = await readRect();
+      return r.left >= 0 && r.top >= 0 && r.right <= 845 && r.bottom <= 391 && r.height <= 391 && r.height > 300;
+    }).toBe(true);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(async () => {
+      const r = await readRect();
+      return r.left >= 0 && r.top >= 0 && r.right <= 391 && r.bottom <= 845 && r.width >= 380;
+    }).toBe(true);
+
+    expect(errors).toEqual([]);
+  });
 });

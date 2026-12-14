@@ -298,3 +298,156 @@ describe('getMusic', () => {
     expect(first).toBe(second);
   });
 });
+
+class StrictPhaserLikeSound {
+  key: string;
+  loop: boolean;
+  private _volume: number;
+  currentConfig: { volume: number } | null;
+  manager: unknown = {};
+  pendingRemove = false;
+  destroyed = false;
+  volumeWrites = 0;
+  private listeners = new Map<string, Set<() => void>>();
+
+  constructor(key: string, config: { loop?: boolean; volume?: number } = {}) {
+    this.key = key;
+    this.loop = !!config.loop;
+    this._volume = config.volume ?? 1;
+    this.currentConfig = { volume: this._volume };
+  }
+
+  get volume(): number {
+    if (!this.currentConfig) {
+      throw new TypeError("Cannot read properties of null (reading 'gain')");
+    }
+    return this._volume;
+  }
+
+  set volume(value: number) {
+    this.volumeWrites += 1;
+    if (!this.currentConfig) {
+      throw new TypeError("Cannot set properties of null (setting 'volume')");
+    }
+    this.currentConfig.volume = value;
+    this._volume = value;
+  }
+
+  once(event: string, fn: () => void): void {
+    const set = this.listeners.get(event) ?? new Set();
+    set.add(fn);
+    this.listeners.set(event, set);
+  }
+
+  off(event: string, fn: () => void): void {
+    this.listeners.get(event)?.delete(fn);
+  }
+
+  private emit(event: string): void {
+    const set = this.listeners.get(event);
+    if (!set) return;
+    this.listeners.delete(event);
+    set.forEach((fn) => fn());
+  }
+
+  play(): void {}
+
+  stop(): void {
+    this.emit('stop');
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    this.pendingRemove = true;
+    this.currentConfig = null;
+    this.manager = null;
+    this.emit('destroy');
+  }
+}
+
+describe('MusicManager crossfade lifecycle safety', () => {
+  it('does not throw when the fading-out sound is destroyed mid-crossfade', () => {
+    vi.useFakeTimers();
+    const added: StrictPhaserLikeSound[] = [];
+    const sound = {
+      add: (key: string, config?: { loop?: boolean; volume?: number }) => {
+        const s = new StrictPhaserLikeSound(key, config);
+        added.push(s);
+        return s;
+      },
+    };
+    const manager = new MusicManager(sound as never);
+
+    manager.playTrack(MUSIC_KEYS.theme);
+    manager.playTrack(MUSIC_KEYS.battle);
+
+    vi.advanceTimersByTime(MUSIC_FADE_MS / 5);
+    added[0].destroy();
+
+    expect(() => vi.advanceTimersByTime(MUSIC_FADE_MS * 2)).not.toThrow();
+    expect(added[1].volume).toBeCloseTo(MUSIC_VOLUME, 5);
+  });
+
+  it('clears the crossfade interval when the new sound is stopped or destroyed', () => {
+    vi.useFakeTimers();
+    const added: StrictPhaserLikeSound[] = [];
+    const sound = {
+      add: (key: string, config?: { loop?: boolean; volume?: number }) => {
+        const s = new StrictPhaserLikeSound(key, config);
+        added.push(s);
+        return s;
+      },
+    };
+    const manager = new MusicManager(sound as never);
+
+    manager.playTrack(MUSIC_KEYS.theme);
+    manager.playTrack(MUSIC_KEYS.battle);
+
+    vi.advanceTimersByTime(MUSIC_FADE_MS / 5);
+    added[1].destroy();
+    const writesAfterDestroy = added[1].volumeWrites;
+
+    expect(() => vi.advanceTimersByTime(MUSIC_FADE_MS * 2)).not.toThrow();
+    expect(added[1].volumeWrites).toBe(writesAfterDestroy);
+  });
+
+  it('cancels prior crossfade timeout and interval on rapid track replacement without throwing', () => {
+    vi.useFakeTimers();
+    const added: StrictPhaserLikeSound[] = [];
+    const sound = {
+      add: (key: string, config?: { loop?: boolean; volume?: number }) => {
+        const s = new StrictPhaserLikeSound(key, config);
+        added.push(s);
+        return s;
+      },
+    };
+    const manager = new MusicManager(sound as never);
+
+    manager.playTrack(MUSIC_KEYS.title);
+    manager.playTrack(MUSIC_KEYS.theme);
+    vi.advanceTimersByTime(MUSIC_FADE_MS / 2);
+    manager.playTrack(MUSIC_KEYS.battle);
+
+    expect(() => vi.advanceTimersByTime(MUSIC_FADE_MS * 2)).not.toThrow();
+    expect(added[0].destroyed).toBe(true);
+    expect(added[1].destroyed).toBe(true);
+    expect(added[2].destroyed).toBe(false);
+    expect(added[2].volume).toBeCloseTo(MUSIC_VOLUME, 5);
+  });
+
+  it('does not throw in toggleMute if currentSound was destroyed externally', () => {
+    const added: StrictPhaserLikeSound[] = [];
+    const sound = {
+      add: (key: string, config?: { loop?: boolean; volume?: number }) => {
+        const s = new StrictPhaserLikeSound(key, config);
+        added.push(s);
+        return s;
+      },
+    };
+    const manager = new MusicManager(sound as never);
+    manager.playTrack(MUSIC_KEYS.battle);
+    added[0].destroy();
+
+    expect(() => manager.toggleMute()).not.toThrow();
+  });
+});

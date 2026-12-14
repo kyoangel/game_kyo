@@ -26,6 +26,22 @@ const config: Phaser.Types.Core.GameConfig = {
 };
 
 const game = new Phaser.Game(config);
+const refit = () => {
+  if (!game.isBooted) return;
+  game.scale.getParentBounds();
+  game.scale.refresh();
+};
+let refitFrame = 0;
+const scheduleRefit = () => {
+  refit();
+  cancelAnimationFrame(refitFrame);
+  refitFrame = requestAnimationFrame(refit);
+};
+window.addEventListener('resize', scheduleRefit);
+window.addEventListener('orientationchange', scheduleRefit);
+screen.orientation?.addEventListener('change', scheduleRefit);
+window.visualViewport?.addEventListener('resize', scheduleRefit);
+
 const loadAudio = () => {
   window.removeEventListener('pointerdown', loadAudio);
   window.removeEventListener('keydown', loadAudio);

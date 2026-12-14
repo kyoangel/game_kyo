@@ -10,6 +10,51 @@ interface FadableSound {
   play(): void;
   stop(): void;
   destroy(): void;
+  once?: (event: string, fn: () => void) => void;
+  off?: (event: string, fn: () => void) => void;
+  pendingRemove?: boolean;
+  manager?: unknown;
+  currentConfig?: unknown;
+}
+
+function isUsable(sound: FadableSound | undefined): sound is FadableSound {
+  if (!sound || sound.pendingRemove) return false;
+  if ('currentConfig' in sound && sound.currentConfig === null) return false;
+  if ('manager' in sound && sound.manager === null) return false;
+  return true;
+}
+
+function setSoundVolume(sound: FadableSound | undefined, volume: number): boolean {
+  if (!isUsable(sound)) return false;
+  try {
+    sound.volume = volume;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function getSoundVolume(sound: FadableSound | undefined): number {
+  if (!isUsable(sound)) return 0;
+  try {
+    return sound.volume;
+  } catch {
+    return 0;
+  }
+}
+
+function disposeSound(sound: FadableSound | undefined): void {
+  if (!sound) return;
+  try {
+    if (isUsable(sound)) sound.stop();
+  } catch {
+    // Ignore already-stopped sounds.
+  }
+  try {
+    if (isUsable(sound)) sound.destroy();
+  } catch {
+    // Ignore already-destroyed sounds.
+  }
 }
 
 export class MusicManager {
@@ -18,7 +63,10 @@ export class MusicManager {
   private requestedKey?: MusicKey;
   private currentKey?: MusicKey;
   private currentSound?: FadableSound;
+  private fadingOutSound?: FadableSound;
   private fadeInterval?: ReturnType<typeof setInterval>;
+  private fadeTimeout?: ReturnType<typeof setTimeout>;
+  private fadeCleanup?: () => void;
 
   constructor(sound: Phaser.Sound.BaseSoundManager) {
     this.sound = sound;
@@ -36,7 +84,7 @@ export class MusicManager {
   playTrack(key: MusicKey): void {
     this.requestedKey = key;
     if (this.sound.game && !this.sound.game.cache.audio.exists(key)) return;
-    if (key === this.currentKey && this.currentSound) {
+    if (key === this.currentKey && isUsable(this.currentSound)) {
       return;
     }
 
@@ -51,12 +99,14 @@ export class MusicManager {
       return;
     }
 
+    this.clearFade(true);
+
     const oldSound = this.currentSound;
     this.currentSound = newSound;
     this.currentKey = key;
 
-    if (!oldSound) {
-      newSound.volume = targetVolume;
+    if (!isUsable(oldSound)) {
+      setSoundVolume(newSound, targetVolume);
       return;
     }
 
@@ -67,36 +117,86 @@ export class MusicManager {
     if (this.requestedKey) this.playTrack(this.requestedKey);
   }
 
-  private crossfade(oldSound: FadableSound, newSound: FadableSound, targetVolume: number): void {
-    if (this.fadeInterval) {
+  private clearFade(disposeOld = false): void {
+    if (this.fadeInterval !== undefined) {
       clearInterval(this.fadeInterval);
+      this.fadeInterval = undefined;
     }
+    if (this.fadeTimeout !== undefined) {
+      clearTimeout(this.fadeTimeout);
+      this.fadeTimeout = undefined;
+    }
+    if (this.fadeCleanup) {
+      const cleanup = this.fadeCleanup;
+      this.fadeCleanup = undefined;
+      cleanup();
+    }
+    if (disposeOld && this.fadingOutSound) {
+      const stale = this.fadingOutSound;
+      this.fadingOutSound = undefined;
+      disposeSound(stale);
+    } else {
+      this.fadingOutSound = undefined;
+    }
+  }
 
-    const oldStartVolume = oldSound.volume;
+  private crossfade(oldSound: FadableSound, newSound: FadableSound, targetVolume: number): void {
+    this.clearFade(true);
+    this.fadingOutSound = oldSound;
+
+    const oldStartVolume = getSoundVolume(oldSound);
     let step = 0;
+
+    const onNewInterrupted = () => {
+      this.clearFade(true);
+    };
+    const onOldDestroyed = () => {
+      if (this.fadingOutSound === oldSound) {
+        this.fadingOutSound = undefined;
+      }
+    };
+    newSound.once?.('stop', onNewInterrupted);
+    newSound.once?.('destroy', onNewInterrupted);
+    oldSound.once?.('destroy', onOldDestroyed);
+    this.fadeCleanup = () => {
+      newSound.off?.('stop', onNewInterrupted);
+      newSound.off?.('destroy', onNewInterrupted);
+      oldSound.off?.('destroy', onOldDestroyed);
+    };
+
+    const finish = () => {
+      this.clearFade(false);
+      if (this.currentSound === newSound) {
+        setSoundVolume(newSound, this.muted ? 0 : MUSIC_VOLUME);
+      }
+      disposeSound(oldSound);
+    };
+
     this.fadeInterval = setInterval(() => {
+      if (this.currentSound !== newSound || !isUsable(newSound)) {
+        this.clearFade(true);
+        return;
+      }
       step += 1;
       const progress = Math.min(step / FADE_STEPS, 1);
-      newSound.volume = this.muted ? 0 : targetVolume * progress;
-      oldSound.volume = this.muted ? 0 : oldStartVolume * (1 - progress);
+      if (!setSoundVolume(newSound, this.muted ? 0 : targetVolume * progress)) {
+        this.clearFade(true);
+        return;
+      }
+      setSoundVolume(oldSound, this.muted ? 0 : oldStartVolume * (1 - progress));
       if (progress >= 1) {
-        clearInterval(this.fadeInterval);
-        this.fadeInterval = undefined;
+        finish();
       }
     }, MUSIC_FADE_MS / FADE_STEPS);
 
-    setTimeout(() => {
-      newSound.volume = this.muted ? 0 : MUSIC_VOLUME;
-      oldSound.stop();
-      oldSound.destroy();
-    }, MUSIC_FADE_MS);
+    this.fadeTimeout = setTimeout(finish, MUSIC_FADE_MS);
   }
 
   toggleMute(): boolean {
     this.muted = !this.muted;
     writeStored(MUTE_STORAGE_KEY, String(this.muted));
     if (this.currentSound) {
-      this.currentSound.volume = this.muted ? 0 : MUSIC_VOLUME;
+      setSoundVolume(this.currentSound, this.muted ? 0 : MUSIC_VOLUME);
     }
     return this.muted;
   }
