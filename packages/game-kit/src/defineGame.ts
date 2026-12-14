@@ -126,6 +126,11 @@ export async function defineGame(def: GameDefinition): Promise<Phaser.Game> {
       get lastScore() { return session.lastScore; },
       get frame() { return kit.frame(); },
       get audio() { return audio.state; },
+      get gameplayPaused() { return session.gameplayPaused; },
+      get playCamera() {
+        const camera = game.scene.getScene(kit.playKey).cameras?.main;
+        return camera ? { x: camera.scrollX, y: camera.scrollY } : null;
+      },
       get activeScenes() { return kit.activeScenes(); },
       get pausedScenes() { return kit.pausedScenes(); },
       endRound: (score = 0) => kit.gameOver(score),

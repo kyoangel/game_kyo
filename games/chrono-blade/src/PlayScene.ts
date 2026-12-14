@@ -548,18 +548,19 @@ export class PlayScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(102);
 
-    // Top-right Gold + Biome + Always-On Mute & Pause Buttons
-    drawFantasyPanel(this, width - 256, 42, 166, 54, { depth: 100, scrollFactor: 0, border: 0xffd95a });
-    this.add.image(width - 314, 42, 'cb-coin').setScale(0.6).setScrollFactor(0).setDepth(102);
+    const muteX = width - (this.isMobile ? 142 : 122);
+    const controlW = this.isMobile ? 76 : 52;
+    const controlH = this.isMobile ? 72 : 50;
+    const goldWidth = 166;
+    const goldX = this.isMobile ? muteX - controlW / 2 - 14 - goldWidth / 2 : width - 256;
+    drawFantasyPanel(this, goldX, 42, goldWidth, 54, { depth: 100, scrollFactor: 0, border: 0xffd95a });
+    this.add.image(goldX - 58, 42, 'cb-coin').setScale(0.6).setScrollFactor(0).setDepth(102);
     this.goldText = this.add
-      .text(width - 294, 42, '0 G', { fontFamily: font, fontSize: '22px', fontStyle: 'bold', color: '#ffd95a', stroke: '#18102b', strokeThickness: 4 })
+      .text(goldX - 38, 42, '0 G', { fontFamily: font, fontSize: '22px', fontStyle: 'bold', color: '#ffd95a', stroke: '#18102b', strokeThickness: 4 })
       .setOrigin(0, 0.5)
       .setScrollFactor(0)
       .setDepth(102);
 
-    const muteX = width - (this.isMobile ? 142 : 122);
-    const controlW = this.isMobile ? 76 : 52;
-    const controlH = this.isMobile ? 72 : 50;
     addFantasyButton(this, muteX, 42, '', {
       width: controlW,
       height: controlH,
