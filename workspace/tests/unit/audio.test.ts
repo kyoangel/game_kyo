@@ -91,4 +91,30 @@ describe("AudioEngine", () => {
     engine.play("move");
     expect(mockCtx.resume).not.toHaveBeenCalled();
   });
+
+  it("falls back to valid original mute flag when :v1 is corrupt", () => {
+    const store = new Map<string, string>([
+      ["mathMerge10Muted", "true"],
+      ["mathMerge10Muted:v1", "corrupt-bool"],
+    ]);
+    vi.stubGlobal("localStorage", {
+      getItem: vi.fn((k: string) => store.get(k) ?? null),
+      setItem: vi.fn((k: string, v: string) => store.set(k, v)),
+    });
+    const engine = new AudioEngine();
+    expect(engine.isMuted).toBe(true);
+  });
+
+  it("uses valid :v1 mute flag over original key", () => {
+    const store = new Map<string, string>([
+      ["mathMerge10Muted", "true"],
+      ["mathMerge10Muted:v1", "false"],
+    ]);
+    vi.stubGlobal("localStorage", {
+      getItem: vi.fn((k: string) => store.get(k) ?? null),
+      setItem: vi.fn((k: string, v: string) => store.set(k, v)),
+    });
+    const engine = new AudioEngine();
+    expect(engine.isMuted).toBe(false);
+  });
 });

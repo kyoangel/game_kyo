@@ -1,4 +1,4 @@
-import { storage, readObject } from "./storage";
+import { storage, readObject, readBestScore, saveBestScore, readNonNegativeNumber } from "./storage";
 import { isPaused } from "./flow";
 import {
   createInitialState,
@@ -106,13 +106,12 @@ function updateHudScore(): void {
 }
 
 function loadBestScore(): number {
-  const value = Number(storage.getItem(BEST_SCORE_KEY));
-  return Number.isFinite(value) ? value : 0;
+  return readBestScore(BEST_SCORE_KEY);
 }
 
 function loadPalette(): PaletteId {
-  const stored = storage.getItem(PALETTE_KEY);
-  return isPaletteId(stored) ? stored : PALETTE_ORDER[0];
+  const stored = storage.readItem(PALETTE_KEY, isPaletteId);
+  return stored && isPaletteId(stored) ? stored : PALETTE_ORDER[0];
 }
 
 function loadPowerups(): PowerupState {
@@ -220,11 +219,11 @@ function applyBomb(row: number, col: number): void {
 }
 
 function loadPlayCount(): number {
-  return parseInt(storage.getItem(PLAY_COUNT_KEY) ?? "0", 10);
+  return Math.floor(readNonNegativeNumber(PLAY_COUNT_KEY));
 }
 
 function loadLifetimeElim(): number {
-  return parseInt(storage.getItem(LIFETIME_ELIM_KEY) ?? "0", 10);
+  return Math.floor(readNonNegativeNumber(LIFETIME_ELIM_KEY));
 }
 
 // Present only inside the Capacitor-wrapped iOS app (see index.html), never on web.
@@ -239,8 +238,9 @@ function reportBestScoreToGameCenter(score: number): void {
 
 function updateBestScore(score: number): void {
   if (score <= bestScore) return;
-  bestScore = score;
-  storage.setItem(BEST_SCORE_KEY, String(bestScore));
+  const saved = saveBestScore(BEST_SCORE_KEY, score);
+  if (saved <= bestScore) return;
+  bestScore = saved;
   reportBestScoreToGameCenter(bestScore);
 }
 

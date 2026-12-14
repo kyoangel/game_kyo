@@ -1,4 +1,4 @@
-import { storage } from "./storage";
+import { storage, readBoolean } from "./storage";
 export type AudioEvent =
   | "move"
   | "eliminate"
@@ -17,7 +17,7 @@ export class AudioEngine {
   private _muted: boolean;
 
   constructor() {
-    this._muted = storage.getItem(MUTE_KEY) === "true";
+    this._muted = readBoolean(MUTE_KEY);
   }
 
   get isMuted(): boolean {

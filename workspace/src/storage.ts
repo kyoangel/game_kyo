@@ -44,6 +44,47 @@ export const storage = {
   },
 };
 
+export function isNonNegativeNumber(raw: string): boolean {
+  if (raw.trim() === "") return false;
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 0;
+}
+
+export function isBooleanString(raw: string): boolean {
+  return raw === "true" || raw === "false";
+}
+
+export function readNonNegativeNumber(key: string): number {
+  const raw = readItem(key, isNonNegativeNumber);
+  return raw === null ? 0 : Number(raw);
+}
+
+export function readBoolean(key: string): boolean {
+  return readItem(key, isBooleanString) === "true";
+}
+
+export function readBestScore(key: string): number {
+  let best = 0;
+  try {
+    for (let version = VERSION; version >= 0; version--) {
+      const raw = localStorage.getItem(version ? `${key}:v${version}` : key);
+      if (raw !== null && isNonNegativeNumber(raw)) {
+        best = Math.max(best, Number(raw));
+      }
+    }
+  } catch {
+    // A blocked store behaves like an empty store.
+  }
+  return best;
+}
+
+export function saveBestScore(key: string, score: number): number {
+  const existing = readBestScore(key);
+  if (!Number.isFinite(score) || score <= existing) return existing;
+  storage.setItem(key, String(score));
+  return score;
+}
+
 export function readObject(key: string): Record<string, unknown> {
   let result: Record<string, unknown> = {};
   readItem(key, (raw) => {
