@@ -1,4 +1,4 @@
-import { storage } from "./storage";
+import { storage, readBestScore, saveBestScore as persistBestScore, readNonNegativeNumber } from "./storage";
 import {
   createInitialState,
   slide,
@@ -78,7 +78,7 @@ const audio = new AudioEngine();
 
 // ── Persistence helpers ────────────────────────────────────────────────────────
 function loadGridSize(): 4 | 5 {
-  return storage.getItem(SIZE_KEY) === "4" ? 4 : 5;
+  return storage.getItem(SIZE_KEY, (v) => v === "4" || v === "5") === "4" ? 4 : 5;
 }
 
 function saveGridSize(size: 4 | 5): void {
@@ -86,7 +86,7 @@ function saveGridSize(size: 4 | 5): void {
 }
 
 function loadMatchLimit(): 2 | 3 {
-  const v = storage.getItem(MATCH_LIMIT_KEY);
+  const v = storage.getItem(MATCH_LIMIT_KEY, (s) => s === "2" || s === "3" || s === "4");
   if (v === "3" || v === "4") return 3; // 4 is no longer a UI option; treat as 3
   return 2;
 }
@@ -100,16 +100,15 @@ function bestScoreKey(size: 4 | 5): string {
 }
 
 function loadBestScore(size: 4 | 5): number {
-  const v = Number(storage.getItem(bestScoreKey(size)));
-  return Number.isFinite(v) ? v : 0;
+  return readBestScore(bestScoreKey(size));
 }
 
-function saveBestScore(size: 4 | 5, score: number): void {
-  storage.setItem(bestScoreKey(size), String(score));
+function saveBestScore(size: 4 | 5, score: number): number {
+  return persistBestScore(bestScoreKey(size), score);
 }
 
 function loadPlayCount(): number {
-  return parseInt(storage.getItem(PLAY_COUNT_KEY) ?? "0", 10);
+  return Math.floor(readNonNegativeNumber(PLAY_COUNT_KEY));
 }
 
 // ── Game state ─────────────────────────────────────────────────────────────────
@@ -271,7 +270,7 @@ function finalizeDeferredSlide(): void {
 
   const newScore = prevScore + outcome.scoreGained;
   state = { grid: newGrid, score: newScore };
-  if (state.score > bestScore) { bestScore = state.score; saveBestScore(gridSize, bestScore); }
+  if (state.score > bestScore) { bestScore = Math.max(bestScore, saveBestScore(gridSize, state.score)); }
   updateHudScore();
 
   if (isGameOver(newGrid, matchLimit)) {
@@ -651,7 +650,7 @@ function handleMove(direction: Direction): void {
 
     const prevScore = state.score;
     state = { grid: newGrid, score: state.score + scoreGained };
-    if (state.score > bestScore) { bestScore = state.score; saveBestScore(gridSize, bestScore); }
+    if (state.score > bestScore) { bestScore = Math.max(bestScore, saveBestScore(gridSize, state.score)); }
     updateHudScore();
 
     if (isGameOver(newGrid, matchLimit)) {

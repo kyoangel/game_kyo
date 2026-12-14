@@ -1,4 +1,4 @@
-import { storage } from "./storage";
+import { storage, readNonNegativeNumber } from "./storage";
 import type { GameGrid, EliminatedGroup } from "./grid";
 
 export interface TrophyDef {
@@ -113,7 +113,7 @@ const PLAY_THRESHOLDS = [1, 10, 50, 100];
 
 export function loadModalData(): TrophyModalSection[] {
   const unlocked = loadUnlocked();
-  const playCount = parseInt(storage.getItem(PLAY_COUNT_KEY) ?? "0", 10);
+  const playCount = Math.floor(readNonNegativeNumber(PLAY_COUNT_KEY));
 
   const playDefs = TROPHY_DEFS.filter((d) => d.category === "play");
   const specialDefs = TROPHY_DEFS.filter((d) => d.category === "special");
