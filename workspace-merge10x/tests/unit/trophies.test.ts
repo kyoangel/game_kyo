@@ -157,3 +157,10 @@ describe("loadModalData", () => {
     specialSection.groups.forEach((g) => expect(g.type).toBe("single"));
   });
 });
+
+it("keeps a legacy trophy when the current save cannot be parsed", () => {
+  store["merge10xTrophies:v1"] = "{bad";
+  store.merge10xTrophies = '["play_1"]';
+  expect(checkTrophies({ type: "gameStart", playCount: 10 })).toEqual(["play_10"]);
+  expect(JSON.parse(store["merge10xTrophies:v1"])).toEqual(["play_1", "play_10"]);
+});

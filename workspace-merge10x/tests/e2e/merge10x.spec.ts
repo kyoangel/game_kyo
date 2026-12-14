@@ -176,3 +176,53 @@ test.describe("Trophy modal", () => {
     await expect(page.locator("#trophy-modal")).toBeHidden();
   });
 });
+
+test("shows first-run controls once, then pauses and restarts the chosen board", async ({ page }) => {
+  await page.goto("/");
+  const guide = page.locator("#control-guide");
+  await expect(guide).toHaveAttribute("open", "");
+  await expect(guide).toContainText("方向鍵");
+  await selectSize(page, 4);
+  await setTestState(page, [[null, 1, null, null], [], [], []].map(row =>
+    Array.from({ length: 4 }, (_, i) => row[i] ?? null)), 100);
+  await page.locator("#hud-pause").click();
+  const pause = page.getByRole("dialog", { name: "暫停" });
+  await expect(pause).toBeVisible();
+  const read = () => page.evaluate(() => (window as unknown as { __getGameState(): unknown }).__getGameState());
+  const before = await read();
+  await page.keyboard.press("ArrowLeft");
+  expect(await read()).toEqual(before);
+  await expect(pause.getByRole("link")).toHaveAttribute("href", "../");
+  await pause.getByRole("button", { name: "重新開始" }).click();
+  await expect(pause).toBeHidden();
+  await expect(page.locator("#hud-score")).toHaveText("Score: 0");
+  await page.reload();
+  await expect(page.locator("#size-picker")).toBeHidden();
+  await expect(page.locator("#info-modal")).toBeHidden();
+});
+
+test.describe("touch orientation", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test("fits the resized board and accepts a swipe after rotation", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("#control-guide")).toContainText("滑動");
+    await selectSize(page, 4);
+    await setTestState(page, [[null, 4, 6, null], [null, null, null, null], [null, null, null, null], [null, null, null, null]]);
+    await page.setViewportSize({ width: 844, height: 390 });
+    const board = page.locator("#game");
+    await expect.poll(async () => {
+      const box = (await board.boundingBox())!;
+      const hud = (await page.locator("#hud").boundingBox())!;
+      return box.width <= 288 && hud.y + hud.height <= 390;
+    }).toBe(true);
+    const at = (await board.boundingBox())!;
+    const devtools = await page.context().newCDPSession(page);
+    const x = at.x + at.width * 0.7;
+    const y = at.y + at.height / 2;
+    await devtools.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await devtools.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x - 80, y }] });
+    await devtools.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(page.locator("#hud-score")).toHaveText("Score: 10");
+  });
+});

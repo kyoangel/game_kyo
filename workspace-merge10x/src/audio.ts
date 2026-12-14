@@ -1,3 +1,4 @@
+import { storage } from "./storage";
 export type AudioEvent =
   | "move"
   | "eliminate"
@@ -16,7 +17,7 @@ export class AudioEngine {
   private _muted: boolean;
 
   constructor() {
-    this._muted = localStorage.getItem(MUTE_KEY) === "true";
+    this._muted = storage.getItem(MUTE_KEY) === "true";
   }
 
   get isMuted(): boolean {
@@ -25,7 +26,7 @@ export class AudioEngine {
 
   toggleMute(): void {
     this._muted = !this._muted;
-    localStorage.setItem(MUTE_KEY, String(this._muted));
+    storage.setItem(MUTE_KEY, String(this._muted));
   }
 
   play(event: AudioEvent, options?: { comboCount?: number }): void {

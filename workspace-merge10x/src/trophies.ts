@@ -1,3 +1,4 @@
+import { storage } from "./storage";
 import type { GameGrid, EliminatedGroup } from "./grid";
 
 export interface TrophyDef {
@@ -26,15 +27,22 @@ const TROPHY_KEY = "merge10xTrophies";
 const PLAY_COUNT_KEY = "merge10xPlayCount";
 
 function loadUnlocked(): Set<string> {
-  try {
-    const raw = localStorage.getItem(TROPHY_KEY);
-    if (raw) return new Set(JSON.parse(raw) as string[]);
-  } catch { /* ignore */ }
-  return new Set();
+  let unlocked: string[] = [];
+  storage.getItem(TROPHY_KEY, (raw) => {
+    try {
+      const value: unknown = JSON.parse(raw);
+      if (!Array.isArray(value) || !value.every((id) => typeof id === "string")) return false;
+      unlocked = value;
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  return new Set(unlocked);
 }
 
 function saveUnlocked(set: Set<string>): void {
-  localStorage.setItem(TROPHY_KEY, JSON.stringify([...set]));
+  storage.setItem(TROPHY_KEY, JSON.stringify([...set]));
 }
 
 export function getTrophyDef(id: string): TrophyDef | undefined {
@@ -105,7 +113,7 @@ const PLAY_THRESHOLDS = [1, 10, 50, 100];
 
 export function loadModalData(): TrophyModalSection[] {
   const unlocked = loadUnlocked();
-  const playCount = parseInt(localStorage.getItem(PLAY_COUNT_KEY) ?? "0", 10);
+  const playCount = parseInt(storage.getItem(PLAY_COUNT_KEY) ?? "0", 10);
 
   const playDefs = TROPHY_DEFS.filter((d) => d.category === "play");
   const specialDefs = TROPHY_DEFS.filter((d) => d.category === "special");

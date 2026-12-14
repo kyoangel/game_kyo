@@ -1,3 +1,4 @@
+import { storage } from "./storage";
 import {
   createInitialState,
   slide,
@@ -26,7 +27,8 @@ const MOVE_DURATION_MS = 150;
 const ELIM_HIGHLIGHT_MS = 400;
 const ELIM_FADE_MS = 200;
 const CANVAS_PADDING = 24;
-const HUD_HEIGHT = 70;
+const HUD_HEIGHT = 102;
+const WRAPPED_HUD_HEIGHT = 144;
 const CANVAS_MAX = 520;
 const SWIPE_MIN_PX = 30;
 
@@ -58,6 +60,7 @@ const hudScoreEl = document.getElementById("hud-score") as HTMLSpanElement;
 const hudBestEl = document.getElementById("hud-best") as HTMLSpanElement;
 const hudSettingsEl = document.getElementById("hud-settings") as HTMLButtonElement;
 const hudInfoEl = document.getElementById("hud-info") as HTMLButtonElement;
+const pauseMenu = document.querySelector<HTMLDialogElement>("#pause-menu")!;
 const hudMuteEl = document.getElementById("hud-mute") as HTMLButtonElement;
 const hudTrophyEl = document.getElementById("hud-trophy") as HTMLButtonElement;
 const infoModalEl = document.getElementById("info-modal") as HTMLDivElement;
@@ -75,21 +78,21 @@ const audio = new AudioEngine();
 
 // ── Persistence helpers ────────────────────────────────────────────────────────
 function loadGridSize(): 4 | 5 {
-  return localStorage.getItem(SIZE_KEY) === "4" ? 4 : 5;
+  return storage.getItem(SIZE_KEY) === "4" ? 4 : 5;
 }
 
 function saveGridSize(size: 4 | 5): void {
-  localStorage.setItem(SIZE_KEY, String(size));
+  storage.setItem(SIZE_KEY, String(size));
 }
 
 function loadMatchLimit(): 2 | 3 {
-  const v = localStorage.getItem(MATCH_LIMIT_KEY);
+  const v = storage.getItem(MATCH_LIMIT_KEY);
   if (v === "3" || v === "4") return 3; // 4 is no longer a UI option; treat as 3
   return 2;
 }
 
 function saveMatchLimit(limit: 2 | 3): void {
-  localStorage.setItem(MATCH_LIMIT_KEY, String(limit));
+  storage.setItem(MATCH_LIMIT_KEY, String(limit));
 }
 
 function bestScoreKey(size: 4 | 5): string {
@@ -97,16 +100,16 @@ function bestScoreKey(size: 4 | 5): string {
 }
 
 function loadBestScore(size: 4 | 5): number {
-  const v = Number(localStorage.getItem(bestScoreKey(size)));
+  const v = Number(storage.getItem(bestScoreKey(size)));
   return Number.isFinite(v) ? v : 0;
 }
 
 function saveBestScore(size: 4 | 5, score: number): void {
-  localStorage.setItem(bestScoreKey(size), String(score));
+  storage.setItem(bestScoreKey(size), String(score));
 }
 
 function loadPlayCount(): number {
-  return parseInt(localStorage.getItem(PLAY_COUNT_KEY) ?? "0", 10);
+  return parseInt(storage.getItem(PLAY_COUNT_KEY) ?? "0", 10);
 }
 
 // ── Game state ─────────────────────────────────────────────────────────────────
@@ -604,6 +607,7 @@ function showGameOver(prevScore: number): void {
 }
 
 function handleMove(direction: Direction): void {
+  if (pauseMenu.open || !sizePickerEl.hidden) return;
   if (isGameOver(state.grid, matchLimit)) return;
   if (eliminationPhase !== null) return;
 
@@ -699,7 +703,14 @@ const KEY_MAP: Record<string, Direction> = {
 
 window.addEventListener("keydown", (e: KeyboardEvent) => {
   const dir = KEY_MAP[e.key];
-  if (dir) handleMove(dir);
+  if (dir && !pauseMenu.open && sizePickerEl.hidden) {
+    e.preventDefault();
+    handleMove(dir);
+  }
+  if (e.code === "KeyP" && !e.repeat && sizePickerEl.hidden) {
+    if (pauseMenu.open) pauseMenu.close();
+    else pauseMenu.showModal();
+  }
 });
 
 let touchStart: { x: number; y: number } | null = null;
@@ -707,6 +718,8 @@ let touchStart: { x: number; y: number } | null = null;
 canvas.addEventListener("touchstart", (e) => {
   touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
 }, { passive: true });
+
+canvas.addEventListener("touchcancel", () => { touchStart = null; });
 
 canvas.addEventListener("touchend", (e) => {
   if (!touchStart) return;
@@ -751,12 +764,18 @@ document.querySelectorAll<HTMLButtonElement>(".match-btn").forEach((btn) => {
   });
 });
 
-playAgainEl.addEventListener("click", () => {
+function restartGame(): void {
   const newCount = loadPlayCount() + 1;
-  localStorage.setItem(PLAY_COUNT_KEY, String(newCount));
+  storage.setItem(PLAY_COUNT_KEY, String(newCount));
   startGame(gridSize, matchLimit);
   const playTrophies = checkTrophies({ type: "gameStart", playCount: newCount });
   playTrophies.forEach((id) => showTrophyToast(id));
+}
+playAgainEl.addEventListener("click", restartGame);
+document.getElementById("hud-pause")!.addEventListener("click", () => pauseMenu.showModal());
+pauseMenu.querySelector("[data-restart]")!.addEventListener("click", () => {
+  pauseMenu.close();
+  restartGame();
 });
 
 changeSizeEl.addEventListener("click", () => {
@@ -773,7 +792,8 @@ function resizeCanvas(): void {
     window.innerWidth - CANVAS_PADDING,
     window.innerHeight - HUD_HEIGHT - CANVAS_PADDING,
   );
-  const size = Math.min(available, CANVAS_MAX);
+  const hudHeight = available < 256 ? WRAPPED_HUD_HEIGHT : HUD_HEIGHT;
+  const size = Math.max(1, Math.min(available, window.innerHeight - hudHeight - CANVAS_PADDING, CANVAS_MAX));
   canvas.width = size;
   canvas.height = size;
   render();
@@ -800,10 +820,21 @@ window.addEventListener("resize", resizeCanvas);
 // ── Init ───────────────────────────────────────────────────────────────────────
 updateMuteButton();
 updateHudScore();
-// Show size picker if no size stored yet; otherwise go straight to game
-if (!localStorage.getItem(SIZE_KEY)) {
+const guide = document.querySelector<HTMLDetailsElement>("#control-guide")!;
+const controls = matchMedia("(pointer: coarse)").matches
+  ? "在棋盤上滑動，讓相鄰數字湊成 10。"
+  : "用方向鍵或 WASD 滑動棋盤，讓相鄰數字湊成 10。";
+document.querySelectorAll(".control-help").forEach(el => { el.textContent = controls; });
+// Keep the saved board selection for returning players.
+const firstGuide = storage.getItem("merge10xControlsSeen") !== "1";
+if (firstGuide) {
+  guide.open = true;
+  storage.setItem("merge10xControlsSeen", "1");
+}
+if (!storage.getItem(SIZE_KEY)) {
   sizePickerEl.removeAttribute("hidden");
 } else {
   sizePickerEl.setAttribute("hidden", "");
   resizeCanvas();
+  if (firstGuide) infoModalEl.removeAttribute("hidden");
 }
