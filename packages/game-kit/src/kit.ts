@@ -211,20 +211,29 @@ export class Kit {
   }
 
   /** Display a dismissible control hint on the first run, with touch or keyboard copy. */
-  showFirstRunControls(scene: Phaser.Scene, keyboard: string, touch: string, y: number): void {
+  showFirstRunControls(scene: Phaser.Scene, keyboard: string, touch: string, y: number | ((height: number) => number)): void {
     let alive = true;
     scene.events.once('shutdown', () => { alive = false; });
     void this.save.getNumber('controlsSeen', 0).then((seen) => {
       if (!alive || seen === 1) return;
       const coarse = window.matchMedia('(pointer: coarse)').matches;
-      const { width } = scene.scale;
-      const hint = scene.add.text(width / 2, y, this.t(coarse ? touch : keyboard), {
+      const hintY = () => typeof y === 'number' ? y : y(scene.scale.height);
+      const fontSize = () => scene.scale.width >= 1000 ? 28 : 30;
+      const wrapWidth = () => scene.scale.width * 0.78;
+      const hint = scene.add.text(scene.scale.width / 2, hintY(), this.t(coarse ? touch : keyboard), {
         fontFamily: this.theme.font,
-        fontSize: width >= 1000 ? '28px' : '30px',
+        fontSize: fontSize(),
         align: 'center', color: '#ffffff', backgroundColor: '#1a1033',
-        padding: { x: 16, y: 12 }, wordWrap: { width: width * 0.78 },
-      }).setOrigin(0.5).setScrollFactor(0).setDepth(120);
+        padding: { x: 16, y: 12 }, wordWrap: { width: wrapWidth() },
+      }).setName('gk:first-run-controls').setOrigin(0.5).setScrollFactor(0).setDepth(120);
       hint.setInteractive({ useHandCursor: true });
+      const reflow = (): void => {
+        hint.setPosition(scene.scale.width / 2, hintY())
+          .setFontSize(fontSize())
+          .setWordWrapWidth(wrapWidth());
+      };
+      scene.scale.on(Phaser.Scale.Events.RESIZE, reflow);
+      hint.once(Phaser.GameObjects.Events.DESTROY, () => scene.scale.off(Phaser.Scale.Events.RESIZE, reflow));
       const expiry = scene.time.delayedCall(5000, () => hint.destroy());
       hint.once('pointerdown', () => {
         markButtonTap(scene);

@@ -263,7 +263,7 @@ export class PlayScene extends Phaser.Scene {
     this.synth.reset(0);
     this.setHudVisible(true);
     this.ghost.setVisible(false);
-    if (!this.bot) this.kit.showFirstRunControls(this, 'pb.controlsKeys', 'pb.controlsTouch', this.scale.height * 0.24);
+    if (!this.bot) this.kit.showFirstRunControls(this, 'pb.controlsKeys', 'pb.controlsTouch', (height) => height * 0.24);
     if (this.logo.visible) {
       this.tweens.add({ targets: this.logo, y: -80, alpha: 0, duration: 380, ease: 'Back.easeIn', onComplete: () => this.logo.setVisible(false) });
     }
@@ -666,6 +666,9 @@ export class PlayScene extends Phaser.Scene {
     this.scale.setGameSize(size.width, size.height);
     this.kit.setFrame({ mode });
     this.world.setView(mode);
+    for (const layer of this.layers) layer.setSize(size.width, size.height);
+    this.skyKey = -1;
+    this.renderSky();
     this.layoutHud();
     if (this.panel) this.openPanel();
     if (this.card) {
@@ -1113,15 +1116,7 @@ export class PlayScene extends Phaser.Scene {
     }
     cam.setScroll(sx, sy);
 
-    // Sky: Bloom colour (lerped over a bar in the sim) drifting with run time.
-    const sc = skyAt(w.bloomVis, w.t);
-    const key = sc.top * 31 + sc.bottom;
-    if (key !== this.skyKey) {
-      this.skyKey = key;
-      this.sky.clear();
-      this.sky.fillGradientStyle(sc.top, sc.top, sc.bottom, sc.bottom, 1);
-      this.sky.fillRect(0, 0, width, height);
-    }
+    this.renderSky();
     const bk = w.bloomVis / 4;
     const tints = [lerpColor(0xc9d3ea, 0xffffff, bk), lerpColor(0x86a89a, PAL.hillA, bk), lerpColor(0xd9e2f2, 0xffffff, bk)];
     const factors = [0.2, 0.5, 0.8];
@@ -1137,6 +1132,16 @@ export class PlayScene extends Phaser.Scene {
     this.renderPuffo(real);
     this.renderChevrons();
     this.renderHud();
+  }
+
+  private renderSky(): void {
+    const { top, bottom } = skyAt(this.world.bloomVis, this.world.t);
+    const key = top * 31 + bottom;
+    if (key === this.skyKey) return;
+    this.skyKey = key;
+    this.sky.clear();
+    this.sky.fillGradientStyle(top, top, bottom, bottom, 1);
+    this.sky.fillRect(0, 0, this.scale.width, this.scale.height);
   }
 
   private moodOf(e: Ent): Mood {
@@ -1720,11 +1725,16 @@ export class PlayScene extends Phaser.Scene {
         return scene.eventLog.slice();
       },
       get hud() {
+        const guide = scene.children.getByName('gk:first-run-controls');
+        const controls = guide instanceof Phaser.GameObjects.Text ? guide : null;
+        const bounds = controls?.getBounds();
         return {
           hearts: scene.hearts.filter((h) => h.visible).length, timer: scene.timer.text, pauseVisible: scene.pauseBtn.visible,
           pauseXY: { x: scene.pauseBtn.x, y: scene.pauseBtn.y }, strip: scene.strip, panel: !!scene.panel, card: !!scene.card,
           launchVisible: scene.launchBtn.visible, launchXY: { x: scene.launchBtn.x, y: scene.launchBtn.y }, launchR: LAUNCH_R,
           hint: scene.hint.visible, bossBar: scene.bossBarShown, timerVisible: scene.timer.visible,
+          backdrop: scene.layers.map(({ width, height }) => ({ width, height })),
+          controls: controls && bounds ? { x: controls.x, y: controls.y, left: bounds.left, right: bounds.right } : null,
         };
       },
       wrecker() {

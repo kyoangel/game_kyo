@@ -103,3 +103,11 @@ This follow-up applies the full checklist to the three legacy workspaces. Startu
 | Pixel Squad, run directly on the host | Passed | 1,474 | 5 |
 
 The root `npm run typecheck && npm test && npm run test:site` chain also passed. TypeScript reported no diagnostics, all 1,297 unit tests passed across 157 files, and all six site browser tests passed.
+
+## Fix round 1
+
+- **Chrono Blade.** The interactive zone of every fantasy button now uses the same scroll factor as its container. HUD Pause, Mute, and Dash and the pause-menu controls stay aligned with their visible buttons as the camera follows the hero. The mobile Gold pill has its own clearance from Mute. [Button hit zone](../../../games/chrono-blade/src/ui.ts#L152), [mobile HUD](../../../games/chrono-blade/src/PlayScene.ts#L551), [browser regression](../../../e2e/chrono-blade.spec.ts)
+- **Chrono Rush.** RPG button hit zones use their container's scroll factor. The control hint wraps inside the left HUD area, clear of the progress bar, and uses the selected locale on desktop and touch screens. The start and clock status text now lives inside the timer badge, away from world labels such as Time Crystal. [Button hit zone](../../../games/chrono-rush/src/rpgUi.ts#L208), [timer badge](../../../games/chrono-rush/src/PlayScene.ts#L906), [control hint](../../../games/chrono-rush/src/PlayScene.ts#L1017), [localized copy](../../../games/chrono-rush/src/strings.ts), [browser regression](../../../e2e/chrono-rush.spec.ts)
+- **Puffback.** Rotation resizes all background tile layers and redraws the sky, including while paused. The shared first-run guide recenters and wraps to the new canvas with its vertical position picked from the new height. [Viewport handler](../../../games/puffback/src/scenes/PlayScene.ts#L660), [guide reflow](../../../packages/game-kit/src/kit.ts#L214), [rotation regression](../../../e2e/puffback.spec.ts#L193)
+
+The four Chrono tests failed at the HUD Pause assertion before the fixes, then passed with mouse and touch. Each test waits for the camera to scroll, presses the visible Pause control, resumes through the on-screen button, and checks the saved mute preference. I also inspected the mobile spacing and Chrono Rush's Traditional Chinese desktop HUD in Chromium.

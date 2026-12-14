@@ -13,6 +13,8 @@ type PbState = {
 type PbHud = {
   hearts: number; timer: string; pauseVisible: boolean; pauseXY: { x: number; y: number }; strip: number; panel: boolean; card: boolean;
   launchVisible: boolean; launchXY: { x: number; y: number }; launchR: number; hint: boolean; bossBar: boolean; timerVisible: boolean;
+  backdrop: { width: number; height: number }[];
+  controls: { x: number; y: number; left: number; right: number } | null;
 };
 type W = {
   __pb?: {
@@ -186,6 +188,25 @@ test('puffback: rotating mid-run re-fits the camera without losing the run', asy
   expect(after.t).toBeGreaterThan(before.t);
   expect(after.stats.kills).toBeGreaterThanOrEqual(before.stats.kills);
   expect(errors).toEqual([]);
+});
+
+test('puffback: rotating a paused run fills the viewport and reflows the first-run guide', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(`/${SLUG}/?seed=8&god=1`);
+  await waitMode(page, 'attract');
+  await page.keyboard.press('ArrowUp');
+  await waitMode(page, 'play');
+  await expect.poll(async () => (await hud(page)).controls?.x).toBe(640);
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await state(page)).paused).toBe(true);
+
+  await page.setViewportSize({ width: 720, height: 1280 });
+  await expect.poll(async () => (await state(page)).orientation).toBe('portrait');
+  const { backdrop, controls } = await hud(page);
+  expect(backdrop).toEqual(Array.from({ length: 3 }, () => ({ width: 720, height: 1280 })));
+  expect(controls).toMatchObject({ x: 360, y: 1280 * 0.24 });
+  expect(controls!.left).toBeGreaterThanOrEqual(0);
+  expect(controls!.right).toBeLessThanOrEqual(720);
 });
 
 test('puffback: restarting from pause resumes simulation in a fresh run', async ({ page }) => {
