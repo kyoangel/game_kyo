@@ -48,6 +48,14 @@ export class TitleScene extends Phaser.Scene {
     this.renderMusicMuteIcon();
     this.renderSlots();
 
+    const lobby = this.add.rectangle(W / 2, 558, 184, 44, 0x1f2937)
+      .setStrokeStyle(1, 0x4b5563)
+      .setInteractive({ useHandCursor: true });
+    this.add.text(W / 2, 558, '返回遊戲大廳', {
+      fontSize: '15px', color: '#bfdbfe', fontFamily: 'monospace',
+    }).setOrigin(0.5);
+    lobby.on('pointerup', () => window.location.assign('../'));
+
     getMusic(this).playTrack(MUSIC_KEYS.title);
   }
 
