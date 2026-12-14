@@ -188,6 +188,21 @@ test('puffback: rotating mid-run re-fits the camera without losing the run', asy
   expect(errors).toEqual([]);
 });
 
+test('puffback: restarting from pause resumes simulation in a fresh run', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 1280 });
+  await page.goto('/puffback/?layout=portrait&god=1');
+  await waitMode(page, 'attract');
+  await page.keyboard.press('ArrowRight');
+  await waitMode(page, 'play');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await state(page)).paused).toBe(true);
+  const at = await canvasMap(page, 720, 1280);
+  const restart = at(360, 662);
+  await page.mouse.click(restart.x, restart.y);
+  await expect.poll(async () => (await state(page)).paused).toBe(false);
+  await waitT(page, 0.5, 5000);
+});
+
 const VIEWPORTS: Array<[number, number]> = [[1920, 1080], [800, 450], [720, 1280], [360, 640]];
 for (const [vw, vh] of VIEWPORTS) {
   test(`puffback: G2 contact sheet ${vw}x${vh} (t03, t25 mini-swarm, boss entry/fight/kill, results)`, async ({ page, browser }) => {

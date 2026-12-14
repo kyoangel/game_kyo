@@ -19,7 +19,6 @@ void defineGame({
   width: 720,
   height: 1280,
   canvasSize: (vw, vh) => (pick(vw, vh) === 'landscape' ? { width: 1280, height: 720 } : { width: 720, height: 1280 }),
-  onFrame: (vw, vh) => ({ mode: pick(vw, vh) }),
   strings,
   playScene: PlayScene,
   skipTitle: true,

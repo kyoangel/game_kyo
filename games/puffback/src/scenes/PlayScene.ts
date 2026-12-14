@@ -173,6 +173,8 @@ export class PlayScene extends Phaser.Scene {
     ensureArt(this);
     const { width, height } = this.scale;
     this.orientation = width > height ? 'landscape' : 'portrait';
+    this.kit.setFrame({ mode: this.orientation });
+    void this.kit.save.getNumber('reduceMotion', Number(reduceMotion)).then((saved) => { reduceMotion = saved === 1; });
     const f = flags();
     this.stress = f.get('stress') === '1';
     this.autopilot = f.get('autopilot') === '1';
@@ -261,6 +263,7 @@ export class PlayScene extends Phaser.Scene {
     this.synth.reset(0);
     this.setHudVisible(true);
     this.ghost.setVisible(false);
+    if (!this.bot) this.kit.showFirstRunControls(this, 'pb.controlsKeys', 'pb.controlsTouch', this.scale.height * 0.24);
     if (this.logo.visible) {
       this.tweens.add({ targets: this.logo, y: -80, alpha: 0, duration: 380, ease: 'Back.easeIn', onComplete: () => this.logo.setVisible(false) });
     }
@@ -296,7 +299,7 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private restartRun(): void {
-    this.closePanel();
+    this.setPaused(false);
     if (this.mode === 'play') void this.kit.session.gameOver(Math.floor(this.world.t));
     this.mode = 'dead';
     this.armed = true;
@@ -505,7 +508,8 @@ export class PlayScene extends Phaser.Scene {
     const { width: w, height: h } = this.scale;
     const font = this.kit.theme.font;
     const pw = Math.min(520, w - 64);
-    const ph = 600;
+    const hasLobby = this.kit.platform.features.externalLinks;
+    const ph = hasLobby ? 680 : 600;
     const dim = this.add.rectangle(0, 0, w, h, 0x101633, 0.6).setOrigin(0).setInteractive();
     const box = this.add.graphics();
     box.fillStyle(PAL.panel, 0.97);
@@ -518,20 +522,20 @@ export class PlayScene extends Phaser.Scene {
     const resume = this.button(w / 2, h / 2 - 90, bw, 110, this.kit.t('pb.resume'), true, () => this.setPaused(false));
     const restart = this.button(w / 2, h / 2 + 22, bw, 78, this.kit.t('pb.restart'), false, () => this.restartRun());
     const mute = this.button(w / 2, h / 2 + 112, bw, 70, `${this.kit.t('pb.sound')}: ${onOff(!this.kit.audio.muted)}`, false, () => {
-      void this.kit.audio.toggleMute().then(() => this.openPanel());
+      void this.kit.audio.toggleMute().then(() => {
+        if (this.paused && this.sys.isActive()) this.openPanel();
+      });
     });
     const motion = this.button(w / 2, h / 2 + 196, bw, 70, `${this.kit.t('pb.motion')}: ${onOff(reduceMotion)}`, false, () => {
       reduceMotion = !reduceMotion;
-      try {
-        localStorage.setItem('pb.reduceMotion', reduceMotion ? '1' : '0');
-      } catch {
-        /* storage blocked: the toggle still works for this session */
-      }
+      void this.kit.save.setNumber('reduceMotion', Number(reduceMotion));
       this.openPanel();
     });
-    this.panel = this.add.container(0, 0, [dim, box, title, resume, restart, mute, motion]).setDepth(300).setScrollFactor(0, 0, true);
+    const buttons = [resume, restart, mute, motion];
+    if (hasLobby) buttons.push(this.button(w / 2, h / 2 + 280, bw, 70, this.kit.t('gk.lobby'), false, () => this.kit.backToLobby()));
+    this.panel = this.add.container(0, 0, [dim, box, title, ...buttons]).setDepth(300).setScrollFactor(0, 0, true);
     // Hit tests use each object's own scroll factor: the nested buttons must be screen-locked too.
-    for (const b of [resume, restart, mute, motion]) b.setScrollFactor(0, 0, true);
+    for (const b of buttons) b.setScrollFactor(0, 0, true);
   }
 
   private closePanel(): void {
@@ -654,7 +658,6 @@ export class PlayScene extends Phaser.Scene {
 
   /** Rotation / resize mid-run: the world is orientation-free, so the camera re-fits at once (spec §7 H). */
   private onViewport(): void {
-    if (this.mode !== 'play') return;
     const ov = flags().get('layout');
     const mode: Orientation = ov === 'portrait' || ov === 'landscape' ? ov : pickOrientation(window.innerWidth, window.innerHeight);
     if (mode === this.orientation) return;
@@ -665,6 +668,10 @@ export class PlayScene extends Phaser.Scene {
     this.world.setView(mode);
     this.layoutHud();
     if (this.panel) this.openPanel();
+    if (this.card) {
+      this.tweens.killTweensOf(this.card);
+      this.card.setPosition(size.width / 2, size.height / 2);
+    }
     this.log('rotate');
   }
 
@@ -1611,7 +1618,8 @@ export class PlayScene extends Phaser.Scene {
     const { width: w, height: h } = this.scale;
     const font = this.kit.theme.font;
     const cw = Math.min(580, w - 64);
-    const ch = 500;
+    const hasLobby = this.kit.platform.features.externalLinks;
+    const ch = hasLobby ? 634 : 500;
     const c = this.add.container(w / 2, h + ch).setDepth(200).setScrollFactor(0, 0, true);
     const g = this.add.graphics();
     g.fillStyle(PAL.panel, 0.95);
@@ -1646,6 +1654,10 @@ export class PlayScene extends Phaser.Scene {
       btn,
       this.add.text(0, 170, this.kit.t('pb.retry'), { fontFamily: font, fontSize: '50px', fontStyle: 'bold', color: '#24305E' }).setOrigin(0.5),
     ]);
+    if (hasLobby) {
+      const lobby = this.button(0, 265, 370, 74, this.kit.t('gk.lobby'), false, () => this.kit.backToLobby());
+      c.add(lobby.setScrollFactor(0, 0, true));
+    }
     this.card = c;
     this.tweens.add({ targets: c, y: h / 2, duration: 260, ease: 'Back.easeOut' });
     const target = best > 0 ? Math.min(1, secs / best) : 1;
