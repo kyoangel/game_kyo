@@ -361,11 +361,15 @@ export class PlayScene extends Phaser.Scene {
       } else {
         if (this.meta.loop === 1) {
           this.awaitingFirstInput = true;
-          this.showVisualControlsGuide();
         } else {
           this.showEpisodeTitleCard();
         }
       }
+      void this.kit.save.getNumber('controlsSeen', 0).then((seen) => {
+        if (!alive || seen === 1) return;
+        this.showVisualControlsGuide();
+        void this.kit.save.setNumber('controlsSeen', 1);
+      });
       this.syncMusicIntensity();
       this.updateHud();
     };
@@ -674,23 +678,23 @@ export class PlayScene extends Phaser.Scene {
       );
     };
 
-    if (this.isMobile) {
+    if (window.matchMedia('(pointer: coarse)').matches) {
       items.push(this.add.circle(-126, 0, 28, 0x38bdf8, 0.18).setStrokeStyle(3, 0x38bdf8));
       items.push(this.add.circle(-114, -4, 12, 0xfacc15, 0.9));
       items.push(
         this.add
-          .text(-46, 0, 'DRAG\nMOVE', { fontFamily: font, fontSize: '15px', fontStyle: 'bold', color: '#e2e8f0', align: 'center' })
+          .text(-46, 0, this.kit.t('guide.drag'), { fontFamily: font, fontSize: '15px', fontStyle: 'bold', color: '#e2e8f0', align: 'center' })
           .setOrigin(0.5),
       );
       items.push(this.add.circle(68, 0, 26, 0xd97706, 0.92).setStrokeStyle(3, 0xfef08a));
       items.push(
         this.add
-          .text(68, 0, 'DASH', { fontFamily: font, fontSize: '13px', fontStyle: 'bold', color: '#ffffff' })
+          .text(68, 0, this.kit.t('dash'), { fontFamily: font, fontSize: '13px', fontStyle: 'bold', color: '#ffffff' })
           .setOrigin(0.5),
       );
       items.push(
         this.add
-          .text(146, 0, 'SLAY ▶', { fontFamily: font, fontSize: '18px', fontStyle: 'bold', color: '#facc15' })
+          .text(146, 0, this.kit.t('guide.slay'), { fontFamily: font, fontSize: '18px', fontStyle: 'bold', color: '#facc15' })
           .setOrigin(0.5),
       );
     } else {
@@ -701,18 +705,18 @@ export class PlayScene extends Phaser.Scene {
       makeKey(-128, 18, 'D');
       items.push(
         this.add
-          .text(-168, 42, 'MOVE', { fontFamily: font, fontSize: '12px', fontStyle: 'bold', color: '#94a3b8' })
+          .text(-168, 42, this.kit.t('guide.move'), { fontFamily: font, fontSize: '12px', fontStyle: 'bold', color: '#94a3b8' })
           .setOrigin(0.5),
       );
       makeKey(-6, 8, 'SPACE', 110, 34, 0xfacc15);
       items.push(
         this.add
-          .text(-6, 40, 'DASH-SLASH', { fontFamily: font, fontSize: '12px', fontStyle: 'bold', color: '#facc15' })
+          .text(-6, 40, this.kit.t('dash'), { fontFamily: font, fontSize: '12px', fontStyle: 'bold', color: '#facc15' })
           .setOrigin(0.5),
       );
       items.push(
         this.add
-          .text(158, 4, 'SLAY ▶ VILLAGE ▶ BOSS', {
+          .text(158, 4, this.kit.t('guide.route'), {
             fontFamily: font,
             fontSize: '15px',
             fontStyle: 'bold',
@@ -725,6 +729,8 @@ export class PlayScene extends Phaser.Scene {
     }
 
     const box = this.add.container(width / 2, height - 118, items).setScrollFactor(0).setDepth(106).setAlpha(0);
+    box.setSize(panelW, panelH).setInteractive({ useHandCursor: true });
+    box.once('pointerdown', () => this.dismissVisualControlsGuide());
     this.visualControlsOverlay = box;
     this.tweens.add({ targets: box, alpha: 1, y: height - 126, duration: 280, ease: 'Back.easeOut' });
     this.time.delayedCall(6500, () => this.dismissVisualControlsGuide());
@@ -2478,12 +2484,13 @@ export class PlayScene extends Phaser.Scene {
         },
       },
       {
-        label: this.kit.t('homeBtn'),
+        label: this.kit.t(this.kit.platform.features.externalLinks ? 'gk.lobby' : 'homeBtn'),
         fill: 0x475569,
         fn: () => {
           this.clearPauseMenu();
           this.kit.audio.sfx('click');
-          this.kit.goTo('GKTitle');
+          if (this.kit.platform.features.externalLinks) this.kit.backToLobby();
+          else this.kit.goTo('GKTitle');
         },
       },
     ];

@@ -1,6 +1,6 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { devices, expect, test } from '@playwright/test';
 
 type GkHooks = { state: string; best: number; activeScenes: string[]; endRound(score?: number): Promise<void> };
 declare global {
@@ -48,3 +48,24 @@ for (const slug of slugs) {
     expect(errors).toEqual([]);
   });
 }
+
+test.describe('Chrono Rush mobile', () => {
+  const { defaultBrowserType: _unused, ...phone } = devices['iPhone 13'];
+  test.use(phone);
+
+  test('starts from portrait and scales the active canvas when rotated', async ({ page }) => {
+    await page.goto('/chrono-rush/');
+    await page.waitForFunction(() => window.__gk?.activeScenes.includes('GKTitle'));
+    const canvas = page.locator('canvas');
+    const portrait = (await canvas.boundingBox())!;
+    await canvas.tap({ position: { x: portrait.width / 2, y: portrait.height * 0.44 }, timeout: 5000 });
+    await page.waitForFunction(() => window.__gk?.state === 'playing');
+
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect.poll(async () => (await canvas.boundingBox())!.width).toBeGreaterThan(portrait.width);
+    const landscape = (await canvas.boundingBox())!;
+    expect(landscape.y).toBeGreaterThanOrEqual(0);
+    expect(landscape.y + landscape.height).toBeLessThanOrEqual(391);
+    expect(await page.evaluate(() => window.__gk?.state)).toBe('playing');
+  });
+});
