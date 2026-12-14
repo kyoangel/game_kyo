@@ -698,7 +698,7 @@ export class PlayScene extends Phaser.Scene {
 
   /** First-run visual control tutorial: drawn over the thumb strip, the hint text becomes its caption. */
   private startTutorial(): void {
-    const touch = this.sys.game.device.input.touch && !this.sys.game.device.os.desktop;
+    const touch = window.matchMedia('(pointer: coarse)').matches;
     this.tutorialKind = controlKind(this.lastInput, touch);
     this.tutorialOn = true;
     this.tutorialStartT = this.t;
@@ -1500,7 +1500,20 @@ export class PlayScene extends Phaser.Scene {
         onClick: () => this.endRunFromPause(),
       }).setDepth(2001);
       const note = this.add.text(cx, cy + (land ? 172 : 200), this.kit.t('endRunNote'), this.textStyle(land ? MIN_PANEL_FONT - 8 : 26, theme.muted)).setOrigin(0.5).setDepth(2001);
-      this.pauseObjs = [dim, title, resume, end, note];
+      const hasLobby = this.kit.platform.features.externalLinks;
+      const y = cy + (land ? 255 : 294);
+      const restart = addButton(this, hasLobby ? cx - 150 : cx, y, this.kit.t('restart'), {
+        width: 280, fontSize: 32, fill: theme.muted,
+        onClick: () => {
+          this.closePauseMenu();
+          this.kit.start();
+        },
+      }).setDepth(2001);
+      this.pauseObjs = [dim, title, resume, end, note, restart];
+      if (hasLobby) this.pauseObjs.push(addButton(this, cx + 150, y, this.kit.t('gk.lobby'), {
+        width: 280, fontSize: 32, fill: theme.muted,
+        onClick: () => this.kit.backToLobby(),
+      }).setDepth(2001));
     };
     if (this.frame.mode === 'landscape') this.inPanel(build);
     else build();

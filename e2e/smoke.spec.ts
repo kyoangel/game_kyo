@@ -33,7 +33,10 @@ for (const slug of slugs) {
 
     const keys = ['ArrowLeft', 'ArrowRight', 'Space'];
     for (let i = 0; i < 15; i++) {
-      await page.mouse.click(x + ((i * 37) % 100) / 100 * width, y + ((i * 53) % 100) / 100 * height);
+      const running = await page.evaluate(() => window.__gk?.state === 'playing' && !window.__gk.activeScenes.includes('GKGameOver'));
+      if (!running) break;
+      // Exercise steering without clicking HUD, pause or results controls.
+      await page.mouse.move(x + ((i * 37) % 100) / 100 * width, y + ((i * 53) % 100) / 100 * height);
       await page.keyboard.press(keys[i % keys.length]!);
       await page.waitForTimeout(150);
     }

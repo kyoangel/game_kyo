@@ -4,8 +4,8 @@ export interface Onboarding { shown: number; completed: boolean }
 export type LastInput = 'touch' | 'mouse' | 'key' | null;
 export type ControlKind = 'touch' | 'keys';
 
-/** Shown at most this many runs when the player ignores it; a real input during it ends it for good. */
-export const TUTORIAL_MAX_RUNS = 2;
+/** A real input dismisses the first-run hint immediately. */
+export const TUTORIAL_MAX_RUNS = 1;
 export const TUTORIAL_SECONDS = 6;
 const SWEEP_PERIOD = 2.4;
 
