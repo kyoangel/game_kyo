@@ -204,6 +204,7 @@ export interface ResultSceneData {
   gameState?: GameState;
   isChallengeRun?: boolean;
   battleStats?: BattlePerformanceStats;
+  retryBattle?: BattleSceneData;
 }
 
 export interface PrepSceneData {

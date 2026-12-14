@@ -55,3 +55,51 @@ The `npm run test:rwd` sweep passed all 14 device and locale cases. Six focused 
 All six local portal fixtures passed artifact validation. All three legacy builds passed. Legacy unit checks passed with 597 tests for Math Merge 10, 63 for Math Merge 10X, and 1,472 for Pixel Squad.
 
 The smoke harness now exercises movement without random clicks on menu buttons. The focused site tests click the lobby actions to verify both exit paths.
+
+## Legacy checklist
+
+This follow-up applies the full checklist to the three legacy workspaces. Startup was measured on cold production builds in Chromium, using gzip, 10 Mbit/s download and 40 ms latency. The phone measurement used iPhone 13 emulation. All three showed their first screen within three seconds and made zero audio requests before input.
+
+### Math Merge 10
+
+| Item | Status and evidence |
+| --- | --- |
+| First-run tutorial | **Fixed.** The mode menu shows a dismissible, reopenable swipe or keyboard hint once per browser. [flow.ts](../../../workspace/src/flow.ts#L10) |
+| Start, pause, restart, lobby | **Fixed.** The existing mode and Continue buttons remain the entry points. Both modes have an in-game pause menu with resume, restart, and a root lobby link. Endless and Adventure results also link to the lobby. [menu.ts](../../../workspace/src/adventure/menu.ts#L48), [flow.ts](../../../workspace/src/flow.ts#L12), [index.html](../../../workspace/index.html#L866), [Adventure results](../../../workspace/index.html#L943) |
+| Persisted sound | **Already OK.** Both modes use the shared synthesizer mute preference. The preference now goes through the same safe storage path as progress. [audio.ts](../../../workspace/src/audio.ts#L19), [Adventure mute](../../../workspace/src/adventure/view.ts#L585) |
+| Touch and orientation | **Fixed.** Existing swipes work in both modes. The endless HUD wraps on narrow screens and short landscape Adventure windows put the board beside the spell controls. [Endless touch](../../../workspace/src/game.ts#L555), [Adventure touch](../../../workspace/src/adventure/view.ts#L557), [landscape CSS](../../../workspace/index.html#L629), [rotation test](../../../workspace/tests/e2e/adventure-layout.spec.ts#L62) |
+| First screen under 3 s | **Already OK.** The mode menu measured 0.16 s desktop and 0.14 s phone. The build contained 79.1 kB JavaScript raw and 27.2 kB gzip. Audio is synthesized after use of a control. [main.ts](../../../workspace/src/main.ts#L24), [audio.ts](../../../workspace/src/audio.ts#L49) |
+| Safe, versioned localStorage | **Fixed.** Versioned reads fall back to original keys. Unreadable Adventure saves are preserved, including an original save written by a newer build when the player starts again. A valid versioned run can still be continued. [storage.ts](../../../workspace/src/storage.ts#L5), [Adventure save](../../../workspace/src/adventure/save.ts#L247), [recovery test](../../../workspace/tests/e2e/quality.spec.ts#L35) |
+
+### Math Merge 10X
+
+| Item | Status and evidence |
+| --- | --- |
+| First-run tutorial | **Fixed.** The picker opens a dismissible swipe or keyboard hint once. Existing players who already chose a board see it in the dismissible Info panel, where it can be reopened. [game.ts](../../../workspace-merge10x/src/game.ts#L823), [control guide](../../../workspace-merge10x/index.html#L192) |
+| Start, pause, restart, lobby | **Fixed.** Existing board and rule selection starts play. The pause dialog blocks movement and offers resume, restart with the selected rules, and a root lobby link. Setup and results keep their lobby links. [game.ts](../../../workspace-merge10x/src/game.ts#L577), [movement guard](../../../workspace-merge10x/src/game.ts#L609), [restart](../../../workspace-merge10x/src/game.ts#L767), [pause and results markup](../../../workspace-merge10x/index.html#L218) |
+| Persisted sound | **Already OK.** The HUD mute button uses the existing preference, now backed by safe versioned storage. [game.ts](../../../workspace-merge10x/src/game.ts#L746), [audio.ts](../../../workspace-merge10x/src/audio.ts#L19) |
+| Touch and orientation | **Fixed.** Existing swipes now clear cancelled gestures. The board reserves room for the wrapped HUD and the setup card can scroll on short screens. A mobile regression rotates mid-game and scores with a touch swipe. [touch input](../../../workspace-merge10x/src/game.ts#L718), [resize](../../../workspace-merge10x/src/game.ts#L790), [mobile test](../../../workspace-merge10x/tests/e2e/merge10x.spec.ts#L207) |
+| First screen under 3 s | **Already OK.** Picker startup measured 0.12 s desktop and 0.10 s phone. The build contained 22.1 kB JavaScript raw and 8.1 kB gzip. Audio is synthesized. [startup](../../../workspace-merge10x/src/game.ts#L819), [audio.ts](../../../workspace-merge10x/src/audio.ts#L49) |
+| Safe, versioned localStorage | **Fixed.** Reads check versioned and original keys. Trophy JSON is parsed and checked before use. A corrupt current copy can fall back to the original trophies and later save new trophies alongside them. Original best-score keys remain available to the lobby. [storage.ts](../../../workspace-merge10x/src/storage.ts#L1), [trophies.ts](../../../workspace-merge10x/src/trophies.ts#L29), [regression](../../../workspace-merge10x/tests/unit/trophies.test.ts#L162) |
+
+### Pixel Squad
+
+| Item | Status and evidence |
+| --- | --- |
+| First-run tutorial | **Fixed.** The save-slot screen shows a one-time, dismissible and reopenable guide for touch or arrow keys and Enter. [legacyControls.ts](../../../workspace-pixel-squad/src/ui/legacyControls.ts#L6), [browser test](../../../workspace-pixel-squad/tests/e2e/pixel-squad.spec.ts#L50) |
+| Start, pause, restart, lobby | **Fixed.** Save slots still start the campaign. The pause dialog freezes the battle scene and restarts from its entry snapshot. Ordinary defeats can retry directly. The root lobby link is available on all screens, including results. [TitleScene](../../../workspace-pixel-squad/src/scenes/TitleScene.ts#L124), [battle pause](../../../workspace-pixel-squad/src/ui/legacyControls.ts#L22), [defeat retry](../../../workspace-pixel-squad/src/scenes/ResultScene.ts#L139), [lobby link](../../../workspace-pixel-squad/index.html#L46) |
+| Campaign result exceptions | **Skipped direct replay.** Chapter defeat retains retry through preparation because defeat closes the expedition. Victory retains its preparation transition, and a terminal Hard Mode wipeout or doomsday retains its ending. Replaying these from the pre-battle snapshot would bypass the existing campaign outcome. [ResultScene](../../../workspace-pixel-squad/src/scenes/ResultScene.ts#L54), [chapter and terminal defeat](../../../workspace-pixel-squad/src/scenes/ResultScene.ts#L130) |
+| Persisted sound | **Already OK.** The title has separate persisted SFX and music toggles. Both now use guarded, backward-compatible storage reads and writes. [Title controls](../../../workspace-pixel-squad/src/scenes/TitleScene.ts#L50), [SFX](../../../workspace-pixel-squad/src/audio/SfxManager.ts#L17), [music](../../../workspace-pixel-squad/src/audio/MusicManager.ts#L28) |
+| Touch and orientation | **Fixed.** The existing touch targets on the canvas use Phaser FIT in a viewport-sized, centered parent. The touch browser test starts an encounter, pauses, restarts, and rotates the active canvas. [FIT configuration](../../../workspace-pixel-squad/src/main.ts#L21), [viewport sizing](../../../workspace-pixel-squad/index.html#L27), [mobile test](../../../workspace-pixel-squad/tests/e2e/pixel-squad.spec.ts#L71) |
+| First screen under 3 s | **Fixed.** The title measured 0.73 s desktop and 0.50 s phone. The build contained 1,619.7 kB JavaScript raw and 375.0 kB gzip. Font and audio loading starts after a tap or keypress. Battle sprites still load on entry to battle. [bootstrap](../../../workspace-pixel-squad/src/main.ts#L28), [audio scene](../../../workspace-pixel-squad/src/audio/AudioLoadScene.ts#L5), [battle preload](../../../workspace-pixel-squad/src/scenes/BattleScene.ts#L124) |
+| Safe, versioned localStorage | **Fixed.** Slot reads catch invalid JSON, check the saved shape, and fall back to original data. Unreadable occupied slots are shown as occupied and kept until explicit deletion. The lobby can still read the original star-record keys. [slot validation](../../../workspace-pixel-squad/src/save/SaveSystem.ts#L15), [versioned storage](../../../workspace-pixel-squad/src/save/storage.ts#L8), [regressions](../../../workspace-pixel-squad/tests/unit/SaveSystem.test.ts#L133) |
+
+### Legacy follow-up verification
+
+| Workspace | Build | Unit | Browser |
+| --- | --- | ---: | ---: |
+| Math Merge 10 | Passed | 597 | 105 |
+| Math Merge 10X | Passed | 64 | 14 |
+| Pixel Squad, run directly on the host | Passed | 1,474 | 5 |
+
+The root `npm run typecheck && npm test && npm run test:site` chain also passed. TypeScript reported no diagnostics, all 1,297 unit tests passed across 157 files, and all six site browser tests passed.

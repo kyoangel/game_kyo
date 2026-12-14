@@ -1,3 +1,4 @@
+import { readStored, writeStored } from '../save/storage';
 import type Phaser from 'phaser';
 import { SFX_ASSETS, type SfxKey } from '../data/audio';
 
@@ -14,7 +15,7 @@ export class SfxManager {
   }
 
   static loadMuted(): boolean {
-    return localStorage.getItem(MUTE_STORAGE_KEY) === 'true';
+    return readStored(MUTE_STORAGE_KEY, raw => raw === 'true' || raw === 'false' ? raw : null).value === 'true';
   }
 
   static preload(scene: Phaser.Scene): void {
@@ -22,13 +23,13 @@ export class SfxManager {
   }
 
   play(key: SfxKey): void {
-    this.sound.play(key);
+    if (!this.sound.game || this.sound.game.cache.audio.exists(key)) this.sound.play(key);
   }
 
   toggleMute(): boolean {
     this.muted = !this.muted;
     this.sound.mute = this.muted;
-    localStorage.setItem(MUTE_STORAGE_KEY, String(this.muted));
+    writeStored(MUTE_STORAGE_KEY, String(this.muted));
     return this.muted;
   }
 

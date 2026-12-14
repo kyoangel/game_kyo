@@ -3,8 +3,9 @@ import { listSlots, saveSlot, loadSlot, deleteSlot } from '../save/SaveSystem';
 import { newGame } from '../save/GameState';
 import type { SlotMeta } from '../save/SaveSystem';
 import type { GameState } from '../types';
-import { SfxManager, getSfx } from '../audio/SfxManager';
-import { MusicManager, getMusic } from '../audio/MusicManager';
+import { getSfx } from '../audio/SfxManager';
+import { getMusic } from '../audio/MusicManager';
+import { showControls } from '../ui/legacyControls';
 import { SFX_KEYS, MUSIC_KEYS } from '../data/audio';
 import { isDoomsdayExpired } from '../battle/DoomsdayClock';
 
@@ -14,16 +15,10 @@ export class TitleScene extends Phaser.Scene {
 
   constructor() { super({ key: 'TitleScene' }); }
 
-  preload() {
-    SfxManager.preload(this);
-    MusicManager.preload(this);
-  }
-
   create() {
     // E2E test shortcut: ?e2e=1 bypasses TitleScene and jumps directly to BattleScene
-    if (new URLSearchParams(window.location.search).has('e2e')) {
+    if (import.meta.env.DEV && new URLSearchParams(window.location.search).has('e2e')) {
       const gs = newGame(0);
-      saveSlot(gs);
       this.scene.start('BattleScene', {
         playerParty: gs.squad,
         stageIndex: 0,
@@ -48,14 +43,7 @@ export class TitleScene extends Phaser.Scene {
     this.renderMusicMuteIcon();
     this.renderSlots();
 
-    const lobby = this.add.rectangle(W / 2, 558, 184, 44, 0x1f2937)
-      .setStrokeStyle(1, 0x4b5563)
-      .setInteractive({ useHandCursor: true });
-    this.add.text(W / 2, 558, '返回遊戲大廳', {
-      fontSize: '15px', color: '#bfdbfe', fontFamily: 'monospace',
-    }).setOrigin(0.5);
-    lobby.on('pointerup', () => window.location.assign('../'));
-
+    showControls(this);
     getMusic(this).playTrack(MUSIC_KEYS.title);
   }
 
@@ -105,10 +93,10 @@ export class TitleScene extends Phaser.Scene {
       }).setOrigin(0.5);
     } else {
       const dateStr = meta.savedAt ? new Date(meta.savedAt).toLocaleDateString('zh-TW') : '';
-      this.add.text(x - 120, y - 10, `${meta.chapterName}`, {
+      this.add.text(x - 120, y - 10, meta.unreadable ? '無法讀取存檔' : (meta.chapterName ?? ''), {
         fontSize: '14px', color: '#e5e7eb', fontFamily: 'monospace',
       });
-      this.add.text(x - 120, y + 16, `${meta.squadSize} 名隊員  ${dateStr}`, {
+      this.add.text(x - 120, y + 16, meta.unreadable ? '存檔已保留' : `${meta.squadSize} 名隊員  ${dateStr}`, {
         fontSize: '11px', color: '#9ca3af', fontFamily: 'monospace',
       });
 
@@ -137,7 +125,7 @@ export class TitleScene extends Phaser.Scene {
       return;
     }
     const state: GameState | null = loadSlot(meta.slot);
-    if (!state) { this.startNewGameInSlot(meta.slot); return; }
+    if (!state) return;
     if (isDoomsdayExpired(state)) {
       this.showDoomsdayLockedMessage();
       return;

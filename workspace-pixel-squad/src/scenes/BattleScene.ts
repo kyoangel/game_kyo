@@ -1,3 +1,4 @@
+import { installBattlePause } from '../ui/legacyControls';
 import Phaser from 'phaser';
 import type { Character, BattleSceneData, BattlePhase, PendingCommand, GameState, Skill, Element, BattlePerformanceStats } from '../types';
 import { createCharacter, createEnemy } from '../battle/CharacterFactory';
@@ -177,7 +178,10 @@ export class BattleScene extends Phaser.Scene {
     });
   }
 
+  private initialBattle!: BattleSceneData;
+
   init(data: BattleSceneData) {
+    this.initialBattle = structuredClone(data);
     this.playerParty = data.playerParty?.length
       ? data.playerParty.map(c => ({ ...c, stats: { ...c.stats, hp: c.stats.maxHp }, alive: true, defending: false, activeStatusEffects: [] }))
       : PLAYER_TEMPLATES.map(t => createCharacter(t, 1));
@@ -297,6 +301,7 @@ export class BattleScene extends Phaser.Scene {
     this.renderParty(this.enemyParty, false);
 
     this.setupKeyboard();
+    installBattlePause(this, () => this.scene.restart(this.initialBattle));
 
     const stage = STAGES[this.stageIndex];
     const isFirstVisit = !this.gameState?.stageProgress.completedStageIds.includes(stage.id);
@@ -1236,6 +1241,7 @@ export class BattleScene extends Phaser.Scene {
           recruitedEnemy: this.recruitedEnemy,
           gameState: this.gameState,
           battleStats: this.battleStats,
+          retryBattle: this.initialBattle,
         });
       });
       return true;

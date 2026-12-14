@@ -150,8 +150,10 @@ export class ResultScene extends Phaser.Scene {
       }
 
       this.makeButton(W / 2, 400, '重試', 0x374151, () => {
-        if (gameState) {
-          this.scene.start('BaseScene', gameState);
+        if (data.retryBattle && !gameState?.stageProgress.inChapterRun) {
+          this.scene.start('BattleScene', data.retryBattle);
+        } else if (gameState) {
+          this.scene.start('BaseScene', { ...gameState, stageProgress: { ...gameState.stageProgress, inChapterRun: undefined } });
         } else {
           this.scene.start('BattleScene', { playerParty: [], stageIndex, expPool });
         }

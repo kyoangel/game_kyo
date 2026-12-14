@@ -130,3 +130,21 @@ describe('newGame', () => {
     expect(state.stageProgress.inChapterRun).toBeUndefined();
   });
 });
+
+it('loads a valid original slot when the current copy is damaged', () => {
+  const legacy = JSON.stringify(makeState(0));
+  store['pixelSquad_save_0'] = legacy;
+  store['pixelSquad_save_0:v1'] = '{bad';
+  expect(loadSlot(0)).toEqual(makeState(0));
+  expect(store['pixelSquad_save_0']).toBe(legacy);
+  expect(store['pixelSquad_save_0:v1']).toBe('{bad');
+  saveSlot({ ...makeState(0), currency: 123 });
+  expect(JSON.parse(store['pixelSquad_save_0:v1']).currency).toBe(123);
+});
+
+it('keeps an unreadable slot out of the set of available new slots', () => {
+  store['pixelSquad_save_0'] = '{"slotId":0}';
+  expect(loadSlot(0)).toBeNull();
+  expect(listSlots()[0]).toMatchObject({ empty: false, unreadable: true });
+  expect(store['pixelSquad_save_0']).toBe('{"slotId":0}');
+});

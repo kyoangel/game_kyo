@@ -79,7 +79,7 @@ describe('SfxManager.toggleMute', () => {
     const manager = new SfxManager(sound as never);
     manager.toggleMute();
 
-    expect(Object.keys(store)).toEqual([MUTE_STORAGE_KEY]);
+    expect(Object.keys(store).sort()).toEqual([MUTE_STORAGE_KEY, `${MUTE_STORAGE_KEY}:v1`]);
   });
 });
 

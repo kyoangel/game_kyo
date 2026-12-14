@@ -1,4 +1,6 @@
+/// <reference types="vite/client" />
 import Phaser from 'phaser';
+import { AudioLoadScene } from './audio/AudioLoadScene';
 import { TitleScene } from './scenes/TitleScene';
 import { BaseScene } from './scenes/BaseScene';
 import { BattleScene } from './scenes/BattleScene';
@@ -18,17 +20,17 @@ const config: Phaser.Types.Core.GameConfig = {
   parent: 'game',
   scale: {
     mode: Phaser.Scale.FIT,
-    autoCenter: Phaser.Scale.CENTER_HORIZONTALLY,
+    autoCenter: Phaser.Scale.CENTER_BOTH,
   },
-  scene: [TitleScene, BaseScene, BattleScene, ResultScene, PrepScene, WorldMapScene, ShopScene, EquipmentScene, SkillTreeScene],
+  scene: [TitleScene, BaseScene, BattleScene, ResultScene, PrepScene, WorldMapScene, ShopScene, EquipmentScene, SkillTreeScene, AudioLoadScene],
 };
 
-const boot = () => new Phaser.Game(config);
-if (document.fonts?.load) {
-  Promise.race([
-    document.fonts.load('12px "Fusion Pixel 12px Proportional"'),
-    new Promise((resolve) => setTimeout(resolve, 1500)),
-  ]).then(boot);
-} else {
-  boot();
-}
+const game = new Phaser.Game(config);
+const loadAudio = () => {
+  window.removeEventListener('pointerdown', loadAudio);
+  window.removeEventListener('keydown', loadAudio);
+  void document.fonts?.load('12px "Fusion Pixel 12px Proportional"').catch(() => {});
+  game.scene.start('AudioLoadScene');
+};
+window.addEventListener('pointerdown', loadAudio);
+window.addEventListener('keydown', loadAudio);

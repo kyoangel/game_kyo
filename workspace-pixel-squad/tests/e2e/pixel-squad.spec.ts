@@ -46,3 +46,47 @@ test('player can click 攻擊 during their turn', async ({ page }) => {
   );
   expect(state).toBeTruthy();
 });
+
+test('title shows a single guide and defers audio until a player interacts', async ({ page }) => {
+  const audio: string[] = [];
+  page.on('request', request => {
+    if (request.resourceType() === 'media' || request.url().endsWith('.mp3')) audio.push(request.url());
+  });
+  await page.goto('/pixel-squad/');
+  const guide = page.locator('#control-guide');
+  await expect(guide).toHaveAttribute('open', '', { timeout: 3000 });
+  await expect(guide).toContainText('Enter');
+  expect(audio).toEqual([]);
+  await page.reload();
+  await expect(guide).toBeVisible();
+  await expect(guide).not.toHaveAttribute('open', '');
+  await guide.locator('summary').click();
+  await expect(guide).toHaveAttribute('open', '');
+  await expect.poll(() => audio.length).toBeGreaterThan(0);
+});
+
+test.describe('Pixel Squad on a touch screen', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test('can pause, restart and rotate the battle', async ({ page }) => {
+    await page.goto('/pixel-squad/?e2e=1');
+    const pauseButton = page.getByRole('button', { name: '暫停' });
+    const menu = page.getByRole('dialog', { name: '暫停' });
+    await pauseButton.tap();
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole('link')).toHaveAttribute('href', '../');
+    await menu.getByRole('button', { name: '重新開始' }).tap();
+    await expect(menu).toBeHidden();
+    await expect(pauseButton).toBeVisible();
+
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect.poll(async () => {
+      const box = (await page.locator('canvas').boundingBox())!;
+      return box.x > 0 && box.y >= 0 && box.y + box.height <= 391;
+    }).toBe(true);
+    await pauseButton.tap();
+    await menu.getByRole('button', { name: '繼續' }).tap();
+    await expect(menu).toBeHidden();
+    await expect(pauseButton).toBeVisible();
+  });
+});
