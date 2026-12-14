@@ -23,6 +23,7 @@ export interface Platform {
   readonly features: PlatformFeatures;
   /** Donation page shown on the title screen; only set where external links are allowed (own site). */
   readonly supportUrl?: string;
+  readonly lobbyUrl?: string;
   init(): Promise<void>;
   loadingProgress(ratio: number): void;
   loadingDone(): void;

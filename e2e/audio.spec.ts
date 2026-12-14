@@ -26,13 +26,13 @@ test('music samples load, start after the first input and switch to the rush loo
   await page.goto('/dodge-drop/?layout=portrait');
   await page.waitForFunction(() => (window as unknown as W).__gk.activeScenes.includes('GKTitle'));
 
-  // Preload waited for the samples (4 music loops + 8 sfx; click stays synth).
-  const loaded = (await audio(page)).loaded;
-  expect(loaded.filter((n) => n.startsWith('music-')).sort()).toEqual(['music-chomp', 'music-normal', 'music-overdrive', 'music-rush']);
-  expect(loaded).toHaveLength(12);
+  expect((await audio(page)).loaded).toEqual([]);
   expect((await audio(page)).musicSource, 'no music before any input').toBe('none');
 
   await startRun(page);
+  await expect.poll(async () => (await audio(page)).loaded.length).toBe(12);
+  const loaded = (await audio(page)).loaded;
+  expect(loaded.filter((n) => n.startsWith('music-')).sort()).toEqual(['music-chomp', 'music-normal', 'music-overdrive', 'music-rush']);
   await expect.poll(async () => (await audio(page)).musicSource).toBe('sample');
   expect((await audio(page)).musicSample).toBe('music-normal');
   expect((await audio(page)).musicRate).toBe(1);

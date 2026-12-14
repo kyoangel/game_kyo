@@ -120,6 +120,7 @@ export class Kit {
   start(): void {
     this.flow.reset();
     this.overlayUp = false;
+    this.session.stop();
     this.session.start();
     this.switchTo(this.playKey);
   }
@@ -198,7 +199,40 @@ export class Kit {
   }
 
   goTo(key: string, data?: object): void {
+    this.session.stop();
     this.switchTo(key, data);
+  }
+
+  backToLobby(): void {
+    const url = this.platform.lobbyUrl;
+    if (!url) return;
+    this.session.stop();
+    (window.top ?? window).location.assign(new URL(url, window.location.href).href);
+  }
+
+  /** Display a dismissible control hint on the first run, with touch or keyboard copy. */
+  showFirstRunControls(scene: Phaser.Scene, keyboard: string, touch: string, y: number): void {
+    let alive = true;
+    scene.events.once('shutdown', () => { alive = false; });
+    void this.save.getNumber('controlsSeen', 0).then((seen) => {
+      if (!alive || seen === 1) return;
+      const coarse = window.matchMedia('(pointer: coarse)').matches;
+      const { width } = scene.scale;
+      const hint = scene.add.text(width / 2, y, this.t(coarse ? touch : keyboard), {
+        fontFamily: this.theme.font,
+        fontSize: width >= 1000 ? '28px' : '30px',
+        align: 'center', color: '#ffffff', backgroundColor: '#1a1033',
+        padding: { x: 16, y: 12 }, wordWrap: { width: width * 0.78 },
+      }).setOrigin(0.5).setScrollFactor(0).setDepth(120);
+      hint.setInteractive({ useHandCursor: true });
+      const expiry = scene.time.delayedCall(5000, () => hint.destroy());
+      hint.once('pointerdown', () => {
+        markButtonTap(scene);
+        expiry.remove();
+        hint.destroy();
+      });
+      void this.save.setNumber('controlsSeen', 1);
+    });
   }
 
   addMuteButton(scene: Phaser.Scene, x: number, y: number): Phaser.GameObjects.Container {

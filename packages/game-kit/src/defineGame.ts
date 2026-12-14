@@ -67,10 +67,10 @@ export async function defineGame(def: GameDefinition): Promise<Phaser.Game> {
   const platform = createPlatform();
   await platform.init();
   const t = createI18n(mergeStrings(BUILTIN_STRINGS, titleStrings(def.manifest.title), def.strings ?? {}), platform.locale());
-  const session = new GameSession(platform, def.manifest.slug, bestKeyFor(def.manifest.slug, def.scoreFormat));
+  const save = new SaveData(platform.storage, def.manifest.slug, 1);
+  const session = new GameSession(platform, def.manifest.slug, bestKeyFor(def.manifest.slug, def.scoreFormat), save);
   await session.loadBest();
 
-  const save = new SaveData(platform.storage, def.manifest.slug);
   const audio = createGameAudio(save);
   await audio.loadMuted();
 
@@ -114,6 +114,7 @@ export async function defineGame(def: GameDefinition): Promise<Phaser.Game> {
     window.removeEventListener('pointerdown', unlockAudio);
     window.removeEventListener('keydown', unlockAudio);
     audio.unlock();
+    if (def.audioManifest) void audio.loadSamples(def.audioManifest);
   };
   window.addEventListener('pointerdown', unlockAudio);
   window.addEventListener('keydown', unlockAudio);

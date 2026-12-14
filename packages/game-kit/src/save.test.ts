@@ -13,6 +13,28 @@ function fake() {
 }
 
 describe('SaveData', () => {
+  it('reads older versions and leaves the last valid data intact on a fallback read', async () => {
+    const { m, storage } = fake();
+    const save = new SaveData(storage, 'g', 2);
+    m.set('g:meta', '{"level":1}');
+    m.set('g:v1:meta', '{"level":5}');
+    m.set('g:v2:meta', '{broken');
+    expect(await save.getJSON('meta', null)).toEqual({ level: 5 });
+    expect(m.get('g:v2:meta')).toBe('{broken');
+    await save.setJSON('meta', { level: 6 });
+    expect(m.get('g:v2:meta')).toBe('{"level":6}');
+    expect(m.get('g:v1:meta')).toBe('{"level":5}');
+  });
+
+  it('can read a legacy number when the versioned value is invalid', async () => {
+    const { m, storage } = fake();
+    const save = new SaveData(storage, 'g', 1);
+    m.set('g:v1:muted', 'Infinity');
+    m.set('g:muted', '1');
+    expect(await save.getNumber('muted', 0)).toBe(1);
+    expect(m.get('g:v1:muted')).toBe('Infinity');
+  });
+
   it('uses <slug>:<key>', async () => {
     const f = fake();
     await new SaveData(f.storage, 'dodge-drop').setNumber('coins', 5);

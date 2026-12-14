@@ -11,6 +11,7 @@ export function createPlatform(): Platform {
     id: 'site',
     features: { externalLinks: true, leaderboard: false, rewardedAds: false, fullscreenButton: true },
     supportUrl: SUPPORT_URL,
+    lobbyUrl: '../../',
     async init() {},
     loadingProgress() {},
     loadingDone() {},

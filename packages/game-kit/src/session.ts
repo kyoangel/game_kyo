@@ -1,4 +1,5 @@
 import type { AdResult, Platform } from '@gf/platform';
+import { SaveData } from './save.ts';
 
 export type SessionState = 'ready' | 'playing' | 'over';
 
@@ -9,13 +10,15 @@ export class GameSession {
   best = 0;
   private readonly platform: Platform;
   private readonly bestKey: string;
+  private readonly save: SaveData;
   private adPaused = false;
   private pausedByPlayer = false;
   private readonly listeners: Array<(paused: boolean) => void> = [];
 
-  constructor(platform: Platform, slug: string, bestKey = `${slug}:best`) {
+  constructor(platform: Platform, slug: string, bestKey = `${slug}:best`, save = new SaveData(platform.storage, slug)) {
     this.platform = platform;
-    this.bestKey = bestKey;
+    this.bestKey = bestKey.slice(slug.length + 1);
+    this.save = save;
     platform.onAdPause(() => this.setAdPaused(true));
     platform.onAdResume(() => this.setAdPaused(false));
   }
@@ -29,9 +32,11 @@ export class GameSession {
   }
 
   async loadBest(): Promise<void> {
-    const raw = await this.platform.storage.get(this.bestKey);
-    const value = raw === null ? 0 : Number(raw);
-    this.best = Number.isFinite(value) && value > 0 ? value : 0;
+    this.best = await this.readBest();
+  }
+
+  private readBest(): Promise<number> {
+    return this.save.getNumber(this.bestKey, 0, (value) => value > 0);
   }
 
   start(): void {
@@ -41,15 +46,23 @@ export class GameSession {
     this.platform.gameplayStart();
   }
 
+  stop(): void {
+    if (this.state !== 'playing') return;
+    if (!this.pausedByPlayer) this.platform.gameplayStop();
+    this.pausedByPlayer = false;
+    this.state = 'ready';
+  }
+
   async gameOver(score: number): Promise<boolean> {
     if (this.state !== 'playing') return false;
     this.state = 'over';
     this.lastScore = score;
     if (this.pausedByPlayer) this.pausedByPlayer = false;
     else this.platform.gameplayStop();
-    if (score > this.best) {
+    this.best = Math.max(this.best, await this.readBest());
+    if (Number.isFinite(score) && score > this.best) {
       this.best = score;
-      await this.platform.storage.set(this.bestKey, String(score));
+      await this.save.setNumber(this.bestKey, score);
     }
     return true;
   }

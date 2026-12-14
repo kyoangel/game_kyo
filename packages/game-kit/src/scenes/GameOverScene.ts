@@ -238,12 +238,22 @@ export class GameOverScene extends Phaser.Scene {
       this.tweens.add({ targets: tap, alpha: 0.3, duration: 500, yoyo: true, repeat: -1 });
     }
 
-    addButton(this, cx, y(0.91, 0.89), kit.t('gk.home'), {
+    const lobby = Boolean(kit.platform.lobbyUrl);
+    const homeWidth = land ? 240 : 200;
+    const gap = (homeWidth + 20) / 2;
+    addButton(this, lobby ? cx - gap : cx, y(0.91, 0.89), kit.t('gk.home'), {
       width: land ? 240 : 200,
       height: land ? 72 : 60,
       fill: theme.muted,
       fontSize: 28,
       onClick: () => kit.goTo('GKTitle'),
+    });
+    if (lobby) addButton(this, cx + gap, y(0.91, 0.89), kit.t('gk.lobby'), {
+      width: homeWidth,
+      height: land ? 72 : 60,
+      fill: theme.muted,
+      fontSize: 26,
+      onClick: () => kit.backToLobby(),
     });
 
     let retrying = false;

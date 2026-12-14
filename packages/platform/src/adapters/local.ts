@@ -53,6 +53,7 @@ export function createPlatform(opts: LocalOptions = {}): Platform {
     id: 'local',
     features: { externalLinks: true, leaderboard: true, rewardedAds: true, fullscreenButton: true },
     supportUrl: SUPPORT_URL,
+    lobbyUrl: 'https://games.kymistudio.tw/',
     async init() {},
     loadingProgress() {},
     loadingDone() {},

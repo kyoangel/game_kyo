@@ -191,6 +191,7 @@ export class PlayScene extends Phaser.Scene {
   create(): void {
     this.kit = getKit(this);
     this.isMobile = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+    if (this.input.manager.pointersTotal < 3) this.input.addPointer(3 - this.input.manager.pointersTotal);
     ensureTextures(this, this.kit.theme);
     ensureChronoBladeArt(this);
     this.fx = this.kit.fx(this);
@@ -226,11 +227,13 @@ export class PlayScene extends Phaser.Scene {
         e.preventDefault();
       }
       if (e.code === 'Escape' || e.code === 'KeyP') {
+        if (e.repeat) return;
         if (this.run.phase === 'blessing') return;
         if (this.pausedByUser) this.closePause();
         else this.openPause();
         return;
       }
+      if (this.pausedByUser && e.code === 'KeyR' && !e.repeat) this.kit.start();
       if (this.pausedByUser) return;
       if (this.run.phase === 'blessing') {
         if (e.code === 'Digit1') this.pickBlessingIndex(0);
@@ -244,9 +247,9 @@ export class PlayScene extends Phaser.Scene {
     };
     window.addEventListener('keydown', onKeyDown, true);
 
-    const onPointerDown = (p: Phaser.Input.Pointer): void => {
+    const onPointerDown = (p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]): void => {
       if (!alive || !this.ready || this.runEnded || this.pausedByUser || this.run.phase === 'blessing') return;
-      if (this.isMobile || p.y < 94) return;
+      if (p.wasTouch || p.y < 94 || over.length > 0) return;
       // Left-click anywhere on playfield aims & triggers Dash-Cleave!
       const worldPt = this.run.phase === 'boss' ? { x: p.x, y: p.y } : this.cameras.main.getWorldPoint(p.x, p.y);
       const ang = Phaser.Math.Angle.Between(this.heroX, this.heroY, worldPt.x, worldPt.y);
@@ -273,6 +276,7 @@ export class PlayScene extends Phaser.Scene {
         this.buildHeroRig();
         this.buildHud();
         this.showDiegeticStartGuide();
+        this.kit.showFirstRunControls(this, 'moveHint', 'touchHint', 228);
         this.cameras.main.setBounds(0, 0, WORLD_W, WORLD_H);
         this.cameras.main.startFollow(this.heroContainer, true, 0.14, 0.14);
         this.ready = true;
@@ -553,9 +557,12 @@ export class PlayScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(102);
 
-    addFantasyButton(this, width - 122, 42, '', {
-      width: 52,
-      height: 50,
+    const muteX = width - (this.isMobile ? 142 : 122);
+    const controlW = this.isMobile ? 76 : 52;
+    const controlH = this.isMobile ? 72 : 50;
+    addFantasyButton(this, muteX, 42, '', {
+      width: controlW,
+      height: controlH,
       fill: 0x2b1e4a,
       shade: 0x1a1130,
       border: 0x42f5ff,
@@ -568,14 +575,14 @@ export class PlayScene extends Phaser.Scene {
       },
     });
     this.muteIcon = this.add
-      .image(width - 122, 42, this.kit.audio.muted ? 'cb-icon-sound-off' : 'cb-icon-sound-on')
+      .image(muteX, 42, this.kit.audio.muted ? 'cb-icon-sound-off' : 'cb-icon-sound-on')
       .setScale(0.55)
       .setScrollFactor(0)
       .setDepth(102);
 
     addFantasyButton(this, width - 58, 42, '', {
-      width: 52,
-      height: 50,
+      width: controlW,
+      height: controlH,
       fill: 0x312e81,
       shade: 0x1e1b4b,
       border: 0xffd95a,
@@ -592,7 +599,7 @@ export class PlayScene extends Phaser.Scene {
 
     // Bottom-right Dash-Cleave Skill Button + Cooldown bar
     const dashW = this.isMobile ? 168 : 148;
-    const dashH = this.isMobile ? 64 : 52;
+    const dashH = this.isMobile ? 84 : 52;
     addFantasyButton(this, width - 100, height - 56, this.kit.t('dash'), {
       width: dashW,
       height: dashH,
@@ -611,19 +618,6 @@ export class PlayScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(102);
 
-    // Subtle bottom-left control hint (legible at 907x510!)
-    this.add
-      .text(24, height - 24, this.kit.t(this.isMobile ? 'touchHint' : 'moveHint'), {
-        fontFamily: font,
-        fontSize: '16px',
-        fontStyle: 'bold',
-        color: '#e2e8f0',
-        stroke: '#18102b',
-        strokeThickness: 4,
-      })
-      .setOrigin(0, 0.5)
-      .setScrollFactor(0)
-      .setDepth(101);
   }
 
   private showDiegeticStartGuide(): void {
@@ -1689,6 +1683,7 @@ export class PlayScene extends Phaser.Scene {
 
   private openPause(): void {
     this.pausedByUser = true;
+    this.kit.session.pauseGameplay();
     const { width, height } = this.scale;
     const cx = width / 2;
     const cy = height / 2;
@@ -1730,13 +1725,12 @@ export class PlayScene extends Phaser.Scene {
         depth: 242,
         scrollFactor: 0,
         onClick: () => {
-          this.closePause();
           this.kit.start();
         },
       }),
     );
     this.pauseOverlay.push(
-      addFantasyButton(this, cx, cy + 104, this.kit.t('homeBtn'), {
+      addFantasyButton(this, cx, cy + 104, this.kit.t(this.kit.platform.features.externalLinks ? 'gk.lobby' : 'homeBtn'), {
         width: 260,
         height: 50,
         fill: 0x475569,
@@ -1745,8 +1739,8 @@ export class PlayScene extends Phaser.Scene {
         depth: 242,
         scrollFactor: 0,
         onClick: () => {
-          this.closePause();
-          this.kit.goTo('GKTitle');
+          if (this.kit.platform.features.externalLinks) this.kit.backToLobby();
+          else this.kit.goTo('GKTitle');
         },
       }),
     );
@@ -1754,6 +1748,7 @@ export class PlayScene extends Phaser.Scene {
 
   private closePause(): void {
     this.pausedByUser = false;
+    this.kit.session.resumeGameplay();
     for (const o of this.pauseOverlay) o.destroy();
     this.pauseOverlay = [];
   }
