@@ -20,8 +20,8 @@ describe('neon-rush-stages identity', () => {
     expect(manifest.targets).toEqual(['site']);
     expect((manifest.title as { en: string }).en).toBe('Neon Rush: Storm Bosses');
   });
-  it('does not declare a scoreFormat the lobby could misread (progress best is not shown on the lobby)', () => {
-    expect(manifest.scoreFormat).toBeUndefined();
+  it('declares the campaign progress format used by the lobby record', () => {
+    expect(manifest.scoreFormat).toBe('progress');
   });
   it('save keys live under <slug>: and never collide with dodge-drop in the same origin', async () => {
     const mem = memoryStorage();

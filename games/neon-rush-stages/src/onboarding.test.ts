@@ -20,6 +20,9 @@ describe('shouldShowTutorial', () => {
   it('shows on a fresh install', () => {
     expect(shouldShowTutorial({ shown: 0, completed: false })).toBe(true);
   });
+  it('does not repeat after a single viewing without input', () => {
+    expect(shouldShowTutorial(onTutorialShown({ shown: 0, completed: false }))).toBe(false);
+  });
   it('never shows again once the player used the controls during it', () => {
     expect(shouldShowTutorial(onTutorialInput({ shown: 1, completed: false }))).toBe(false);
   });

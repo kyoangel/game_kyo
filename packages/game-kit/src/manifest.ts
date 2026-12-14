@@ -1,3 +1,5 @@
+import type { ScoreFormat } from './scoreFormat.ts';
+
 export const KNOWN_TARGETS = ['site', 'crazygames', 'gamedistribution'] as const;
 export const RELEASE_STATUSES = ['todo', 'submitted', 'basic', 'live', 'full', 'rejected'] as const;
 export const ORIENTATIONS = ['landscape', 'portrait', 'any'] as const;
@@ -49,8 +51,8 @@ export interface GameManifest {
   /** Ids issued by a portal dashboard; GameDistribution needs its gameId at build time. */
   portalIds?: PortalIds;
   store?: StoreMeta;
-  /** What the best result measures (default points); `time` bests are whole seconds stored under `<slug>:bestTime`. */
-  scoreFormat?: 'points' | 'time';
+  /** What the best result measures. Defaults to points. */
+  scoreFormat?: ScoreFormat;
 }
 
 export type ValidationResult = { ok: true; manifest: GameManifest } | { ok: false; errors: string[] };
@@ -156,6 +158,8 @@ export function validateManifest(raw: unknown): ValidationResult {
   checkReleases(m.releases, errors);
   checkPortalIds(m.portalIds, errors);
   checkStore(m.store, errors);
-  if (m.scoreFormat !== undefined && m.scoreFormat !== 'points' && m.scoreFormat !== 'time') errors.push('scoreFormat must be points or time');
+  if (m.scoreFormat !== undefined && m.scoreFormat !== 'points' && m.scoreFormat !== 'time' && m.scoreFormat !== 'progress') {
+    errors.push('scoreFormat must be points, time or progress');
+  }
   return errors.length > 0 ? { ok: false, errors } : { ok: true, manifest: m as unknown as GameManifest };
 }

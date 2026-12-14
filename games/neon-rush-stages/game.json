@@ -1,5 +1,6 @@
 {
   "slug": "neon-rush-stages",
+  "scoreFormat": "progress",
   "version": "0.1.0",
   "title": { "en": "Neon Rush: Storm Bosses", "zh-TW": "霓虹極速：風暴首領" },
   "description": {
