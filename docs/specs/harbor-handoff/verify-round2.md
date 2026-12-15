@@ -166,3 +166,29 @@ Environment: Restarted Vite dev server (`npx vite --port 5241` inside `games/har
 - [r2b-04-portrait-results-with-selector.png](shots/r2b-04-portrait-results-with-selector.png) — `390×844` results with `44 px` wharf selector & Express Wharf rules (`≥ 12 px` font, 0 px scroll)
 - [r2b-05-landscape-results-no-selector.png](shots/r2b-05-landscape-results-no-selector.png) — `844×390` results without selector (`≥ 12 px` font, 0 px scroll)
 - [r2b-06-landscape-results-with-selector.png](shots/r2b-06-landscape-results-with-selector.png) — `844×390` results with `44 px` wharf selector & Express Wharf rules (`≥ 12 px` font, 0 px scroll)
+
+---
+
+## Live verification 0.2.0
+
+Date: 2026-12-15 (`2026-12-15T13:48Z–13:52Z`)  
+Target: `https://games.kymistudio.tw/` and `https://games.kymistudio.tw/harbor-handoff/` (iframe `https://games.kymistudio.tw/harbor-handoff/game/?v=0.2.0`)  
+Tooling: Playwright Chromium headless on desktop (`1280×720`, real mouse) and mobile (`390×844`, real CDP touch). Read-only verification.
+
+### Summary Verdict
+
+**PASS** (6/6 live production checks PASS; 9/9 games boot with `0` console/page/asset errors; cold first-screen median `890 ms` desktop / `841 ms` mobile wall-clock)
+
+| # | Check | Verdict | Key Evidence |
+| --- | --- | --- | --- |
+| 1 | Lobby `Casual Simulation` card opens Harbor Handoff by click (`1280×720`) & tap (`390×844`) | **PASS** | Harbor Handoff card appears under `Casual Simulation` (`休閒模擬`) on `https://games.kymistudio.tw/?lang=en` (`HTTP 200`). Desktop click and real CDP touch tap (`390×844`, `624 ms` nav→first-screen) both open `/harbor-handoff/?lang=en` and load iframe `.../harbor-handoff/game/?v=0.2.0`. |
+| 2 | Inside site iframe: tap-to-move (dock/ferry/crowd), retarget mid-slide, drag (mouse & touch) | **PASS** | Verified on both `1280×720` (mouse) and `390×844` (real CDP touch): tapping Dock 01 ferry docked (`square 880 Hz` latch), boarded (`TICKET STAMPED` in [r2live-03](shots/r2live-03-mobile-live-play.png)), and persisted `introSeen: true`; tapping Dock 03 crowd and retargeting mid-slide to Dock 02 pier (and Dock 01 pier on Express) fired `square 880 Hz` arrival + immediate `triangle 587.33 Hz` boarding chime on the retargeted dock; dragging handle between docks docked cleanly (`square 880 Hz`). |
+| 3 | Real 100 s shift by tapping, results card & `Back to lobby` Best on card | **PASS** | Played a real `100.28 s` (`100,276 ms`) Market Pier shift on live desktop strictly by tapping docks, ferries, and crowds across all 3 docks → delivered **`89`** (`Silver medal`, `+89 stamps · 89 to spend · Best 89`, `0 px` overflow, [r2live-02](shots/r2live-02-desktop-live-results.png)). Results displayed labelled goals (`Bronze 60 · Silver 80 · Gold 100 passengers`), `17 ferries`, `Rush: last 20 s`, `Mixed routes on 3 docks`, and all 4 upgrade cards (`Faster gangway` & `Express Wharf` `Affordable`, `Coming soon`). Clicking `Back to lobby` returned to `https://games.kymistudio.tw/` with **`Best · 89`** shown on the Harbor Handoff card ([r2live-01](shots/r2live-01-lobby-with-best.png)). |
+| 4 | Seeded `0.1.0` save keeps stamps, unlocks, and best | **PASS** | Seeded `0.1.0` keys (`stamps: 76`, `shifts: 2`, `fastSlide: true`, `expressWharf: true`, `introSeen: true`, `best: 98`) on `https://games.kymistudio.tw/`: lobby immediately showed **`Best · 98`**; opening `0.2.0` preserved all storage fields and booted directly onto **Express Wharf** with `fastSlide` + `introSeen` active (tapping Dock 02 at `t = 0` latched with `square 880 Hz` and boarded all 4 Express seats with pentatonic `triangle` chimes `587.33`, `659.25`, `783.99`, `880 Hz` — skipping the first-run `medal` chime). |
+| 5 | All 8 other games open & boot with `0` errors | **PASS** | All 8 other lobby cards returned HTTP `200`, booted cleanly, and produced `0` console/page errors: `Neon Rush` (`900×506`, `v=3.11.3`), `Chrono Blade` (`1100×619`, `v=1.0.0`), `Chrono Rush` (`1100×619`, `v=1.1.0`), `Neon Rush: Storm Bosses` (`900×506`, `v=0.1.0`), `PUFFBACK` (`900×506`, `v=0.1.1`), `Math Merge 10` (DOM UI, `37` buttons), `Math Merge 10X` (`480×480`), `Pixel Squad` (`405×720`). |
+| 6 | Cold first-screen time (`https://games.kymistudio.tw/harbor-handoff/?lang=en`) | **PASS** | 3 cold contexts per viewport (all `HTTP 200`, `v=0.2.0`): desktop `1280×720` median **`890 ms`** wall (`885`, `890`, `1752 ms`) / **`587.9 ms`** iframe mark (`575.9`, `587.9`, `1215.2 ms`); mobile `390×844` median **`841 ms`** wall (`795`, `841`, `850 ms`) / **`536.1 ms`** iframe mark (`524.4`, `536.1`, `553.2 ms`). All well under `3 s`. |
+
+### Live Screenshots (`r2live-*`)
+- [r2live-01-lobby-with-best.png](shots/r2live-01-lobby-with-best.png) — Live lobby `Casual Simulation` card showing `Best · 89` after clicking `Back to lobby` from the 100 s shift
+- [r2live-02-desktop-live-results.png](shots/r2live-02-desktop-live-results.png) — Live `1280×720` site iframe results after playing a real 100 s shift by tapping (`89 delivered`, `Silver medal`, labelled goals, `Rush: last 20 s`, upgrades)
+- [r2live-03-mobile-live-play.png](shots/r2live-03-mobile-live-play.png) — Live `390×844` touch session inside the site iframe after tapping from the lobby (`TICKET STAMPED`, `1 / 7 aboard`)
