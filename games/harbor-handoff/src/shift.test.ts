@@ -412,6 +412,7 @@ it('preserves a streak through impossible ferries and resets it for a fillable m
   expect(shift.fullStreak).toBe(1);
   shift.advance(4000);
   expect(shift.fullStreak).toBe(0);
+  expect(shift.bestStreak).toBe(1);
 });
 
 it.each([0, 1, 2, 3] as const)('boards one passenger per interval at boarding level %i', (boarding) => {

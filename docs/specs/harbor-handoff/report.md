@@ -273,3 +273,35 @@ Medal reach rates are cumulative and calculated from the 2,000-seed samples.
 - The generated opener stays 9 s instead of 6.9 s, and a player who has never boarded anyone gets the hand-made table with its 15 s opener. Express gold is 143.
 - `TOO LATE` outranks `TOO FEW`, so a ferry that is leaving anyway never suggests buying a shelter.
 - Resampled after these changes, seeds 50,000-51,999 per wharf and uniform level (16,000 shifts): all distinct, 0 fallbacks, mean attempts 1.04-3.23 (max 22), generation at most 7.0 ms, planner's passenger advantage median 26.8-33.3% and minimum 15.0%, planner ahead of soonest by 1 point or more in every shift. These numbers supersede the sampling tables above.
+
+## Round 5 (0.5.0)
+
+- Daily Shift uses the UTC date at selection, alternates Market and Express by UTC day number, and uses level 1 for all three upgrades. The dated best and the once-per-date payout share the 14-date save history with daily missions. The board shows today and the preceding six days.
+- Settlement uses the daily's start date for its result and the finish date for mission progress. Both rewards are recorded in one progress update. Restarting replays the selected daily and its timetable. Completed daily and practice shifts leave regular and lobby bests alone.
+- Older saves retain progress under the same save key. Existing record medals are promoted when their score qualifies under the current wharf targets and keep any higher medal already earned.
+- Harbor opts into the lobby's optional `bestLabelKey`. The card reads the score and its companion medal from browser storage and displays the label only when the scores match. A legacy best with no attributable wharf record has no companion medal. Other cards keep their existing markup and storage keys.
+- The site build's JavaScript and CSS totaled 1,592,476 bytes versus 1,584,090 bytes for 0.4.0. Gzip totaled 377,025 bytes versus 374,051 bytes, an increase of 0.8%.
+
+### Calibration
+
+Over 300 consecutive UTC dates starting Dec 16, 2026, both bots used 400 ms reactions. They played each standard-crew Daily Shift first, then generated Market shifts at the base loadout. Planner finished all three missions in a median of **2 shifts** and a 90th percentile of **3 shifts**. Soonest also measured **2 / 3 shifts**. The mission targets needed no adjustment.
+
+Platinum reach used Planner at 400 ms and seeds 0–999 per wharf and uniform upgrade level.
+
+| Wharf | Platinum target | Base | All level 1 | All level 2 | All level 3 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Market Pier | 161 | 0.0% | 42.4% | 99.3% | 100.0% |
+| Express Wharf | 157 | 0.0% | 44.1% | 99.8% | 100.0% |
+
+### Verification
+
+- The new Vitest suite failed before the implementation because the daily module was missing. The completed suite covers 60 distinct daily tables with zero fallbacks, payout and mission rollover, history retention and migration, and both calibration gates. The earlier simulator and timetable checks also passed.
+- `npm run typecheck` passed. The Harbor Vitest run passed **115 tests in 6 files**. `npm test` passed **1,414 tests in 163 files**. A DOM-only lobby smoke check verified the matching label, stale-label handling, and an unmodified time-scored card.
+- Playwright coverage was updated for returning saves, new rewards and preview content, and extended for UTC rollover, restart, daily practice, dialog layouts and portrait spacing. Browser execution was unavailable, so the three viewport sizes in both fonts, touch sizing and interactions, canvas spacing, and first-shift readability remain unverified in a browser.
+
+### Lead changes after review
+
+- Clock moved back past a full 14-day history: the old date was trimmed at once and would have paid again and again. Such a date now counts as practice and pays no missions (red-green test added).
+- Panels: `Newly completed` merged into one line, shorter wharf records, no repeated all-time best, a `Daily missions` heading, and tighter landscape results. No scroll at 1280x720, 390x844 and 844x390 in the normal font and Verdana, for four save profiles.
+- Browser tests fake `Date.now` only; Playwright's clock also replaces `performance`, which hides the boot mark.
+- Lead gate: typecheck, 1,415 unit tests and 97 browser tests passed locally.

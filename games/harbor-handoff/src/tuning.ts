@@ -2,6 +2,7 @@ export interface MedalTargets {
   readonly bronze: number;
   readonly silver: number;
   readonly gold: number;
+  readonly platinum?: number;
 }
 
 export const UPGRADE_LINES = ['gangway', 'boarding', 'shelter'] as const;
@@ -30,7 +31,7 @@ export const TUNING = {
     express: { base: 136, gangway: [0, 3, 6, 9], boarding: [0, 4, 9, 14], shelter: [0, 8, 14, 22], radius: 19 },
   },
   targets: {
-    market: { bronze: 92, silver: 104, gold: 144 },
-    express: { bronze: 89, silver: 101, gold: 143 },
+    market: { bronze: 92, silver: 104, gold: 144, platinum: 161 },
+    express: { bronze: 89, silver: 101, gold: 143, platinum: 157 },
   },
 } as const;

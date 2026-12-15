@@ -53,6 +53,8 @@ export interface GameManifest {
   store?: StoreMeta;
   /** What the best result measures. Defaults to points. */
   scoreFormat?: ScoreFormat;
+  /** Optional SaveData key for a companion { score, label } on the lobby best. */
+  bestLabelKey?: string;
 }
 
 export type ValidationResult = { ok: true; manifest: GameManifest } | { ok: false; errors: string[] };
@@ -158,6 +160,9 @@ export function validateManifest(raw: unknown): ValidationResult {
   checkReleases(m.releases, errors);
   checkPortalIds(m.portalIds, errors);
   checkStore(m.store, errors);
+  if (m.bestLabelKey !== undefined && (typeof m.bestLabelKey !== 'string' || !SLUG_RE.test(m.bestLabelKey))) {
+    errors.push('bestLabelKey must be a storage key');
+  }
   if (m.scoreFormat !== undefined && m.scoreFormat !== 'points' && m.scoreFormat !== 'time' && m.scoreFormat !== 'progress') {
     errors.push('scoreFormat must be points, time or progress');
   }

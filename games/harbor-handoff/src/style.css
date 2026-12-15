@@ -185,16 +185,6 @@
   border-radius: 6px;
   padding: 2px 7px;
 }
-.challenge-rules {
-  margin: 0;
-  padding-left: 16px;
-  display: grid;
-  gap: 2px;
-  font-size: 0.8rem;
-  line-height: 1.25;
-  color: #214e4c;
-}
-
 .result-actions {
   display: flex;
   gap: 8px;
@@ -310,7 +300,6 @@
   .harbor-dialog .wharf-option { padding: 4px 6px; font-size: 0.76rem; }
   .challenge-card { padding: 6px 8px; gap: 4px; }
   .stat-chip { font-size: 0.75rem; padding: 1px 6px; }
-  .challenge-rules { font-size: 0.75rem; }
   .harbor-dialog .upgrade-card { padding: 5px 8px; min-height: 40px; }
   .upgrade-name { font-size: 0.8rem; }
   .upgrade-metric,
@@ -318,4 +307,59 @@
   .is-coming-soon .upgrade-name { font-size: 0.75rem; }
   .is-coming-soon .upgrade-benefit,
   .is-coming-soon .upgrade-metric { font-size: 0.75rem; }
+}
+
+.harbor-board { width: min(590px, calc(100% - 16px)); }
+.harbor-board h2 { margin-bottom: 8px; }
+.daily-card { background: #d5e9d5; border-radius: 10px; padding: 8px 12px; }
+.daily-card p { font-size: 0.875rem; margin-bottom: 3px; }
+.daily-card strong { font-size: 0.875rem; }
+
+.daily-history,
+.mission-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+  font-size: 0.75rem;
+}
+.daily-history { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.daily-history li {
+  display: grid;
+  text-align: center;
+  gap: 3px;
+  padding: 4px 0;
+  border-radius: 6px;
+  background: #f5e4bc;
+}
+.history-score { font-weight: 700; }
+.medal-platinum { background: #d9e7ff; color: #29396a; }
+.medal-pill.medal-platinum { border-style: double; border-width: 3px; }
+
+.mission-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.mission-list li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 6px;
+  padding: 4px 7px;
+  border: 1px solid #c9b58e;
+  border-radius: 6px;
+}
+.mission-list li.mission-new { background: #d5e9d5; border-color: #4f8572; }
+.result-actions button { flex: 1; padding-inline: 5px; font-size: 0.8rem; }
+
+@media (max-width: 560px) {
+  .mission-list { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-height: 440px) {
+  .harbor-results { padding: 8px 14px; max-height: calc(100% - 8px); }
+  .harbor-results .results-header { margin-bottom: 5px; }
+  .harbor-results .shift-summary { padding: 3px 10px; }
+  .harbor-results .mission-list { margin-bottom: 5px; }
+  .harbor-results .mission-list li { padding-block: 2px; }
+  .harbor-results .upgrade-list { gap: 4px; }
+  .harbor-results .upgrade-card { padding-block: 3px; }
 }

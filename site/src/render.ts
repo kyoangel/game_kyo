@@ -155,6 +155,14 @@ const LOBBY_SCRIPT = `
         value.textContent = value.lang === 'zh-TW' ? '第 ' + stage + ' 關 · ' + percent + '%' : 'Stage ' + stage + ' · ' + percent + '%';
       } else value.textContent = String(n);
     });
+    try {
+      if (record.dataset.bestLabelKey) {
+        var extra = JSON.parse(localStorage.getItem(record.dataset.bestLabelKey));
+        if (extra?.score === n && typeof extra.label === 'string' && extra.label.trim()) {
+          record.append(document.createTextNode(' · ' + extra.label));
+        }
+      }
+    } catch (_) {}
     record.hidden = false;
   });
 `;
@@ -259,10 +267,11 @@ function altName(title: Record<string, string>): string {
   return `<p class="alt-name">${bilingual({ en: zh, 'zh-TW': en })}</p>`;
 }
 
-function recordLine(keys: string[], format: RecordFormat, legacy = false): string {
+function recordLine(keys: string[], format: RecordFormat, legacy = false, bestLabelKey?: string): string {
   const label = { points: UI.best, time: UI.bestTime, progress: UI.bestProgress, stars: UI.bestStars }[format]!;
   const values = LANGS.map((lang) => `<b lang="${lang}" data-l="${lang}"></b>`).join('');
-  return `<p class="best" hidden data-record-format="${format}" data-record-keys="${escapeHtml(JSON.stringify(keys))}" data-legacy="${legacy}">${bilingual(label)} · ${values}</p>`;
+  const extra = bestLabelKey ? ` data-best-label-key="${escapeHtml(bestLabelKey)}"` : '';
+  return `<p class="best" hidden data-record-format="${format}" data-record-keys="${escapeHtml(JSON.stringify(keys))}" data-legacy="${legacy}"${extra}>${bilingual(label)} · ${values}</p>`;
 }
 
 function cardText(g: { title: Record<string, string>; description: Record<string, string> }, tags: Tag[], record: string, recommended = false): string {
@@ -280,7 +289,8 @@ ${record}
 function gameCard(g: GameManifest, opts: RenderOptions): string {
   const format = g.scoreFormat ?? 'points';
   const key = bestKeyFor(g.slug, format).slice(g.slug.length + 1);
-  const record = recordLine([`gk:${g.slug}:v1:${key}`, `gk:${g.slug}:${key}`], format);
+  const labelKey = g.bestLabelKey ? `gk:${g.slug}:v1:${g.bestLabelKey}` : undefined;
+  const record = recordLine([`gk:${g.slug}:v1:${key}`, `gk:${g.slug}:${key}`], format, false, labelKey);
   const path = publicPath(g.slug, opts);
   const listing = NATIVE_GAMES[g.slug];
   const tags: Tag[] = [...(listing?.tags ?? [])];

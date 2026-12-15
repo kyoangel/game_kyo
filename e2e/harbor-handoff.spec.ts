@@ -6,7 +6,7 @@ import type { Timetable } from '../games/harbor-handoff/src/timetable.ts';
 import { TUNING, type Loadout } from '../games/harbor-handoff/src/tuning.ts';
 
 interface HarborState {
-  wharf: string;
+  wharf: 'market' | 'express';
   elapsed: number;
   connected: number | null;
   targetDock: number | null;
@@ -42,6 +42,11 @@ interface HarborState {
   waiting: number[];
   crowdOverflow: string[];
   cueSize: number;
+  cueWidths: number[];
+  queueIconGaps: number[];
+  queueRouteCounts: number[];
+  forecastWidths: number[];
+  ownedLevels: Loadout;
   stamps: number;
   rail: number;
   shore: number;
@@ -65,6 +70,12 @@ const kitBest = (page: Page) => page.evaluate((key) => Number(localStorage.getIt
 const viewports = [
   { width: 1280, height: 720 }, { width: 390, height: 844 }, { width: 844, height: 390 },
 ];
+// Fakes Date.now only: page.clock also replaces performance, which hides the boot mark and the finish beat.
+const setDate = async (page: Page, iso: string) => {
+  const fake = (now: number) => { Date.now = () => now; };
+  await page.addInitScript(fake, Date.parse(iso));
+  await page.evaluate(fake, Date.parse(iso));
+};
 const boot = async (page: Page) => {
   await page.goto('/harbor-handoff/');
   await page.waitForFunction(() => performance.getEntriesByName('harbor-first-screen').length === 1);
@@ -114,9 +125,9 @@ async function advanceTo(page: Page, elapsed: number) {
   await advance(page, elapsed - (await state(page)).elapsed);
 }
 
-async function finishMarketShift(page: Page) {
-  const { sailings, levels, elapsed } = await state(page);
-  for (const { at, dock } of plannerMoves('market', levels, sailings)) {
+async function finishWithPlanner(page: Page) {
+  const { wharf, sailings, levels, elapsed } = await state(page);
+  for (const { at, dock } of plannerMoves(wharf, levels, sailings)) {
     if (at < elapsed) continue;
     await advanceTo(page, at);
     await page.keyboard.press(String(dock + 1));
@@ -127,28 +138,28 @@ async function finishMarketShift(page: Page) {
 async function expectPreview(page: Page, wharf: 'market' | 'express', name: string) {
   const results = page.getByRole('dialog', { name: 'Shift complete' });
   const preview = (await state(page)).preview!;
-  const { bronze, silver, gold } = TUNING.targets[wharf];
+  const { bronze, silver, gold, platinum } = TUNING.targets[wharf];
   await expect(results.getByText(`Next: ${name}`)).toBeVisible();
   await expect(results.getByText(`Timetable #${preview.seed.toString(16).toUpperCase().padStart(8, '0')}`)).toBeVisible();
   await expect(results.getByText(`${preview.sailings.length} ferries`)).toBeVisible();
   await expect(results.getByText(`${preview.sailings.reduce((sum, s) => sum + s.seats, 0)} seats`)).toBeVisible();
   await expect(results.getByText('Rush: last 20 s')).toBeVisible();
-  await expect(results.getByText('+5 points per full ferry')).toBeVisible();
-  await expect(results.getByText(`Bronze ${bronze} · Silver ${silver} · Gold ${gold} points`)).toBeVisible();
+  await expect(results.getByText('+5 points per full ferry')).toHaveCount(0);
+  await expect(results.getByText(`Bronze ${bronze} · Silver ${silver} · Gold ${gold} · Platinum ${platinum}`)).toBeVisible();
   expect(preview.fallback).toBe(false);
   return preview;
 }
 
-async function assertResultsFitWithoutScroll(page: Page, viewport: { width: number; height: number }) {
+async function assertResultsFitWithoutScroll(page: Page, viewport: { width: number; height: number }, name = 'Shift complete') {
   await page.setViewportSize(viewport);
-  const results = page.getByRole('dialog', { name: 'Shift complete' });
+  const results = page.getByRole('dialog', { name });
   await expect(results).toBeVisible();
   const nextBtn = results.getByRole('button', { name: 'Next shift' });
   await expect(nextBtn).toBeVisible();
 
   const metrics = await results.evaluate((dialog) => {
     const dRect = dialog.getBoundingClientRect();
-    const btn = dialog.querySelector('button.main-button')!;
+    const btn = dialog.querySelector('.result-actions button')!;
     const bRect = btn.getBoundingClientRect();
     return {
       vw: window.innerWidth,
@@ -165,6 +176,8 @@ async function assertResultsFitWithoutScroll(page: Page, viewport: { width: numb
       bBottom: bRect.bottom,
       bLeft: bRect.left,
       bRight: bRect.right,
+      minButtonHeight: Math.min(...[...dialog.querySelectorAll('button:not(.upgrade-card)')]
+        .map((el) => el.getBoundingClientRect().height)),
       minTextSize: Math.min(...[...dialog.querySelectorAll('*')]
         .filter((el) => [...el.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim()))
         .map((el) => parseFloat(getComputedStyle(el).fontSize))),
@@ -178,6 +191,7 @@ async function assertResultsFitWithoutScroll(page: Page, viewport: { width: numb
   expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
   expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight + 1);
   expect(metrics.minTextSize).toBeGreaterThanOrEqual(12);
+  expect(metrics.minButtonHeight).toBeGreaterThanOrEqual(44);
   // Primary "Next shift" reachable without scrolling
   expect(metrics.bTop).toBeGreaterThanOrEqual(metrics.dTop - 1);
   expect(metrics.bBottom).toBeLessThanOrEqual(metrics.dBottom + 1);
@@ -187,6 +201,7 @@ async function assertResultsFitWithoutScroll(page: Page, viewport: { width: numb
 test('earns stamps, buys upgrades, starts the previewed timetable and keeps wharf records', async ({ page }) => {
   if (!process.env.CI) test.setTimeout(60_000); // CI keeps the longer budget from playwright.config.ts
   await page.setViewportSize(viewports[0]!);
+  await setDate(page, '2026-01-19T12:00:00Z');
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await boot(page);
@@ -200,7 +215,7 @@ test('earns stamps, buys upgrades, starts the previewed timetable and keeps whar
   await advanceTo(page, opening.leave - 220);
   expect((await state(page)).boarded[opening.dock]).toBe(opening.seats);
   expect((await state(page)).hint).toBe(false);
-  await finishMarketShift(page);
+  await finishWithPlanner(page);
 
   const results = page.getByRole('dialog', { name: 'Shift complete' });
   await expect(results).toBeVisible();
@@ -241,11 +256,13 @@ test('earns stamps, buys upgrades, starts the previewed timetable and keeps whar
     wharf: 'market', levels: { gangway: 1 }, seed: after.seed, attempts: after.attempts,
     sailings: after.sailings, hint: false, connected: null,
   });
-  await finishMarketShift(page);
+  await finishWithPlanner(page);
   await expect(results).toBeVisible();
   const shift2 = await state(page);
   expect(shift2.preview!.seed).not.toBe(after.seed);
-  expect(shift2.stamps).toBe(shift1.score - 90 + shift2.score);
+  const missionStamps = 50 * Number(shift1.delivered + shift2.delivered >= 180)
+    + 80 * Number(shift1.fullFerries + shift2.fullFerries >= 22);
+  expect(shift2.stamps).toBe(shift1.score - 90 + shift2.score + missionStamps);
   expect(shift2.records.market.score).toBe(Math.max(shift1.score, shift2.score));
   await expect(express).toContainText('Affordable');
   await express.click();
@@ -255,7 +272,7 @@ test('earns stamps, buys upgrades, starts the previewed timetable and keeps whar
   await expect(selector.getByRole('button', { name: 'Market Pier' })).toContainText(`Best ${shift2.records.market.score}`);
   await expect(selector.getByRole('button', { name: 'Express Wharf' })).toContainText('No medal · Best 0');
   const expressPreview = await expectPreview(page, 'express', 'Express Wharf');
-  await expect(results.getByText('Shared ▲ queue (Docks 1–2)')).toBeVisible();
+  await expect(results.getByText('Shared ▲ queue (Docks 1–2)')).toHaveCount(0);
   await selector.getByRole('button', { name: 'Market Pier' }).click();
   await expectPreview(page, 'market', 'Market Pier');
   await selector.getByRole('button', { name: 'Express Wharf' }).click();
@@ -271,6 +288,9 @@ test('earns stamps, buys upgrades, starts the previewed timetable and keeps whar
     wharf: 'express', levels: { gangway: 1 }, hint: false, records: shift2.records, stamps: shift2.stamps - 80, shifts: 2,
   });
   expect(await kitBest(page)).toBe(Math.max(shift1.score, shift2.score));
+  const board = page.getByRole('dialog', { name: 'Today at the harbor' });
+  await expect(board).toBeVisible();
+  await board.getByRole('button', { name: 'Regular shift' }).click();
   await expect(page.getByRole('button', { name: 'Unmute sound' })).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -351,11 +371,14 @@ test('keeps AFK at zero and migrates legacy scores without attributing an unknow
       allTimeBest: expressWharf ? oldBest : 0,
       records: { market: expressWharf ? { score: 0, medal: 'none' } : { score: oldBest, medal: 'gold' }, express: { score: 0, medal: 'none' } },
     });
+    const board = page.getByRole('dialog', { name: 'Today at the harbor' });
+    await expect(board).toBeVisible();
+    await board.getByRole('button', { name: 'Regular shift' }).click();
     await advanceTo(page, TUNING.runMs);
     await expect(results).toBeVisible();
     await expect(results.getByText(/76 to spend/)).toBeVisible();
     if (expressWharf) await expect(results.getByText(`All-time best ${oldBest}`)).toBeVisible();
-    else await expect(results.getByText(`Gold medal · Best ${oldBest}`)).toBeVisible();
+    else await expect(results.getByText(`Gold · Best ${oldBest}`)).toBeVisible();
     expect(await page.evaluate((key) => localStorage.getItem(key), oldBestKey)).toBe(String(oldBest));
   }
 });
@@ -495,4 +518,100 @@ test.describe('Harbor touch controls', () => {
     await pause.getByRole('button', { name: 'Back to lobby' }).tap();
     await expect(page).toHaveURL('https://games.kymistudio.tw/');
   });
+});
+
+test('opens the idle daily board, pays once, and rolls missions over at UTC midnight', async ({ page }) => {
+  if (!process.env.CI) test.setTimeout(60_000);
+  await setDate(page, '2026-12-16T23:59:40Z');
+  await page.addInitScript(({ progressKey, oldBestKey }) => {
+    if (!localStorage.getItem(progressKey)) {
+      localStorage.setItem(progressKey, JSON.stringify({ shifts: 2, stamps: 40, introSeen: true, levels: { gangway: 3 } }));
+      localStorage.setItem(oldBestKey, '25');
+    }
+  }, { progressKey, oldBestKey });
+  await boot(page);
+  const board = page.getByRole('dialog', { name: 'Today at the harbor' });
+  const daily = board.getByRole('button', { name: 'Daily Shift', exact: true });
+  await expect(daily).toBeFocused();
+  await expect(board.getByText('Standard crew: all upgrades at level 1')).toBeVisible();
+  await expect(board.locator('.daily-history li')).toHaveCount(7);
+  await expect(board.locator('.mission-list li')).toHaveCount(3);
+  for (const font of ['', 'Verdana, sans-serif']) {
+    if (font) await page.addStyleTag({ content: `.harbor-dialog, .harbor-dialog * { font-family: ${font} !important; }` });
+    for (const viewport of viewports) {
+      await page.setViewportSize(viewport);
+      expect(await board.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+      expect(await board.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    }
+  }
+  await advance(page, 5000);
+  expect((await state(page)).elapsed).toBe(0);
+  expect(await page.evaluate(() => (window as Window & { __gk: { state: string } }).__gk.state)).toBe('ready');
+  await page.keyboard.press('Enter');
+  await expect(board).toBeHidden();
+  expect(await state(page)).toMatchObject({
+    wharf: 'express', lanes: 2, rushLabel: 'DAILY · DEC 16',
+    levels: { gangway: 1, boarding: 1, shelter: 1 }, ownedLevels: { gangway: 3, boarding: 0, shelter: 0 },
+  });
+  const start = await state(page);
+  await setDate(page, '2026-12-17T00:00:10Z');
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('button', { name: 'Restart shift' }).click();
+  expect(await state(page)).toMatchObject({ sailings: start.sailings, shifts: start.shifts });
+  await finishWithPlanner(page);
+  const results = page.getByRole('dialog', { name: 'Daily complete · Dec 16' });
+  await expect(results).toBeVisible();
+  await expect(results.getByText(/\+\d+ stamps · \+50 mission/)).toBeVisible();
+  await expect(results.getByText(/^✓ Done/)).toHaveCount(1);
+  for (const viewport of viewports) await assertResultsFitWithoutScroll(page, viewport, 'Daily complete · Dec 16');
+  await expect(results.locator('.mission-list li')).toHaveCount(3);
+  const crossed = await state(page);
+  expect(await kitBest(page)).toBe(25);
+  await results.getByRole('button', { name: 'Daily Shift', exact: true }).click();
+  expect((await state(page)).wharf).toBe('market');
+  await finishWithPlanner(page);
+  const nextDay = page.getByRole('dialog', { name: 'Daily complete · Dec 17' });
+  await expect(nextDay).toBeVisible();
+  const newDay = await state(page);
+  const rewards = 30 * Number(crossed.delivered + newDay.delivered >= 120)
+    + 80 * Number(crossed.fullFerries + newDay.fullFerries >= 22);
+  await expect(nextDay.getByText(`+${newDay.score} stamps · +${rewards} mission`, { exact: false })).toBeVisible();
+  await boot(page);
+  await expect(board.getByRole('button', { name: 'Regular shift' })).toBeFocused();
+  await expect(board.getByText('Practice', { exact: true })).toBeVisible();
+  await board.getByRole('button', { name: 'Daily practice' }).click();
+  await advanceTo(page, TUNING.runMs);
+  const practice = page.getByRole('dialog', { name: 'Daily practice · Dec 17' });
+  await expect(practice.getByText(/\+0 stamps · \+0 mission/)).toBeVisible();
+  expect(await kitBest(page)).toBe(25);
+});
+
+test('spaces portrait chips and the two-digit Express queue with three icons', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript((key) => localStorage.setItem(key, JSON.stringify({
+    shifts: 2, introSeen: true, expressWharf: true, levels: { gangway: 3, boarding: 3, shelter: 3 },
+  })), progressKey);
+  await boot(page);
+  await page.getByRole('button', { name: 'Regular shift' }).click();
+  await forceSeed(page, 18);
+  await advanceTo(page, 34_420);
+  const harbor = await state(page);
+  const canvas = (await page.locator('canvas').boundingBox())!;
+  const scale = canvas.width / harbor.width;
+  expect(harbor.wharf).toBe('express');
+  expect(harbor.waiting[1]).toBe(14);
+  expect(harbor.queueRouteCounts[1]).toBe(3);
+  expect(harbor.queueIconGaps[1]! * scale).toBeGreaterThanOrEqual(5);
+  const assertGaps = (labels: string[], widths: number[]) => {
+    let adjacent = 0;
+    for (let i = 0; i < 2; i++) {
+      if (!labels[i] || !labels[i + 1]) continue;
+      adjacent++;
+      const distance = harbor.docks[i + 1]! - harbor.docks[i]!;
+      expect((distance - (widths[i]! + widths[i + 1]!) / 2) * scale).toBeGreaterThanOrEqual(6);
+    }
+    expect(adjacent).toBeGreaterThan(0);
+  };
+  assertGaps(harbor.forecasts, harbor.forecastWidths);
+  assertGaps(harbor.fillCues, harbor.cueWidths);
 });

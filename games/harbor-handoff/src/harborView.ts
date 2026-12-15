@@ -11,6 +11,7 @@ const GOLD = 0xffcc54;
 const CORAL = 0xdb644d;
 const BRONZE = 0xd48a54;
 const SILVER = 0xdce6e8;
+const PLATINUM = 0xbad5ff;
 const ROUTE_COLORS: Record<Route, number> = { triangle: 0x83dfb1, circle: 0xff9878, square: 0x94c9ff };
 const SERIF = 'Georgia, serif';
 const SANS = '"Trebuchet MS", system-ui, sans-serif';
@@ -85,6 +86,8 @@ export interface HarborRenderExtras {
   stamp?: { dock: number; at: number; first: boolean };
   arrival?: { dock: number; at: number };
   finishAge?: number;
+  dailyLabel?: string;
+  idle?: boolean;
 }
 
 export class HarborView {
@@ -93,6 +96,7 @@ export class HarborView {
   private readonly title: Phaser.GameObjects.Text;
   private readonly tagline: Phaser.GameObjects.Text;
   private readonly dockLabels: Phaser.GameObjects.Text[];
+  private readonly queueIconRight = [0, 0, 0];
   private readonly queueLabels: Phaser.GameObjects.Text[];
   private readonly overflowLabels: Phaser.GameObjects.Text[];
   private readonly sharedLabel: Phaser.GameObjects.Text;
@@ -109,6 +113,7 @@ export class HarborView {
   private readonly points: Phaser.GameObjects.Text;
   private readonly stamps: Phaser.GameObjects.Text;
   private frame: DockLayoutMetrics = dockLayoutMetrics(540, 840);
+  private chipWidthLimit = 158;
 
   private readonly scene: Phaser.Scene;
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -157,6 +162,8 @@ export class HarborView {
 
   resize(width: number, height: number): void {
     this.frame = dockLayoutMetrics(width, height);
+    const canvasScale = this.scene.game.canvas.getBoundingClientRect().width / width;
+    this.chipWidthLimit = Math.max(1, this.frame.spacing - (canvasScale > 0 ? Math.ceil(6 / canvasScale) : 10));
     const { portrait, shore, fleetY, docks } = this.frame;
     this.title.setPosition(25, portrait ? 27 : 17).setFontSize(portrait ? 38 : 46);
     this.tagline.setPosition(27, portrait ? 77 : 72);
@@ -187,9 +194,12 @@ export class HarborView {
     const shiftSeconds = Math.ceil((RUN_MS - shift.elapsed) / 1000);
     const clock = `${Math.floor(shiftSeconds / 60)}:${String(shiftSeconds % 60).padStart(2, '0')}`;
     const rushIn = shift.rushIn;
-    this.shiftLabel.setText(shift.rush ? 'DEPARTURE RUSH' : rushIn !== null ? `Rush in ${rushIn}` : WHARF_NAMES[wharf].toUpperCase())
-      .setColor(shift.rush || rushIn !== null ? '#ffcc54' : '#a6d7c6');
-    this.shiftClock.setText(clock).setColor(shift.rush ? '#ffcc54' : '#fff1d2');
+    const status = shift.rush ? 'DEPARTURE RUSH' : rushIn !== null ? `Rush in ${rushIn}` : WHARF_NAMES[wharf].toUpperCase();
+    const showRush = shift.rush || rushIn !== null;
+    this.shiftLabel.setText(showRush ? status : extras.dailyLabel ?? status)
+      .setColor(showRush ? '#ffcc54' : '#a6d7c6');
+    this.shiftClock.setText(clock).setVisible(!extras.idle).setColor(shift.rush ? '#ffcc54' : '#fff1d2');
+    this.tagline.setText(extras.dailyLabel ?? 'ONE GANGWAY  /  TIMED DEPARTURES').setVisible(!showHint);
     if (shift.rush) {
       const panelY = height - (portrait ? 139 : 84);
       g.fillStyle(0x534431);
@@ -202,54 +212,31 @@ export class HarborView {
     // Shift target & live medal progress in bottom-left HUD
     const targets = TUNING.targets[wharf];
     const currentMedal = medalFor(shift.score, targets);
-    const nextGoal = shift.score < targets.bronze
-      ? targets.bronze
-      : shift.score < targets.silver
-        ? targets.silver
-        : targets.gold;
-    const goalTag = currentMedal === 'gold'
-      ? 'GOLD MEDAL ★'
-      : shift.score < targets.bronze
-        ? `BRONZE GOAL · ${targets.bronze}`
-        : shift.score < targets.silver
-          ? `SILVER GOAL · ${targets.silver}`
-          : `GOLD GOAL · ${targets.gold}`;
-    const goalColor = currentMedal === 'gold'
-      ? '#ffcc54'
-      : currentMedal === 'silver'
-        ? '#dce6e8'
-        : currentMedal === 'bronze'
-          ? '#f0b17a'
-          : '#a6d7c6';
-    this.targetLabel.setText(goalTag).setColor(goalColor);
-    this.points.setText(currentMedal === 'gold' ? `${shift.score} pts` : `${shift.score} / ${nextGoal} pts`);
+    const goals = [
+      { name: 'BRONZE', value: targets.bronze, color: BRONZE },
+      { name: 'SILVER', value: targets.silver, color: SILVER },
+      { name: 'GOLD', value: targets.gold, color: GOLD },
+      { name: 'PLATINUM', value: targets.platinum, color: PLATINUM },
+    ];
+    const goal = goals.find(({ value }) => shift.score < value);
+    const goalColor = { none: '#a6d7c6', bronze: '#f0b17a', silver: '#dce6e8', gold: '#ffcc54', platinum: '#bad5ff' };
+    this.targetLabel.setText(goal ? `${goal.name} GOAL · ${goal.value}` : '◆ PLATINUM MEDAL').setColor(goalColor[currentMedal]);
+    this.points.setText(goal ? `${shift.score} / ${goal.value} pts` : `${shift.score} pts`);
 
     const foot = height - (portrait ? 91 : 43);
     const leftX = width * (portrait ? 0.21 : 0.23);
     const barW = portrait ? 114 : 156;
     const barX = leftX - barW / 2;
     const barY = foot + 14;
-    const fillRatio = Math.min(1, shift.score / targets.gold);
+    const fillRatio = Math.min(1, shift.score / targets.platinum);
     g.fillStyle(0x0b3436);
     g.fillRoundedRect(barX, barY, barW, 8, 4);
     if (fillRatio > 0) {
-      const barColor = currentMedal === 'gold'
-        ? GOLD
-        : currentMedal === 'silver'
-          ? SILVER
-          : currentMedal === 'bronze'
-            ? BRONZE
-            : 0x67c5ac;
-      g.fillStyle(barColor);
+      g.fillStyle(goals.find(({ name }) => name.toLowerCase() === currentMedal)?.color ?? 0x67c5ac);
       g.fillRoundedRect(barX, barY, Math.max(6, barW * fillRatio), 8, 4);
     }
-    const milestones: Array<{ value: number; color: number }> = [
-      { value: targets.bronze, color: BRONZE },
-      { value: targets.silver, color: SILVER },
-      { value: targets.gold, color: GOLD },
-    ];
-    for (const m of milestones) {
-      const mx = barX + (m.value / targets.gold) * barW;
+    for (const m of goals) {
+      const mx = barX + (m.value / targets.platinum) * barW;
       const reached = shift.score >= m.value;
       g.fillStyle(INK);
       g.fillCircle(mx, barY + 4, 5);
@@ -293,10 +280,16 @@ export class HarborView {
 
       const presentRoutes = ROUTES.filter((route) => dock.queue[route] > 0);
       const queueLabel = this.queueLabels[i]!;
-      const badgeOffset = presentRoutes.length * 10;
-      queueLabel.setText(`${crowd} waiting`).setX(x + (crowd ? badgeOffset + 2 : 0));
+      queueLabel.setText(`${crowd} waiting`);
+      const iconWidth = 22;
+      const iconStep = 23;
+      const gap = 8;
+      const badgeWidth = presentRoutes.length ? iconWidth + (presentRoutes.length - 1) * iconStep + gap : 0;
+      queueLabel.setX(x + badgeWidth / 2);
+      const left = x - (queueLabel.width + badgeWidth) / 2;
+      if (__GK_TEST_HOOKS__) this.queueIconRight[i] = left + badgeWidth - gap;
       presentRoutes.forEach((route, idx) => {
-        badge(g, x - 38 - (presentRoutes.length - 1 - idx) * 18 + (badgeOffset - 10), queueLabel.y, route, 7.5);
+        badge(g, left + iconWidth / 2 + idx * iconStep, queueLabel.y, route, 7.5);
       });
 
       const activeRoute = dock.ferry?.sailing.route ?? null;
@@ -320,6 +313,7 @@ export class HarborView {
       this.nextLabels[i]!.setVisible(Boolean(next)).setText(next
         ? `Next ${ROUTE_SYMBOLS[next.route]} · ${next.seats} seats · ${Math.ceil((next.at - shift.elapsed) / 1000)}s`
         : '');
+      this.fitChip(this.nextLabels[i]!);
       const leaving = dock.departing;
       const age = leaving ? shift.elapsed - leaving.at + (extras.finishAge ?? 0) : Infinity;
       const showingDeparture = leaving !== null && age < TUNING.departureFeedbackMs;
@@ -353,6 +347,7 @@ export class HarborView {
           .setText(isFull ? `${seatsText} aboard` : `${cue} ${seatsText}`)
           .setColor(fill?.tooFew ? '#59326d' : fill && !fill.canFill ? '#902c24' : '#173f40')
           .setBackgroundColor(isFull ? '#ffcc54' : fill?.canFill ? '#c9f0d8' : fill?.tooFew ? '#efdcf4' : '#fbdcc9');
+        this.fitChip(this.seatsLabels[i]!);
         if (fill) {
           const timerX = x + 25;
           const timerY = fleetY - 6;
@@ -469,10 +464,18 @@ export class HarborView {
     }
   }
 
+  private fitChip(chip: Phaser.GameObjects.Text): void {
+    const scale = this.frame.portrait ? Math.min(1, this.chipWidthLimit / Math.max(1, chip.width)) : 1;
+    chip.setScale(scale, 1);
+  }
+
   feedbackState() {
     const visibleText = (label: Phaser.GameObjects.Text) => label.visible ? label.text : '';
     return {
       fillCues: this.seatsLabels.map(visibleText),
+      queueIconGaps: this.queueLabels.map((label, i) => label.getLeftCenter().x - this.queueIconRight[i]!),
+      cueWidths: this.seatsLabels.map((chip) => chip.displayWidth),
+      forecastWidths: this.nextLabels.map((chip) => chip.displayWidth),
       cueSize: Number.parseFloat(this.seatsLabels[0]!.style.fontSize as string),
       crowdOverflow: this.overflowLabels.map(visibleText),
       forecasts: this.nextLabels.map(visibleText),

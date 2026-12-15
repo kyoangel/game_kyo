@@ -95,5 +95,5 @@ function simulateBot(
     shift.advance(parkDock === undefined ? step : Math.min(step, parkAt - shift.elapsed), boarded);
   }
 
-  return { delivered: shift.delivered, score: shift.score, fullFerries: shift.fullFerries, decoys: decoys.size };
+  return { delivered: shift.delivered, score: shift.score, fullFerries: shift.fullFerries, bestStreak: shift.bestStreak, decoys: decoys.size };
 }

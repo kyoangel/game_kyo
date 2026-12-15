@@ -1,6 +1,6 @@
 {
   "slug": "harbor-handoff",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "title": { "en": "Harbor Handoff", "zh-TW": "Harbor Handoff" },
   "description": {
     "en": "Three docks. One gangway. Slide it between ferries and board the crowds before their departure clocks run out.",
@@ -11,6 +11,7 @@
     "zh-TW": "點擊碼頭或將黃色登船橋拖過去。有相同符號的乘客會自動登船，記得留意每艘渡輪的離港倒數。"
   },
   "tags": ["simulation", "arcade"],
+  "bestLabelKey": "best-medal",
   "orientation": "any",
   "controls": ["mouse", "touch", "keyboard"],
   "cover": "cover.svg",

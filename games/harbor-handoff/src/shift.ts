@@ -11,9 +11,11 @@ export const ROUTE_SYMBOLS: Record<Route, string> = {
   square: '■',
 };
 
-export type Medal = 'none' | 'bronze' | 'silver' | 'gold';
+export const MEDALS = ['none', 'bronze', 'silver', 'gold', 'platinum'] as const;
+export type Medal = typeof MEDALS[number];
 
 export function medalFor(score: number, targets: MedalTargets): Medal {
+  if (targets.platinum !== undefined && score >= targets.platinum) return 'platinum';
   if (score >= targets.gold) return 'gold';
   if (score >= targets.silver) return 'silver';
   if (score >= targets.bronze) return 'bronze';
@@ -237,6 +239,7 @@ export class Shift {
   delivered = 0;
   fullFerries = 0;
   fullStreak = 0;
+  bestStreak = 0;
   position: number = TUNING.parkedPosition;
   private target: number = TUNING.parkedPosition;
   private slideOrigin: number = TUNING.parkedPosition;
@@ -422,6 +425,7 @@ export class Shift {
         this.delivered += ferry.boarded;
         this.fullFerries += Number(full);
         if (ferry.fillableOnArrival) this.fullStreak = full ? this.fullStreak + 1 : 0;
+        this.bestStreak = Math.max(this.bestStreak, this.fullStreak);
         dock.departing = { ...ferry, at: this.elapsed, fullStreak: this.fullStreak };
         dock.ferry = null;
         if (this.connectedDock === ferry.sailing.dock) this.progress = 0;
