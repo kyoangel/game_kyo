@@ -141,7 +141,8 @@ export interface ChallengePreview {
   ferryCount: number;
   totalSeats: number;
   durationSeconds: number;
-  rushStartSeconds: number;
+  /** Length of the closing rush; the HUD clock counts down, so this is the clock value it starts at. */
+  rushLastSeconds: number;
   rushFerryCount: number;
   rules: string[];
 }
@@ -189,7 +190,7 @@ export function describeChallenge(wharf: Wharf, overrides: ChallengeOverrides = 
     ferryCount,
     totalSeats,
     durationSeconds: Math.round(runMs / 1000),
-    rushStartSeconds: Math.round(rushMs / 1000),
+    rushLastSeconds: Math.round((runMs - rushMs) / 1000),
     rushFerryCount,
     rules,
   };

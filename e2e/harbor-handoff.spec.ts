@@ -161,8 +161,8 @@ test('boards crowds from parked start, paces unlocks across shifts, switches wha
   expect(shift1.stamps).toBe(shift1.delivered);
   await expect(results.getByText('Next: Market Pier')).toBeVisible();
   await expect(results.getByText('17 ferries')).toBeVisible();
-  await expect(results.getByText('Rush at 80 s')).toBeVisible();
-  await expect(results.getByText('Goal 60 / 80 / 100')).toBeVisible();
+  await expect(results.getByText('Rush: last 20 s')).toBeVisible();
+  await expect(results.getByText('Bronze 60 · Silver 80 · Gold 100 passengers')).toBeVisible();
   await expect(results.getByText('Slide 0.56 s → 0.30 s')).toBeVisible();
   await expect(results.getByText('Shared ▲ queue · 4-seat express ferries')).toBeVisible();
   await expect(results.getByText('Coming soon')).toHaveCount(2);
@@ -174,6 +174,7 @@ test('boards crowds from parked start, paces unlocks across shifts, switches wha
   await expect(fastBtn).toContainText('Affordable');
   await fastBtn.click();
   await expect(fastBtn).toContainText('Installed');
+  await expect(fastBtn).not.toContainText('stamps');
   await expect(fastBtn).toBeDisabled();
   await expect(expressBtn).toBeDisabled();
   await expect(expressBtn).toContainText(/Need \d+ more/);
@@ -189,7 +190,7 @@ test('boards crowds from parked start, paces unlocks across shifts, switches wha
   await expect(expressBtn).toContainText('Unlocked');
   await expect(results.getByText('Next: Express Wharf')).toBeVisible();
   await expect(results.getByText('20 ferries')).toBeVisible();
-  await expect(results.getByText('Goal 55 / 75 / 95')).toBeVisible();
+  await expect(results.getByText('Bronze 55 · Silver 75 · Gold 95 passengers')).toBeVisible();
 
   // Wharf selector appears once Express Wharf is unlocked and toggles cleanly between wharves.
   const selector = results.getByRole('group', { name: 'Choose wharf' });

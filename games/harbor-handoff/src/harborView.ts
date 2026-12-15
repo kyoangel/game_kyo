@@ -356,10 +356,10 @@ export class HarborView {
       const speed = Math.max(0.25, shift.slideSpeed);
       const streakScale = extras.fastSlide ? 1.35 : 1;
       for (let s = 0; s < 3; s++) {
-        const len = (24 + s * 16) * speed * streakScale;
+        const len = (40 + s * 22) * speed * streakScale;
         const sy = rail - 12 + s * 12;
         const sx = x - dir * (34 + s * 6);
-        g.lineStyle(3 - s * 0.5, 0xffe28a, (0.65 - s * 0.16) * speed);
+        g.lineStyle(5 - s, 0xfff6dc, Math.min(1, (0.95 - s * 0.15) * (0.5 + speed * 0.5)));
         g.lineBetween(sx, sy, sx - dir * len, sy);
       }
     }

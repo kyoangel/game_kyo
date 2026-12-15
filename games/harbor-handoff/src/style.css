@@ -131,7 +131,7 @@
 .harbor-dialog .wharf-option {
   font-size: 0.82rem;
   padding: 6px 8px;
-  min-height: 36px;
+  min-height: 44px;
   background: #f5e4bc;
 }
 .harbor-dialog .wharf-option.is-active {
@@ -253,7 +253,7 @@
   white-space: nowrap;
 }
 .upgrade-state {
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 700;
   border-radius: 999px;
   padding: 1px 7px;
@@ -266,7 +266,7 @@
 
 .is-coming-soon .upgrade-name { font-size: 0.78rem; }
 .is-coming-soon .upgrade-benefit,
-.is-coming-soon .upgrade-metric { font-size: 0.71rem; color: #4e655c; }
+.is-coming-soon .upgrade-metric { font-size: 0.75rem; color: #4e655c; }
 
 /* Portrait phone layout: Next shift stays immediately reachable without scrolling */
 @media (max-width: 560px) {
@@ -298,19 +298,19 @@
   }
   .shift-summary strong { font-size: 1rem; }
   .summary-meta,
-  .summary-thresholds { font-size: 0.74rem; }
+  .summary-thresholds { font-size: 0.75rem; }
   .result-grid { gap: 10px; }
   .result-grid section { gap: 5px; }
-  .harbor-dialog .wharf-option { min-height: 30px; padding: 4px 6px; font-size: 0.76rem; }
+  .harbor-dialog .wharf-option { padding: 4px 6px; font-size: 0.76rem; }
   .challenge-card { padding: 6px 8px; gap: 4px; }
-  .stat-chip { font-size: 0.72rem; padding: 1px 6px; }
-  .challenge-rules { font-size: 0.73rem; }
+  .stat-chip { font-size: 0.75rem; padding: 1px 6px; }
+  .challenge-rules { font-size: 0.75rem; }
   .harbor-dialog .upgrade-card { padding: 5px 8px; min-height: 40px; }
   .upgrade-name { font-size: 0.8rem; }
   .upgrade-benefit,
   .upgrade-metric,
-  .upgrade-cost { font-size: 0.72rem; }
-  .is-coming-soon .upgrade-name { font-size: 0.74rem; }
+  .upgrade-cost { font-size: 0.75rem; }
+  .is-coming-soon .upgrade-name { font-size: 0.75rem; }
   .is-coming-soon .upgrade-benefit,
-  .is-coming-soon .upgrade-metric { font-size: 0.68rem; }
+  .is-coming-soon .upgrade-metric { font-size: 0.75rem; }
 }

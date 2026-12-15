@@ -160,9 +160,9 @@ export class HarborPanels {
     const stats = document.createElement('div');
     stats.className = 'challenge-stats';
     stats.append(
-      text('span', `Goal ${challenge.targets.bronze} / ${challenge.targets.silver} / ${challenge.targets.gold}`, 'stat-chip'),
+      text('span', `Bronze ${challenge.targets.bronze} · Silver ${challenge.targets.silver} · Gold ${challenge.targets.gold} passengers`, 'stat-chip'),
       text('span', `${challenge.ferryCount} ferries`, 'stat-chip'),
-      text('span', `Rush at ${challenge.rushStartSeconds} s`, 'stat-chip'),
+      text('span', `Rush: last ${challenge.rushLastSeconds} s`, 'stat-chip'),
     );
     const rulesList = document.createElement('ul');
     rulesList.className = 'challenge-rules';
@@ -236,7 +236,7 @@ export class HarborPanels {
     bottom.className = 'upgrade-bottom';
     bottom.append(
       text('span', card.metric, 'upgrade-metric'),
-      text('span', card.cost !== null ? `${card.cost} stamps` : '', 'upgrade-cost'),
+      text('span', card.cost !== null && card.state !== 'installed' ? `${card.cost} stamps` : '', 'upgrade-cost'),
     );
 
     node.append(top, benefit, bottom);

@@ -340,7 +340,7 @@ describe('harbor shift', () => {
   it('derives next-shift challenge preview numbers and special rules directly from timetable and TUNING', () => {
     const market = describeChallenge('market');
     expect(market.ferryCount).toBe(WHARVES.market.sailings.length);
-    expect(market.rushStartSeconds).toBe(Math.round(TUNING.rushMs / 1000));
+    expect(market.rushLastSeconds).toBe(Math.round((TUNING.runMs - TUNING.rushMs) / 1000));
     expect(market.targets).toEqual(TUNING.targets.market);
     expect(market.rules.some((rule) => /mixed routes/i.test(rule))).toBe(true);
 
@@ -366,7 +366,7 @@ describe('harbor shift', () => {
       rushMs: 45_000,
     });
     expect(custom.ferryCount).toBe(2);
-    expect(custom.rushStartSeconds).toBe(45);
+    expect(custom.rushLastSeconds).toBe(Math.round((TUNING.runMs - 45_000) / 1000));
     expect(custom.targets).toEqual({ bronze: 10, silver: 20, gold: 30 });
     expect(custom.rules.some((rule) => /shared ■ queue/i.test(rule))).toBe(true);
     expect(custom.rules.some((rule) => /3-seat express/i.test(rule))).toBe(true);
