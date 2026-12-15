@@ -83,3 +83,38 @@ First playable screen was measured from navigation start to the `harbor-first-sc
 - `npm run typecheck`: passed.
 - `npm test`: passed (159 test files, 1,313 tests, including 15 Harbor Handoff unit tests written TDD-first).
 - `npm run test:smoke`: passed (all 6 local games built; 86/86 Playwright tests passed, including Harbor Handoff's two-shift economy/wharf-selector flow, Escape-to-pause regression, and mobile touch/rotation flow).
+
+## Round 2
+
+2026-12-15 · Implements [round2.md](round2.md) (owner playtest follow-up). Bumped `games/harbor-handoff/game.json` version to `0.2.0` while preserving `0.1.0` saves (`stamps`, `shifts`, `fastSlide`, `expressWharf`, `introSeen`, and `best` score).
+
+### Changes
+
+- **Tap to move & unified pointer input (`src/input.ts`, `src/PlayScene.ts`)**: Added `GangwayInput` and full dock-column hit-testing (covering each dock's header, waiting crowd, pier, and ferry; ≥ 44 CSS px wide on `360×640`, `390×844`, and `844×390`). Tapping/clicking sends the gangway to that dock on mouse and touch while keeping drag and keys `1`–`3`. Tapping during a slide retargets mid-slide; grabbing the handle cancels any active tap-slide; drags and swipes never trigger a tap on release; HUD buttons, headers, footers, and dialogs never trigger moves.
+- **Slide feel, arrival feedback & visible "no boarding while moving" (`src/shift.ts`, `src/harborView.ts`, `src/PlayScene.ts`)**: Added quadratic ease-in/out `visualPosition` and `slideSpeed` while keeping total slide duration strictly equal to `TUNING.baseSlideMs` (`560 ms`) / `TUNING.fastSlideMs` (`300 ms`) so balance holds. Sliding draws trailing motion streaks, retracts/raises the gangway cleanly above the waterline with lifted shadow, marks the target dock with a pulsing rail ring, guide arrow, and header highlight, and visibly holds the crowd until docking. Arrival triggers a 220 ms snap/bounce animation, expanding snap ring, steady dock highlight, and short click latch SFX. Updated the first-run hint to `"Tap a dock or drag"` (nudged clear of Dock 01's crowd in portrait). AFK still earns `0`.
+- **Readable upgrades, data-derived challenge preview & shift targets (`src/tuning.ts`, `src/progress.ts`, `src/shift.ts`, `src/panels.ts`, `src/style.css`)**:
+  - Upgrade cards (`describeUpgradeCards`) display name, one-line plain benefit, concrete before → after numbers read from `TUNING` (`Slide 0.56 s → 0.30 s`, `1 → 2 lanes (0.76 s/person)`), Express Wharf changes (`Shared ▲ queue · 4-seat express ferries` derived from `WHARVES.express`), cost, and state (`Affordable` / `Need N more` / `Installed` / `Unlocked` / `Coming soon`).
+  - Next-shift preview (`describeChallenge`) derives Bronze/Silver/Gold goals, ferry count, rush start time (`80 s`), and special rules (`Shared ▲ queue`, `4-seat express ferries`, `Mixed routes`) directly from the real timetable and `TUNING`.
+  - Live target progress bar and Bronze/Silver/Gold pips appear in the in-shift HUD; earned medal and best score appear on the results card. Medals do not alter stamps earned (`1 stamp = 1 delivered passenger`).
+  - Compact responsive results layout fits `1280×720`, `390×844`, and `844×390` with zero clipping and zero internal scroll (fixing the previous 29 px scroll on `844×390` even when the wharf selector is visible), with **Next shift** reachable without scrolling.
+
+### Target / medal numbers with greedy-bot results
+
+| Wharf | Bronze | Silver | Gold | Idle (AFK) | Greedy (base slide) | Greedy (fast slide) |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| Market Pier (17 ferries, 147 seats) | 60 | 80 | 100 | 0 (`none`) | 98 (`silver`) | 103 (`gold`) |
+| Express Wharf (20 ferries, 142 seats) | 55 | 75 | 95 | 0 (`none`) | 92 (`silver`) | 99 (`gold`) |
+
+Bronze sits at ≤ 61% of the base-slide greedy bot (reachable on shift 1); Gold sits just above the base-slide greedy bot on both wharves (hard without **Faster gangway**, cleanly achievable with it).
+
+### Test counts
+
+- `npm run typecheck`: passed.
+- `npm test`: passed — **160 test files, 1,328 tests** (29 Harbor Handoff unit tests across `input.test.ts` [7], `progress.test.ts` [8], and `shift.test.ts` [14], all new Round 2 cases written TDD-first).
+- `npm run test:smoke`: passed — all 6 local games built; **88/88 Playwright tests passed** (including 5 Harbor Handoff E2E tests covering mouse/touch tap-to-move, mid-slide retargeting, drag cancelling tap-slide, HUD click isolation, AFK 0, readable upgrade/challenge cards, zero-scroll fit on `1280×720` / `390×844` / `844×390`, `0.1.0` save preservation including `best`, Escape pause, and phone touch/rotation).
+
+### Known issues
+
+- Two upgrades (**Two-lane boarding** and **Bigger shelter**) remain previewed as `Coming soon` and are not yet purchasable.
+- Medal tiers are computed per shift and shown in-HUD and on results without separate per-wharf medal trophy persistence (overall `best` score, `stamps`, `shifts`, and unlocks persist across `0.1.0` → `0.2.0`).
+- Tap/drag feel and arrival SFX were verified in desktop and mobile-emulated Chromium; physical phone audio balance and thumb feel remain to be checked on hardware.
