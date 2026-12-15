@@ -19,7 +19,9 @@ export class PlayScene extends Phaser.Scene {
   private wharf: Wharf = 'market';
   private selectedWharf: Wharf = 'market';
   private lastBest = 0;
-  private mode: 'loading' | 'play' | 'pause' | 'results' = 'loading';
+  private mode: 'loading' | 'play' | 'pause' | 'finishing' | 'results' = 'loading';
+  private finishAge = 0;
+  private finishedAt = 0;
   private saveQueue = Promise.resolve();
   private stamp?: { dock: number; at: number; first: boolean };
   private arrival?: { dock: number; at: number };
@@ -65,6 +67,7 @@ export class PlayScene extends Phaser.Scene {
       alive = false;
       this.cancelPointer();
       this.panels.destroy();
+      this.kit.audio.music.stop();
       canvas.removeEventListener('pointerdown', this.onDown);
       canvas.removeEventListener('pointermove', this.onMove);
       canvas.removeEventListener('pointerup', this.onUp);
@@ -90,6 +93,15 @@ export class PlayScene extends Phaser.Scene {
 
   update(_time: number, delta: number): void {
     if (this.mode === 'play') this.step(Math.min(delta, 100));
+    else if (this.mode === 'finishing') {
+      // Wall clock: Phaser shrinks delta on slow devices, which would stretch this one-second beat.
+      this.finishAge = performance.now() - this.finishedAt;
+      this.draw();
+      if (this.finishAge >= TUNING.departureFeedbackMs) {
+        this.mode = 'results';
+        this.results();
+      }
+    }
   }
 
   private startShift(wharf: Wharf): void {
@@ -97,12 +109,15 @@ export class PlayScene extends Phaser.Scene {
     this.wharf = wharf;
     const config = WHARVES[wharf];
     this.shift = new Shift(config.sailings, this.progress.fastSlide, config.sharedPools);
+    this.finishAge = 0;
     this.stamp = undefined;
     this.arrival = undefined;
     this.panels.close();
     this.mode = 'play';
     this.kit.session.stop();
     this.kit.session.start();
+    this.kit.audio.music.setMode('normal');
+    this.kit.audio.music.start();
     this.draw();
   }
 
@@ -111,6 +126,7 @@ export class PlayScene extends Phaser.Scene {
     this.cancelPointer();
     this.mode = 'pause';
     this.kit.session.pauseGameplay();
+    this.kit.audio.music.stop();
     this.panels.showPause();
   }
 
@@ -119,6 +135,7 @@ export class PlayScene extends Phaser.Scene {
     this.panels.close();
     this.mode = 'play';
     this.kit.session.resumeGameplay();
+    this.kit.audio.music.start();
   }
 
   private onBlur = (): void => {
@@ -127,6 +144,8 @@ export class PlayScene extends Phaser.Scene {
   };
 
   private step(ms: number): void {
+    const before = this.shift.elapsed;
+    const wasRush = this.shift.rush;
     const prevConnected = this.shift.connectedDock;
     for (const dock of this.shift.advance(ms)) {
       const first = !this.progress.introSeen;
@@ -145,15 +164,25 @@ export class PlayScene extends Phaser.Scene {
       this.arrival = { dock: nowConnected, at: this.shift.elapsed };
       this.kit.audio.sfx('click');
     }
-    if (this.shift.finished) {
-      this.cancelPointer();
-      this.mode = 'results';
-      this.lastBest = Math.max(this.lastBest, this.kit.session.best, this.shift.delivered);
-      this.store(awardShift(this.progress, this.shift.delivered));
-      void this.kit.session.gameOver(this.shift.delivered);
-      this.results();
+    for (const { departing } of this.shift.docks) {
+      if (departing && departing.at > before) {
+        this.kit.audio.sfx(departing.fullStreak > 0 ? 'pickup' : 'shield');
+      }
     }
+    if (!wasRush && this.shift.rush) this.kit.audio.music.setMode('rush');
+    if (this.shift.finished) this.finishShift();
     this.draw();
+  }
+
+  private finishShift(): void {
+    this.cancelPointer();
+    this.mode = 'finishing';
+    this.finishedAt = performance.now();
+    this.kit.audio.music.stop();
+    const { score } = this.shift;
+    this.lastBest = Math.max(this.lastBest, this.kit.session.best, score);
+    this.store(awardShift(this.progress, score));
+    void this.kit.session.gameOver(score);
   }
 
   private nextWharf(): Wharf {
@@ -172,6 +201,8 @@ export class PlayScene extends Phaser.Scene {
     this.panels.showResults({
       wharf: this.wharf,
       delivered: this.shift.delivered,
+      fullFerries: this.shift.fullFerries,
+      score: this.shift.score,
       best: Math.max(this.lastBest, this.kit.session.best),
       progress: this.progress,
       nextWharf: this.nextWharf(),
@@ -196,6 +227,7 @@ export class PlayScene extends Phaser.Scene {
       stamp: this.stamp,
       arrival: this.arrival,
       fastSlide: this.progress.fastSlide,
+      finishAge: this.finishAge,
     });
   }
 
@@ -307,7 +339,12 @@ export class PlayScene extends Phaser.Scene {
           parked: scene.shift.parked,
           hint: !scene.progress.introSeen,
           delivered: scene.shift.delivered,
-          medal: medalFor(scene.shift.delivered, TUNING.targets[scene.wharf]),
+          score: scene.shift.score,
+          fullFerries: scene.shift.fullFerries,
+          shifts: scene.progress.shifts,
+          musicMode: scene.kit.audio.music.mode,
+          ...scene.view.feedbackState(),
+          medal: medalFor(scene.shift.score, TUNING.targets[scene.wharf]),
           best: Math.max(scene.lastBest, scene.kit.session.best),
           boarded: scene.shift.docks.map((dock) => dock.ferry?.boarded ?? 0),
           fastSlide: scene.progress.fastSlide,

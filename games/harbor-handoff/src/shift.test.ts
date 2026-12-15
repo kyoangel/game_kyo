@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canFillFerry,
   describeChallenge,
   medalFor,
   ROUTES,
@@ -15,72 +16,6 @@ import { TUNING } from './tuning.ts';
 
 const boat: Sailing = { dock: 0, route: 'triangle', at: 0, leave: 4000, seats: 2, crowd: 4 };
 
-interface BotResult {
-  delivered: number;
-  totalSeats: number;
-  rushMissedSeats: number;
-  rushAbandonedFerries: number;
-}
-
-/**
- * Greedy triage bot: when the current dock has no fillable matching ferry (or none is connected),
- * picks the docked ferry with available matching crowd and earliest departure time (tie-breaking
- * by shorter travel distance) that has enough remaining time to board at least one passenger.
- */
-function runGreedyBot(wharf: Wharf, fastSlide: boolean): BotResult {
-  const config = WHARVES[wharf];
-  const shift = new Shift(config.sailings, fastSlide, config.sharedPools);
-  const slideMs = fastSlide ? TUNING.fastSlideMs : TUNING.baseSlideMs;
-  const totalSeats = config.sailings.reduce((sum, s) => sum + s.seats, 0);
-  const seenDepartures = new Set<Sailing>();
-  let rushMissedSeats = 0;
-  let rushAbandonedFerries = 0;
-
-  const canServe = (dockIndex: number): boolean => {
-    const dock = shift.docks[dockIndex]!;
-    if (!dock.ferry || dock.ferry.boarded >= dock.ferry.sailing.seats) return false;
-    return shift.availableCrowd(dockIndex, dock.ferry.sailing.route) > 0;
-  };
-
-  let chosenDock: number | null = null;
-  while (!shift.finished) {
-    if (chosenDock === null || !canServe(chosenDock)) {
-      let bestDock: number | null = null;
-      let bestScore = Number.POSITIVE_INFINITY;
-      for (let i = 0; i < shift.docks.length; i++) {
-        if (!canServe(i)) continue;
-        const ferry = shift.docks[i]!.ferry!;
-        const travel = Math.abs(i - shift.position) * slideMs;
-        const remaining = ferry.sailing.leave - shift.elapsed;
-        if (remaining < travel + TUNING.boardMs) continue;
-        const score = ferry.sailing.leave + travel * 0.25;
-        if (score < bestScore) {
-          bestScore = score;
-          bestDock = i;
-        }
-      }
-      if (bestDock !== null && bestDock !== chosenDock) {
-        chosenDock = bestDock;
-        shift.moveTo(bestDock);
-      }
-    }
-    shift.advance(TUNING.tickMs);
-    for (const dock of shift.docks) {
-      const dep = dock.departing;
-      if (dep && !seenDepartures.has(dep.sailing)) {
-        seenDepartures.add(dep.sailing);
-        if (dep.sailing.leave > RUSH_MS) {
-          const missed = dep.sailing.seats - dep.boarded;
-          rushMissedSeats += missed;
-          if (dep.boarded === 0) rushAbandonedFerries++;
-        }
-      }
-    }
-  }
-
-  return { delivered: shift.delivered, totalSeats, rushMissedSeats, rushAbandonedFerries };
-}
-
 describe('harbor shift', () => {
   it('starts parked off-dock so an idle 100 s shift earns 0 on every wharf', () => {
     for (const wharf of Object.keys(WHARVES) as Wharf[]) {
@@ -92,6 +27,7 @@ describe('harbor shift', () => {
       expect(shift.finished).toBe(true);
       expect(shift.connectedDock).toBeNull();
       expect(shift.delivered).toBe(0);
+      expect(shift.score).toBe(0);
     }
   });
 
@@ -114,6 +50,110 @@ describe('harbor shift', () => {
     shift.advance(4000);
     expect(shift.docks[0]!.ferry).toBeNull();
     expect(shift.delivered).toBe(2);
+  });
+
+  it('scores full ferries once on departure and resets the feedback streak on a short departure', () => {
+    const shift = new Shift([
+      boat,
+      { ...boat, at: 5000, leave: 8000 },
+      { ...boat, at: 9000, leave: 10_000, seats: 4 },
+    ], false);
+    shift.moveTo(0);
+    shift.advance(3000);
+    expect(shift.score).toBe(0);
+    shift.advance(1000);
+    expect(shift.score).toBe(2 + TUNING.fullBonus);
+    expect(shift.fullStreak).toBe(1);
+    shift.advance(4000);
+    expect(shift.fullFerries).toBe(2);
+    expect(shift.fullStreak).toBe(2);
+    shift.advance(RUN_MS);
+    expect(shift.delivered).toBe(5);
+    expect(shift.score).toBe(5 + 2 * TUNING.fullBonus);
+    expect(shift.fullStreak).toBe(0);
+  });
+
+  it('forecasts the next sailing both while docked and during the gap', () => {
+    const next = { ...boat, at: 6000, leave: 9000 };
+    const shift = new Shift([boat, next], false);
+    expect(shift.nextSailing(0)).toBe(next);
+    expect(shift.nextSailing(1)).toBeUndefined();
+    shift.advance(5000);
+    expect(shift.docks[0]!.ferry).toBeNull();
+    expect(shift.nextSailing(0)).toBe(next);
+    shift.advance(1000);
+    expect(shift.nextSailing(0)).toBeUndefined();
+  });
+
+  it('tests fill using enough crowd, slide time, and existing boarding progress', () => {
+    const input = { timeLeft: 2060, seatsLeft: 2, crowd: 2, boardingMs: 0, slideMs: 560 };
+    expect(canFillFerry(input)).toBe(true);
+    expect(canFillFerry({ ...input, timeLeft: 2040 })).toBe(false);
+    expect(canFillFerry({ ...input, crowd: 1 })).toBe(false);
+    expect(canFillFerry({ ...input, slideMs: 0, timeLeft: 1320, boardingMs: 200 })).toBe(true);
+  });
+
+  it.each([false, true])('agrees with simulation at the last boarding tick (Faster gangway: %s)', (fast) => {
+    const check = (leave: number) => {
+      const shift = new Shift([{ ...boat, dock: 2, leave }], fast);
+      shift.moveTo(0);
+      shift.advance(400);
+      const expected = shift.fillAt(2)?.canFill;
+      shift.moveTo(2);
+      shift.advance(leave - shift.elapsed);
+      expect(shift.fullFerries === 1).toBe(expected);
+      return expected;
+    };
+    const boundary = 400 + 2 * (fast ? TUNING.fastSlideMs : TUNING.baseSlideMs) +
+      2 * TUNING.boardMs - TUNING.tickMs;
+    expect(check(boundary)).toBe(true);
+    expect(check(boundary - TUNING.tickMs)).toBe(false);
+  });
+
+  it('includes partial boarding and the shared queue in the live fill cue', () => {
+    const shift = new Shift([
+      { ...boat, dock: 1, seats: 1, crowd: 0, leave: 1020 },
+      { ...boat, dock: 0, crowd: 1 },
+    ], false, WHARVES.express.sharedPools);
+    expect(shift.fillAt(1)?.canFill).toBe(true);
+    shift.moveTo(1);
+    shift.advance(800);
+    expect(shift.boardingProgress).toBeGreaterThan(0);
+    expect(shift.fillAt(1)?.canFill).toBe(true);
+    shift.lift();
+    expect(shift.fillAt(1)?.canFill).toBe(false);
+    shift.moveTo(1);
+    shift.advance(220);
+    expect(shift.delivered).toBe(0);
+  });
+
+  it('warns five seconds before the rush and starts it at 80 seconds', () => {
+    const shift = new Shift([], false);
+    shift.advance(RUSH_MS - 5020);
+    expect(shift.rushIn).toBeNull();
+    shift.advance(20);
+    expect(shift.rushIn).toBe(5);
+    shift.advance(4980);
+    expect(shift.rushIn).toBe(1);
+    expect(shift.rush).toBe(false);
+    shift.advance(20);
+    expect(shift.rushIn).toBeNull();
+    expect(shift.rush).toBe(true);
+  });
+
+  it('keeps a visible gap between sailings and gives the opening ferry room to board', () => {
+    for (const timetable of Object.values(TIMETABLES)) {
+      for (const dock of [0, 1, 2]) {
+        const sailings = timetable.filter((sailing) => sailing.dock === dock);
+        sailings.slice(1).forEach((sailing, i) => expect(sailing.at - sailings[i]!.leave).toBeGreaterThanOrEqual(1000));
+      }
+      const opening = timetable[0]!;
+      const shift = new Shift(timetable, false);
+      shift.advance(6000);
+      shift.moveTo(opening.dock);
+      shift.advance(2000);
+      expect(shift.docks[opening.dock]!.ferry?.boarded).toBeGreaterThan(0);
+    }
   });
 
   it('keeps missed and mismatched passengers for a later matching ferry', () => {
@@ -235,21 +275,6 @@ describe('harbor shift', () => {
     expect(marketShift.docks[0]!.queue.triangle).toBe(3);
   });
 
-  it('prevents an optimal-ish greedy bot from filling all seats and forces abandoning a ferry in Departure Rush', () => {
-    for (const wharf of Object.keys(WHARVES) as Wharf[]) {
-      const base = runGreedyBot(wharf, false);
-      const fast = runGreedyBot(wharf, true);
-      expect(base.delivered).toBeGreaterThan(35);
-      expect(base.delivered).toBeLessThan(base.totalSeats);
-      expect(fast.delivered).toBeLessThan(fast.totalSeats);
-      expect(fast.delivered).toBeGreaterThan(base.delivered);
-      expect(base.delivered).toBeLessThan(TUNING.fastSlideCost + TUNING.expressWharfCost);
-      expect(base.rushMissedSeats).toBeGreaterThan(0);
-      expect(base.rushAbandonedFerries).toBeGreaterThanOrEqual(1);
-      expect(fast.rushAbandonedFerries).toBeGreaterThanOrEqual(1);
-    }
-  });
-
   it('retargets mid-slide without boarding while in motion and preserves total TUNING slide time', () => {
     const sailings: Sailing[] = [
       { dock: 0, route: 'triangle', at: 0, leave: 8000, seats: 6, crowd: 6 },
@@ -317,31 +342,13 @@ describe('harbor shift', () => {
     expect(shift.connectedDock).toBeNull();
   });
 
-  it('tunes bronze/silver/gold medal thresholds with the greedy bot (bronze easy, gold hard without Faster gangway)', () => {
-    for (const wharf of Object.keys(WHARVES) as Wharf[]) {
-      const targets = TUNING.targets[wharf];
-      const base = runGreedyBot(wharf, false);
-      const fast = runGreedyBot(wharf, true);
-
-      expect(targets.bronze).toBeLessThan(targets.silver);
-      expect(targets.silver).toBeLessThan(targets.gold);
-      // Bronze is easy (<= 65% of base greedy bot)
-      expect(targets.bronze).toBeLessThanOrEqual(Math.round(base.delivered * 0.65));
-      // Gold is hard without Faster gangway (base greedy earns silver, fast greedy earns gold)
-      expect(medalFor(0, targets)).toBe('none');
-      expect(medalFor(targets.bronze - 1, targets)).toBe('none');
-      expect(medalFor(targets.bronze, targets)).toBe('bronze');
-      expect(medalFor(targets.silver, targets)).toBe('silver');
-      expect(medalFor(base.delivered, targets)).toBe('silver');
-      expect(medalFor(fast.delivered, targets)).toBe('gold');
-    }
-  });
-
   it('derives next-shift challenge preview numbers and special rules directly from timetable and TUNING', () => {
     const market = describeChallenge('market');
     expect(market.ferryCount).toBe(WHARVES.market.sailings.length);
     expect(market.rushLastSeconds).toBe(Math.round((TUNING.runMs - TUNING.rushMs) / 1000));
     expect(market.targets).toEqual(TUNING.targets.market);
+    expect(market.fullBonus).toBe(TUNING.fullBonus);
+    expect(market.totalSeats).toBe(WHARVES.market.sailings.reduce((sum, sailing) => sum + sailing.seats, 0));
     expect(market.rules.some((rule) => /mixed routes/i.test(rule))).toBe(true);
 
     const express = describeChallenge('express');

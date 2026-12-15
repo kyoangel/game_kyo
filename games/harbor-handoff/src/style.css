@@ -108,7 +108,7 @@
 }
 .shift-summary strong { font-size: 1.15rem; }
 .summary-meta { font-size: 0.86rem; font-weight: 700; color: #1c504d; }
-.summary-thresholds { font-size: 0.78rem; color: #2b5a55; }
+.summary-breakdown { font-size: 0.78rem; color: #2b5a55; }
 
 .result-grid {
   display: grid;
@@ -298,7 +298,7 @@
   }
   .shift-summary strong { font-size: 1rem; }
   .summary-meta,
-  .summary-thresholds { font-size: 0.75rem; }
+  .summary-breakdown { font-size: 0.75rem; }
   .result-grid { gap: 10px; }
   .result-grid section { gap: 5px; }
   .harbor-dialog .wharf-option { padding: 4px 6px; font-size: 0.76rem; }

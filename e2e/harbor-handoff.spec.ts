@@ -11,6 +11,17 @@ interface HarborState {
   parked: boolean;
   hint: boolean;
   delivered: number;
+  score: number;
+  fullFerries: number;
+  shifts: number;
+  fillCues: string[];
+  forecasts: string[];
+  departureStamps: string[];
+  dockClocks: string[];
+  rushLabel: string;
+  pointsLabel: string;
+  musicMode: string;
+  reducedMotion: boolean;
   medal: string;
   best: number;
   boarded: number[];
@@ -76,19 +87,19 @@ async function clickDockRegion(page: Page, dock: number, region: 'ferry' | 'crow
   await page.mouse.click(pt.x, pt.y);
 }
 
-async function switchDock(page: Page, dock: number, dwellMs: number) {
-  await page.keyboard.press(String(dock + 1));
-  await advance(page, dwellMs);
+async function advanceTo(page: Page, elapsed: number) {
+  await advance(page, elapsed - (await state(page)).elapsed);
 }
 
-async function playDecentMarketShift(page: Page) {
-  await switchDock(page, 0, 7000);
-  await switchDock(page, 1, 11_000);
-  await switchDock(page, 2, 8000);
-  await switchDock(page, 0, 14_000);
-  await switchDock(page, 2, 13_000);
-  await switchDock(page, 1, 15_000);
-  await switchDock(page, 0, 40_000);
+async function finishMarketShift(page: Page, finalKey: string) {
+  for (const [elapsed, key] of [
+    [7000, '2'], [20_240, '3'], [29_500, '1'], [34_500, '3'],
+    [52_900, '1'], [57_500, '3'], [66_300, '1'], [89_000, finalKey],
+  ] as const) {
+    await advanceTo(page, elapsed);
+    await page.keyboard.press(key);
+  }
+  await advanceTo(page, 100_000);
 }
 
 async function assertResultsFitWithoutScroll(page: Page, viewport: { width: number; height: number }) {
@@ -117,6 +128,9 @@ async function assertResultsFitWithoutScroll(page: Page, viewport: { width: numb
       bBottom: bRect.bottom,
       bLeft: bRect.left,
       bRight: bRect.right,
+      minTextSize: Math.min(...[...dialog.querySelectorAll('*')]
+        .filter((el) => [...el.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim()))
+        .map((el) => parseFloat(getComputedStyle(el).fontSize))),
     };
   });
 
@@ -126,6 +140,7 @@ async function assertResultsFitWithoutScroll(page: Page, viewport: { width: numb
   expect(metrics.dBottom).toBeLessThanOrEqual(metrics.vh + 1);
   expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
   expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight + 1);
+  expect(metrics.minTextSize).toBeGreaterThanOrEqual(12);
   // Primary "Next shift" reachable without scrolling
   expect(metrics.bTop).toBeGreaterThanOrEqual(metrics.dTop - 1);
   expect(metrics.bBottom).toBeLessThanOrEqual(metrics.dBottom + 1);
@@ -146,23 +161,23 @@ test('boards crowds from parked start, paces unlocks across shifts, switches wha
   await advance(page, 7000);
   expect((await state(page)).boarded[0]).toBe(7);
   expect((await state(page)).hint).toBe(false);
-  await switchDock(page, 1, 11_000);
-  await switchDock(page, 2, 8000);
-  await switchDock(page, 0, 14_000);
-  await switchDock(page, 2, 13_000);
-  await switchDock(page, 1, 15_000);
-  await switchDock(page, 0, 40_000);
+  await finishMarketShift(page, '2');
 
   const results = page.getByRole('dialog', { name: 'Shift complete' });
   await expect(results).toBeVisible();
   const shift1 = await state(page);
-  expect(shift1.delivered).toBeGreaterThanOrEqual(55);
-  // Medals do not alter stamps earned
-  expect(shift1.stamps).toBe(shift1.delivered);
+  expect(shift1.fullFerries).toBeGreaterThan(0);
+  expect(shift1.score).toBe(shift1.delivered + shift1.fullFerries * 5);
+  expect(shift1.stamps).toBe(shift1.score);
+  expect(shift1.best).toBe(shift1.score);
+  await expect(results.getByText(`${shift1.delivered} passengers + ${shift1.fullFerries} full ferries × 5 = ${shift1.score} points`)).toBeVisible();
+  await expect(results.getByText(`+${shift1.score} stamps`, { exact: false })).toBeVisible();
   await expect(results.getByText('Next: Market Pier')).toBeVisible();
   await expect(results.getByText('17 ferries')).toBeVisible();
+  await expect(results.getByText('141 seats')).toBeVisible();
   await expect(results.getByText('Rush: last 20 s')).toBeVisible();
-  await expect(results.getByText('Bronze 60 · Silver 80 · Gold 100 passengers')).toBeVisible();
+  await expect(results.getByText('+5 points per full ferry')).toBeVisible();
+  await expect(results.getByText('Bronze 85 · Silver 105 · Gold 140 points')).toBeVisible();
   await expect(results.getByText('Slide 0.56 s → 0.30 s')).toBeVisible();
   await expect(results.getByText('Shared ▲ queue · 4-seat express ferries')).toBeVisible();
   await expect(results.getByText('Coming soon')).toHaveCount(2);
@@ -183,14 +198,17 @@ test('boards crowds from parked start, paces unlocks across shifts, switches wha
   await expect(results).toBeHidden();
   expect(await state(page)).toMatchObject({ wharf: 'market', fastSlide: true, hint: false, connected: null });
 
-  await playDecentMarketShift(page);
+  await page.keyboard.press('1');
+  await finishMarketShift(page, '3');
   await expect(results).toBeVisible();
+  const { best, stamps: secondShiftBalance } = await state(page);
   await expect(expressBtn).toContainText('Affordable');
   await expressBtn.click();
   await expect(expressBtn).toContainText('Unlocked');
   await expect(results.getByText('Next: Express Wharf')).toBeVisible();
-  await expect(results.getByText('20 ferries')).toBeVisible();
-  await expect(results.getByText('Bronze 55 · Silver 75 · Gold 95 passengers')).toBeVisible();
+  await expect(results.getByText('17 ferries')).toBeVisible();
+  await expect(results.getByText('130 seats')).toBeVisible();
+  await expect(results.getByText('Bronze 85 · Silver 115 · Gold 145 points')).toBeVisible();
 
   // Wharf selector appears once Express Wharf is unlocked and toggles cleanly between wharves.
   const selector = results.getByRole('group', { name: 'Choose wharf' });
@@ -213,7 +231,9 @@ test('boards crowds from parked start, paces unlocks across shifts, switches wha
   await page.getByRole('button', { name: 'Mute sound' }).click();
   await expect(page.getByRole('button', { name: 'Unmute sound' })).toBeVisible();
   await boot(page);
-  expect(await state(page)).toMatchObject({ wharf: 'express', fastSlide: true, hint: false });
+  expect(await state(page)).toMatchObject({
+    wharf: 'express', fastSlide: true, hint: false, best, stamps: secondShiftBalance - 80, shifts: 2,
+  });
   await expect(page.getByRole('button', { name: 'Unmute sound' })).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -272,16 +292,16 @@ test('supports tap-to-move on ferry/crowd/dock, mid-slide retargeting, drag canc
   expect(await state(page)).toMatchObject({ connected: 0, sliding: false });
 });
 
-test('keeps AFK earnings at 0 and preserves 0.1.0 saves (stamps, unlocks, and best score)', async ({ page }) => {
+test('keeps AFK earnings at 0 and preserves 0.2.0 saves (stamps, shifts, unlocks, hint, and best)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await boot(page);
   await advance(page, 100_000);
   const results = page.getByRole('dialog', { name: 'Shift complete' });
   await expect(results).toBeVisible();
-  expect(await state(page)).toMatchObject({ delivered: 0, stamps: 0, medal: 'none' });
+  expect(await state(page)).toMatchObject({ delivered: 0, score: 0, fullFerries: 0, stamps: 0, medal: 'none' });
   await expect(results.getByText('No medal')).toBeVisible();
 
-  // Seed a 0.1.0 save with stamps, unlocks, and best score, then reload and verify preservation
+  // Seed a 0.2.0 save and check that the existing numbers and flags carry over.
   await page.evaluate(() => {
     const save = JSON.stringify({ stamps: 76, shifts: 3, fastSlide: true, expressWharf: true, introSeen: true });
     localStorage.setItem('gk:harbor-handoff:v1:harbor-progress', save);
@@ -293,6 +313,7 @@ test('keeps AFK earnings at 0 and preserves 0.1.0 saves (stamps, unlocks, and be
   expect(await state(page)).toMatchObject({
     wharf: 'express',
     stamps: 76,
+    shifts: 3,
     fastSlide: true,
     hint: false,
     best: 98,
@@ -301,6 +322,43 @@ test('keeps AFK earnings at 0 and preserves 0.1.0 saves (stamps, unlocks, and be
   await expect(results).toBeVisible();
   await expect(results.getByText(/Best 98/)).toBeVisible();
   await expect(results.getByText(/76 to spend/)).toBeVisible();
+});
+
+test('shows dock forecasts, fill cues, departure stamps and the rush warning', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await boot(page);
+
+  const opening = await state(page);
+  expect(opening.reducedMotion).toBe(true);
+  expect(opening.forecasts[0]).toMatch(/^Next ▲ · 12 seats · \d+s$/);
+  expect(opening.fillCues[0]).toBe('✓ CAN FILL 0/7');
+  await page.keyboard.press('1');
+  await advanceTo(page, 15_100);
+  const full = await state(page);
+  expect(full).toMatchObject({ delivered: 7, score: 12, fullFerries: 1 });
+  expect(full.departureStamps[0]).toBe('FULL! +5');
+  expect(full.dockClocks[0]).toBe('');
+  expect(full.forecasts[0]).toBe('Next ▲ · 12 seats · 5s');
+  expect(full.pointsLabel).toBe('12 / 85 pts');
+
+  await advanceTo(page, 16_200);
+  expect((await state(page)).departureStamps[0]).toBe('');
+  await advanceTo(page, 18_100);
+  expect((await state(page)).departureStamps[1]).toBe('Missed');
+
+  await advanceTo(page, 20_800);
+  const conflict = await state(page);
+  expect(conflict.fillCues[0]).toMatch(/^× TOO LATE \d+\/12$/);
+  expect(conflict.fillCues[1]).toBe('');
+  expect(conflict.fillCues[2]).toBe('✓ CAN FILL 0/8');
+  expect(conflict.dockClocks[0]).toMatch(/^\d+s$/);
+  await advanceTo(page, 23_500);
+  expect((await state(page)).departureStamps[0]).toBe('8 short');
+
+  await advanceTo(page, 75_040);
+  expect(await state(page)).toMatchObject({ rushLabel: 'Rush in 5', musicMode: 'normal' });
+  await advanceTo(page, 80_040);
+  expect(await state(page)).toMatchObject({ rushLabel: 'DEPARTURE RUSH', musicMode: 'rush' });
 });
 
 test('pauses on Escape without native dialog cancel immediately resuming', async ({ page }) => {

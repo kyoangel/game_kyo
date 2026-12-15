@@ -10,6 +10,10 @@ void defineGame({
   height: 840,
   canvasSize: harborSize,
   skipTitle: true,
+  audioManifest: {
+    sfx: { pickup: './audio/full-bell.wav', shield: './audio/short-whistle.wav' },
+    music: {},
+  },
   playScene: PlayScene,
   backgroundColor: '#137b7a',
   theme: {

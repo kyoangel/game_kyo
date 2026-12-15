@@ -118,3 +118,55 @@ Bronze sits at ≤ 61% of the base-slide greedy bot (reachable on shift 1); Gold
 - Two upgrades (**Two-lane boarding** and **Bigger shelter**) remain previewed as `Coming soon` and are not yet purchasable.
 - Medal tiers are computed per shift and shown in-HUD and on results without separate per-wharf medal trophy persistence (overall `best` score, `stamps`, `shifts`, and unlocks persist across `0.1.0` → `0.2.0`).
 - Tap/drag feel and arrival SFX were verified in desktop and mobile-emulated Chromium; physical phone audio balance and thumb feel remain to be checked on hardware.
+
+## Round 3
+
+The 0.3.0 build awards one point per delivered passenger and five bonus points per full ferry. The score drives medals, best score and stamps earned. Both wharves have a 100-second shift, a five-second warning before the rush at 80 seconds, and at least one second between sailings on the same dock. Market Pier has 17 sailings and 141 seats. Express Wharf has 17 sailings and 130 seats, including six 4-seat ferries and the shared triangle queue.
+
+### Balance and medal targets
+
+Each bot cell lists **passengers / points**. The decoy count records distinct sailings targeted by soonest while another ferry could still fill.
+
+| Wharf | Gangway | Reaction | Blind-crowd | Blind-near | Soonest | Planner | Decoys |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Market Pier | Standard | 200 ms | 70 / 100 | 70 / 100 | 82 / 107 | 83 / 128 | 4 |
+| Market Pier | Standard | 400 ms | 70 / 100 | 70 / 100 | 81 / 106 | 84 / 129 | 4 |
+| Market Pier | Standard | 600 ms | 69 / 104 | 69 / 104 | 79 / 104 | 81 / 121 | 4 |
+| Market Pier | Faster | 200 ms | 74 / 104 | 74 / 104 | 90 / 130 | 87 / 147 | 4 |
+| Market Pier | Faster | 400 ms | 72 / 102 | 72 / 102 | 87 / 127 | 87 / 147 | 4 |
+| Market Pier | Faster | 600 ms | 72 / 107 | 72 / 107 | 87 / 127 | 88 / 148 | 4 |
+| Express Wharf | Standard | 200 ms | 71 / 96 | 71 / 96 | 84 / 124 | 86 / 141 | 4 |
+| Express Wharf | Standard | 400 ms | 71 / 101 | 71 / 101 | 82 / 117 | 85 / 135 | 4 |
+| Express Wharf | Standard | 600 ms | 70 / 100 | 69 / 99 | 79 / 109 | 82 / 122 | 4 |
+| Express Wharf | Faster | 200 ms | 73 / 98 | 73 / 98 | 88 / 128 | 87 / 147 | 4 |
+| Express Wharf | Faster | 400 ms | 73 / 103 | 73 / 103 | 85 / 125 | 87 / 147 | 4 |
+| Express Wharf | Faster | 600 ms | 73 / 108 | 72 / 102 | 84 / 119 | 86 / 141 | 4 |
+
+| Wharf | Bronze | Silver | Gold |
+| --- | ---: | ---: | ---: |
+| Market Pier | 85 | 105 | 140 |
+| Express Wharf | 85 | 115 | 145 |
+
+At 400 ms, planner delivers 19.2–20.8% more passengers than the stronger blind bot and scores 15.4–21.7% more than soonest. Standard blind-crowd earns bronze, standard soonest and planner earn silver, and upgraded planner earns gold on both wharves. Planner leads all three other bots on score at 200 ms and 600 ms with either gangway.
+
+### Files changed
+
+- `games/harbor-handoff/src/shift.ts` and `tuning.ts` implement the timetables, score, streaks, next arrivals, and tick-accurate fill cues.
+- `games/harbor-handoff/src/PlayScene.ts`, `harborView.ts`, `main.ts`, `panels.ts`, `style.css`, and `progress.ts` wire up the forecasts, feedback, score-based HUD and results, and stamp awards.
+- `games/harbor-handoff/public/audio/full-bell.wav` and `short-whistle.wav` provide distinct departure sounds through the kit. `games/harbor-handoff/game.json` records version 0.3.0.
+- `games/harbor-handoff/src/balance.test.ts`, `shiftBots.ts`, `shift.test.ts`, and `progress.test.ts` cover the simulation and economy. `e2e/harbor-handoff.spec.ts` covers the revised playthrough, feedback, viewport fit, and 0.2.0 saves. This report records the results.
+
+### Verification
+
+- The first Harbor unit run failed as expected. With scoring and fill logic in place, the previous timetables still failed eight balance and medal checks. The new timetables passed the balance gate before UI work began.
+- `npm run typecheck` passed.
+- `npm test -- games/harbor-handoff` passed all 45 tests across four files.
+- `npm test` passed all 1,344 tests across 161 files.
+- The Harbor production build passed and totaled 1,617,104 bytes in a temporary output directory.
+- A serverless Chromium check of the rendered results dialog found zero overflow and a minimum text size of 12 CSS px at 1280×720, 390×844 and 844×390, with and without the wharf selector.
+- The lead owns the `npm run test:smoke` run, including the updated Harbor Playwright spec. Live browser gameplay, save reloads and the audible mix remain to be verified in that environment.
+
+### Lead adjustments after review
+
+- The closing one-second beat uses wall-clock time. With Phaser's delta it stalled under load and two browser tests failed.
+- The fill cue and seat count share one 17-unit chip under the ferry (about 12 CSS px on a phone, was about 9), the countdown is larger, and the departure result is stamped on the leaving ferry.

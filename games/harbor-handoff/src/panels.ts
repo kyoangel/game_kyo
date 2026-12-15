@@ -17,6 +17,8 @@ interface Actions {
 export interface ResultsPayload {
   wharf: Wharf;
   delivered: number;
+  fullFerries: number;
+  score: number;
   best: number;
   progress: Progress;
   nextWharf: Wharf;
@@ -96,12 +98,12 @@ export class HarborPanels {
   }
 
   showResults(payload: ResultsPayload): void {
-    const { wharf, delivered, best, progress, nextWharf } = payload;
+    const { wharf, delivered, fullFerries, score, best, progress, nextWharf } = payload;
     this.mode = 'results';
     this.dialog.classList.add('harbor-results');
 
     const targets = TUNING.targets[wharf];
-    const medal = medalFor(delivered, targets);
+    const medal = medalFor(score, targets);
     const header = document.createElement('header');
     header.className = 'results-header';
 
@@ -117,15 +119,16 @@ export class HarborPanels {
     const summaryMain = document.createElement('div');
     summaryMain.className = 'summary-main';
     summaryMain.append(
-      text('strong', `${delivered} delivered`),
-      text('span', `+${delivered} stamps · ${progress.stamps} to spend${best > 0 ? ` · Best ${best}` : ''}`, 'summary-meta'),
+      text('strong', `${score} points`),
+      text('span', `+${score} stamps · ${progress.stamps} to spend · Best ${best}`, 'summary-meta'),
     );
-    const summaryTargets = text(
+    const ferryWord = fullFerries === 1 ? 'ferry' : 'ferries';
+    const summaryBreakdown = text(
       'div',
-      `${WHARF_NAMES[wharf]}: Bronze ${targets.bronze} · Silver ${targets.silver} · Gold ${targets.gold}`,
-      'summary-thresholds',
+      `${delivered} passengers + ${fullFerries} full ${ferryWord} × ${TUNING.fullBonus} = ${score} points`,
+      'summary-breakdown',
     );
-    summary.append(summaryMain, summaryTargets);
+    summary.append(summaryMain, summaryBreakdown);
     header.append(titleRow, summary);
 
     const grid = document.createElement('div');
@@ -160,9 +163,11 @@ export class HarborPanels {
     const stats = document.createElement('div');
     stats.className = 'challenge-stats';
     stats.append(
-      text('span', `Bronze ${challenge.targets.bronze} · Silver ${challenge.targets.silver} · Gold ${challenge.targets.gold} passengers`, 'stat-chip'),
+      text('span', `Bronze ${challenge.targets.bronze} · Silver ${challenge.targets.silver} · Gold ${challenge.targets.gold} points`, 'stat-chip'),
       text('span', `${challenge.ferryCount} ferries`, 'stat-chip'),
+      text('span', `${challenge.totalSeats} seats`, 'stat-chip'),
       text('span', `Rush: last ${challenge.rushLastSeconds} s`, 'stat-chip'),
+      text('span', `+${challenge.fullBonus} points per full ferry`, 'stat-chip'),
     );
     const rulesList = document.createElement('ul');
     rulesList.className = 'challenge-rules';

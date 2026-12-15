@@ -13,10 +13,10 @@ export const ROUTE_SYMBOLS: Record<Route, string> = {
 
 export type Medal = 'none' | 'bronze' | 'silver' | 'gold';
 
-export function medalFor(delivered: number, targets: MedalTargets): Medal {
-  if (delivered >= targets.gold) return 'gold';
-  if (delivered >= targets.silver) return 'silver';
-  if (delivered >= targets.bronze) return 'bronze';
+export function medalFor(score: number, targets: MedalTargets): Medal {
+  if (score >= targets.gold) return 'gold';
+  if (score >= targets.silver) return 'silver';
+  if (score >= targets.bronze) return 'bronze';
   return 'none';
 }
 
@@ -34,10 +34,15 @@ export interface Ferry {
   boarded: number;
 }
 
+export interface Departure extends Ferry {
+  at: number;
+  fullStreak: number;
+}
+
 export interface Dock {
   queue: Record<Route, number>;
   ferry: Ferry | null;
-  departing: Ferry | null;
+  departing: Departure | null;
 }
 
 export interface SharedPool {
@@ -53,7 +58,7 @@ export interface WharfConfig {
 }
 
 function sailing(dock: number, at: number, leave: number, seats: number, crowd: number, route = ROUTES[dock]!): Sailing {
-  return { dock, at: at * 1000, leave: leave * 1000, seats, crowd, route };
+  return { dock, at: Math.round(at * 1000), leave: Math.round(leave * 1000), seats, crowd, route };
 }
 
 export const WHARVES = {
@@ -62,28 +67,26 @@ export const WHARVES = {
     preview: 'Three routes and mixed docks. Choose which ferries to save.',
     sharedPools: [],
     sailings: [
-      // Opening solo ferry for calm 3 s onboarding, then tight ramp to first conflict at 18-25 s
       sailing(0, 0, 15, 7, 9),
-      sailing(1, 7, 21, 9, 11),
-      // First two-ferry conflict (18-30 s): Dock 03 + Dock 01 overlap, impossible to fill both
-      sailing(2, 18, 28, 9, 11),
-      sailing(0, 20, 30, 9, 9),
-      // Mid-shift mixed routes on shared docks so mismatched crowds visibly wait
-      sailing(0, 32, 43, 8, 9, 'circle'),
-      sailing(1, 34, 44, 9, 10, 'square'),
-      sailing(2, 45, 56, 9, 10, 'triangle'),
-      sailing(0, 46, 55, 9, 5, 'triangle'),
-      // Pre-rush mixed-route overlap
-      sailing(1, 58, 68, 9, 9, 'circle'),
-      sailing(2, 60, 69, 8, 7, 'square'),
-      sailing(0, 69, 79, 8, 9, 'square'),
-      sailing(1, 70, 79, 8, 9, 'triangle'),
-      // Departure Rush (80-100 s): 3 simultaneous short-stay ferries force abandoning at least one
-      sailing(0, 80, 88, 9, 10, 'triangle'),
-      sailing(1, 81, 89, 10, 12, 'circle'),
-      sailing(2, 82, 88, 9, 11, 'square'),
-      sailing(0, 91, 100, 8, 9, 'circle'),
-      sailing(2, 91, 100, 9, 10, 'square'),
+      sailing(1, 8, 18, 8, 10),
+      // The early-departing charter has time for a few passengers, while Dock 3 can fill.
+      sailing(0, 20, 23.4, 12, 12),
+      sailing(2, 20.24, 28.4, 8, 9),
+      // Load the short ferry first to leave enough time for the larger one.
+      sailing(0, 30, 35.8, 5, 6, 'circle'),
+      sailing(2, 30, 42.4, 8, 9, 'circle'),
+      sailing(1, 43, 46.4, 12, 12, 'square'),
+      sailing(2, 43.6, 51.64, 9, 10, 'triangle'),
+      sailing(0, 53, 58.8, 5, 6, 'circle'),
+      sailing(2, 53, 65.4, 8, 9, 'triangle'),
+      sailing(2, 66.4, 69.6, 12, 12),
+      sailing(0, 66.64, 75.08, 9, 10, 'square'),
+      // Three departures compete for the gangway at the start of the rush.
+      sailing(0, 79.8, 88.48, 9, 10),
+      sailing(1, 80, 85.2, 12, 12, 'square'),
+      sailing(2, 84, 86, 6, 7),
+      sailing(0, 89.6, 100, 6, 7),
+      sailing(2, 90, 95.8, 5, 6, 'circle'),
     ],
   },
   express: {
@@ -91,31 +94,25 @@ export const WHARVES = {
     preview: 'Shared triangle queue across Docks 1–2. Catch the 4-seat express.',
     sharedPools: [{ route: 'triangle', docks: [0, 1] }],
     sailings: [
-      // Opens with 4-seat Express leaving leftover triangles in the shared pool for Dock 01
-      sailing(1, 0, 13, 4, 7, 'triangle'),
-      sailing(0, 6, 19, 9, 8, 'triangle'),
-      // First conflict (18-28 s): rapid 4-seat Express overlaps Square & Mainline Triangle
-      sailing(1, 18, 25, 4, 5, 'triangle'),
-      sailing(2, 19, 28, 8, 10, 'square'),
-      sailing(0, 21, 32, 9, 6, 'triangle'),
-      // Mid-shift: Express steals from shared pool; Dock 03 mixes square & circle
-      sailing(1, 33, 40, 4, 4, 'triangle'),
-      sailing(2, 34, 44, 9, 10, 'circle'),
-      sailing(0, 36, 47, 9, 7, 'triangle'),
-      // Mismatched circle docks at Dock 01 while Express drains the shared triangles next door
-      sailing(0, 50, 60, 8, 9, 'circle'),
-      sailing(1, 51, 58, 4, 2, 'triangle'),
-      sailing(2, 53, 63, 9, 9, 'square'),
-      sailing(0, 64, 75, 9, 9, 'triangle'),
-      sailing(1, 66, 73, 4, 5, 'triangle'),
-      sailing(2, 68, 78, 8, 9, 'circle'),
-      // Departure Rush (80-100 s): 3 simultaneous ferries with 6 s Express blitz force abandoning one
-      sailing(0, 80, 89, 10, 9, 'triangle'),
-      sailing(1, 81, 87, 4, 5, 'triangle'),
-      sailing(2, 82, 88, 9, 11, 'square'),
-      sailing(1, 90, 97, 4, 5, 'triangle'),
-      sailing(2, 91, 100, 9, 10, 'circle'),
-      sailing(0, 92, 100, 8, 8, 'triangle'),
+      sailing(1, 0, 12, 4, 7, 'triangle'),
+      sailing(0, 6, 18, 9, 8),
+      // Ignore the early mainline departure to fill the square ferry.
+      sailing(0, 19.5, 23.8, 12, 12),
+      sailing(2, 20.24, 28.3, 9, 10),
+      sailing(1, 30, 35, 4, 4, 'triangle'),
+      sailing(2, 30, 41.8, 9, 10, 'circle'),
+      sailing(1, 42.9, 46.3, 4, 4, 'triangle'),
+      sailing(0, 43.44, 51.6, 9, 10, 'circle'),
+      // The express can fill from the shared triangle queue before mainline leaves.
+      sailing(1, 53, 58, 4, 4, 'triangle'),
+      sailing(0, 53, 65.2, 9, 9),
+      sailing(2, 66, 74.6, 9, 10),
+      sailing(0, 66.2, 71.4, 12, 12, 'circle'),
+      sailing(0, 80, 85.6, 12, 12),
+      sailing(2, 80.24, 88.64, 9, 10, 'circle'),
+      sailing(1, 82, 85.2, 4, 4, 'triangle'),
+      sailing(1, 90, 95, 4, 4, 'triangle'),
+      sailing(2, 90, 100, 7, 8),
     ],
   },
 } satisfies Record<string, WharfConfig>;
@@ -140,6 +137,7 @@ export interface ChallengePreview {
   targets: MedalTargets;
   ferryCount: number;
   totalSeats: number;
+  fullBonus: number;
   durationSeconds: number;
   /** Length of the closing rush; the HUD clock counts down, so this is the clock value it starts at. */
   rushLastSeconds: number;
@@ -189,11 +187,35 @@ export function describeChallenge(wharf: Wharf, overrides: ChallengeOverrides = 
     targets,
     ferryCount,
     totalSeats,
+    fullBonus: TUNING.fullBonus,
     durationSeconds: Math.round(runMs / 1000),
     rushLastSeconds: Math.round((runMs - rushMs) / 1000),
     rushFerryCount,
     rules,
   };
+}
+
+interface FillInput {
+  timeLeft: number;
+  seatsLeft: number;
+  crowd: number;
+  boardingMs: number;
+  slideMs: number;
+}
+
+function boardingTicks(ms: number): number {
+  return Math.ceil(ms / TUNING.tickMs - 1e-9);
+}
+
+function seatsBoardable({ timeLeft, seatsLeft, crowd, boardingMs, slideMs }: FillInput): number {
+  // The simulation starts boarding on the same tick that the gangway snaps in.
+  const travel = Math.max(0, boardingTicks(slideMs) - 1) * TUNING.tickMs;
+  const time = Math.max(0, timeLeft - travel + boardingMs);
+  return Math.min(seatsLeft, crowd, Math.floor(time / TUNING.boardMs));
+}
+
+export function canFillFerry(input: FillInput): boolean {
+  return seatsBoardable(input) >= input.seatsLeft;
 }
 
 function easeInOutQuad(t: number): number {
@@ -209,6 +231,8 @@ export class Shift {
   }));
   elapsed = 0;
   delivered = 0;
+  fullFerries = 0;
+  fullStreak = 0;
   position: number = TUNING.parkedPosition;
   private target: number = TUNING.parkedPosition;
   private slideOrigin: number = TUNING.parkedPosition;
@@ -230,7 +254,13 @@ export class Shift {
     this.arrive();
   }
 
+  get score(): number { return this.delivered + TUNING.fullBonus * this.fullFerries; }
   get parked(): boolean { return !this.engaged; }
+  get rushIn(): number | null {
+    const remaining = RUSH_MS - this.elapsed;
+    return remaining > 0 && remaining <= TUNING.rushWarningMs ? Math.ceil(remaining / 1000) : null;
+  }
+
   get rush(): boolean { return this.elapsed >= RUSH_MS; }
   get finished(): boolean { return this.elapsed >= RUN_MS; }
   get boardingProgress(): number { return this.progress / TUNING.boardMs; }
@@ -268,6 +298,23 @@ export class Shift {
       return null;
     }
     return this.target;
+  }
+
+  nextSailing(dock: number): Sailing | undefined {
+    return this.sailings.find((sailing) => sailing.dock === dock && sailing.at > this.elapsed);
+  }
+
+  fillAt(dock: number): { canFill: boolean; canBoard: boolean } | null {
+    const ferry = this.docks[dock]?.ferry;
+    if (!ferry || ferry.boarded >= ferry.sailing.seats) return null;
+    const input: FillInput = {
+      timeLeft: boardingTicks(ferry.sailing.leave - this.elapsed) * TUNING.tickMs,
+      seatsLeft: ferry.sailing.seats - ferry.boarded,
+      crowd: this.availableCrowd(dock, ferry.sailing.route),
+      boardingMs: this.connectedDock === dock ? this.progress : 0,
+      slideMs: Math.abs(dock - this.position) * this.slideMs,
+    };
+    return { canFill: canFillFerry(input), canBoard: seatsBoardable(input) > 0 };
   }
 
   availableCrowd(dockIndex: number, route: Route): number {
@@ -333,11 +380,15 @@ export class Shift {
       this.elapsed += TUNING.tickMs;
       this.updateGangway(boarded);
       for (const dock of this.docks) {
-        if (dock.ferry && dock.ferry.sailing.leave <= this.elapsed) {
-          this.delivered += dock.ferry.boarded;
-          dock.departing = dock.ferry;
-          dock.ferry = null;
-        }
+        const ferry = dock.ferry;
+        if (!ferry || ferry.sailing.leave > this.elapsed) continue;
+        const full = ferry.boarded === ferry.sailing.seats;
+        this.delivered += ferry.boarded;
+        this.fullFerries += Number(full);
+        this.fullStreak = full ? this.fullStreak + 1 : 0;
+        dock.departing = { ...ferry, at: this.elapsed, fullStreak: this.fullStreak };
+        dock.ferry = null;
+        if (this.connectedDock === ferry.sailing.dock) this.progress = 0;
       }
       this.arrive();
     }
@@ -354,9 +405,13 @@ export class Shift {
     return null;
   }
 
+  private get slideMs(): number {
+    return this.fastSlide ? TUNING.fastSlideMs : TUNING.baseSlideMs;
+  }
+
   private updateGangway(boarded: number[]): void {
     const distance = this.target - this.position;
-    const step = TUNING.tickMs / (this.fastSlide ? TUNING.fastSlideMs : TUNING.baseSlideMs);
+    const step = TUNING.tickMs / this.slideMs;
     this.position = Math.abs(distance) <= step + 1e-9 ? this.target : this.position + Math.sign(distance) * step;
 
     const connected = this.connectedDock;

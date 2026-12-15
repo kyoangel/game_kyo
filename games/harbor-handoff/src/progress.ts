@@ -133,8 +133,8 @@ export function readProgress(value: unknown): Progress {
   };
 }
 
-export function awardShift(progress: Progress, delivered: number): Progress {
-  return { ...progress, stamps: progress.stamps + delivered, shifts: progress.shifts + 1 };
+export function awardShift(progress: Progress, score: number): Progress {
+  return { ...progress, stamps: progress.stamps + score, shifts: progress.shifts + 1 };
 }
 
 export function buyUpgrade(progress: Progress, id: UpgradeId): Progress {

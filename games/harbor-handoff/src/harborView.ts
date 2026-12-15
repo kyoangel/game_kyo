@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { dockColumnAt, dockLayoutMetrics, type DockLayoutMetrics } from './input.ts';
-import { medalFor, ROUTES, RUN_MS, type Ferry, type Route, type Shift, type Wharf, WHARF_NAMES } from './shift.ts';
+import { medalFor, ROUTES, ROUTE_SYMBOLS, RUN_MS, type Ferry, type Route, type Shift, type Wharf, WHARF_NAMES } from './shift.ts';
 import { TUNING } from './tuning.ts';
 
 const INK = 0x173f40;
@@ -84,6 +84,7 @@ export interface HarborRenderExtras {
   stamp?: { dock: number; at: number; first: boolean };
   arrival?: { dock: number; at: number };
   fastSlide?: boolean;
+  finishAge?: number;
 }
 
 export class HarborView {
@@ -94,7 +95,8 @@ export class HarborView {
   private readonly dockLabels: Phaser.GameObjects.Text[];
   private readonly queueLabels: Phaser.GameObjects.Text[];
   private readonly sharedLabel: Phaser.GameObjects.Text;
-  private readonly departureLabels: Phaser.GameObjects.Text[];
+  private readonly nextLabels: Phaser.GameObjects.Text[];
+  private readonly departureStamps: Phaser.GameObjects.Text[];
   private readonly fullBadges: Phaser.GameObjects.Text[];
   private readonly boatClocks: Phaser.GameObjects.Text[];
   private readonly seatsLabels: Phaser.GameObjects.Text[];
@@ -103,11 +105,12 @@ export class HarborView {
   private readonly shiftLabel: Phaser.GameObjects.Text;
   private readonly shiftClock: Phaser.GameObjects.Text;
   private readonly targetLabel: Phaser.GameObjects.Text;
-  private readonly delivered: Phaser.GameObjects.Text;
+  private readonly points: Phaser.GameObjects.Text;
   private readonly stamps: Phaser.GameObjects.Text;
   private frame: DockLayoutMetrics = dockLayoutMetrics(540, 840);
 
   private readonly scene: Phaser.Scene;
+  private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
@@ -118,17 +121,20 @@ export class HarborView {
     this.dockLabels = ROUTES.map((_, i) => this.text(`DOCK 0${i + 1}`, 15, '#ffedc9'));
     this.queueLabels = ROUTES.map(() => this.text('', 16, '#173f40'));
     this.sharedLabel = this.text('SHARED ▲', 11, '#173f40').setVisible(false);
-    this.departureLabels = ROUTES.map(() => this.text('DEPARTS IN', 11, '#173f40'));
+    this.nextLabels = ROUTES.map(() => this.text('', 15, '#ffedc9')
+      .setBackgroundColor('#104d4d').setPadding(6, 3));
+    this.departureStamps = ROUTES.map(() => this.text('', 22, '#173f40').setPadding(9, 4));
     this.fullBadges = ROUTES.map(() => this.text('FULL', 13, '#ffcc54').setVisible(false));
-    this.boatClocks = ROUTES.map(() => this.text('', 27, '#173f40'));
-    this.seatsLabels = ROUTES.map(() => this.text('', 15, '#ffedc9'));
+    this.boatClocks = ROUTES.map(() => this.text('', 23, '#173f40'));
+    // Phones scale the canvas to about 0.72, so this key cue stays at 17 units or more.
+    this.seatsLabels = ROUTES.map(() => this.text('', 17, '#173f40').setPadding(7, 2));
     this.hint = this.text('Tap a dock or drag', 20, '#173f40')
       .setBackgroundColor('#ffe28a').setPadding(12, 6);
     this.feedback = this.text('', 16, '#173f40').setBackgroundColor('#ffdf80').setPadding(10, 5);
     this.shiftLabel = this.text('', 15, '#a6d7c6');
     this.shiftClock = this.text('', 31, '#fff1d2');
     this.targetLabel = this.text('', 11, '#a6d7c6');
-    this.delivered = this.text('', 18, '#fff1d2');
+    this.points = this.text('', 18, '#fff1d2');
     this.stamps = this.text('', 19, '#fff1d2');
   }
 
@@ -157,15 +163,16 @@ export class HarborView {
     this.shiftLabel.setPosition(width / 2, foot - 26);
     this.shiftClock.setPosition(width / 2, foot + 2);
     this.targetLabel.setPosition(leftX, foot - 25);
-    this.delivered.setPosition(leftX, foot - 3).setFontSize(portrait ? 17 : 19);
+    this.points.setPosition(leftX, foot - 3).setFontSize(portrait ? 17 : 19);
     this.stamps.setPosition(width * (portrait ? 0.80 : 0.77), foot + 3);
     this.dockLabels.forEach((label, i) => label.setPosition(docks[i]!, shore - (portrait ? 131 : 104)));
     this.queueLabels.forEach((label, i) => label.setPosition(docks[i]!, shore - (portrait ? 107 : 83)));
     this.sharedLabel.setPosition((docks[0] + docks[1]) / 2, shore - (portrait ? 131 : 104));
-    this.departureLabels.forEach((label, i) => label.setPosition(docks[i]! + 22, fleetY - 22));
-    this.fullBadges.forEach((label, i) => label.setPosition(docks[i]! + 22, fleetY - 21));
-    this.boatClocks.forEach((label, i) => label.setPosition(docks[i]! + 22, fleetY + 2));
-    this.seatsLabels.forEach((label, i) => label.setPosition(docks[i]!, fleetY + (portrait ? 58 : 51)));
+    this.fullBadges.forEach((label, i) => label.setPosition(docks[i]! + 25, fleetY - 24));
+    this.boatClocks.forEach((label, i) => label.setPosition(docks[i]! + 25, fleetY - 6));
+    this.nextLabels.forEach((label, i) => label.setPosition(docks[i]!, shore - (portrait ? 218 : 174)));
+    this.departureStamps.forEach((label, i) => label.setPosition(docks[i]!, fleetY));
+    this.seatsLabels.forEach((label, i) => label.setPosition(docks[i]!, fleetY + (portrait ? 60 : 47)));
     this.drawBackdrop();
   }
 
@@ -173,27 +180,36 @@ export class HarborView {
     const { width, height, shore, fleetY, docks, rail, portrait } = this.frame;
     const g = this.props;
     g.clear();
-    const pulse = 0.5 + 0.5 * Math.sin(this.scene.time.now / 210);
+    const reduced = this.reducedMotion.matches;
+    const pulse = reduced ? 0.5 : 0.5 + 0.5 * Math.sin(shift.elapsed / (shift.rush ? 110 : 210));
     const shiftSeconds = Math.ceil((RUN_MS - shift.elapsed) / 1000);
     const clock = `${Math.floor(shiftSeconds / 60)}:${String(shiftSeconds % 60).padStart(2, '0')}`;
-    this.shiftLabel.setText(shift.rush ? 'DEPARTURE RUSH' : WHARF_NAMES[wharf].toUpperCase())
-      .setColor(shift.rush ? '#ffcc54' : '#a6d7c6');
-    this.shiftClock.setText(clock);
+    const rushIn = shift.rushIn;
+    this.shiftLabel.setText(shift.rush ? 'DEPARTURE RUSH' : rushIn !== null ? `Rush in ${rushIn}` : WHARF_NAMES[wharf].toUpperCase())
+      .setColor(shift.rush || rushIn !== null ? '#ffcc54' : '#a6d7c6');
+    this.shiftClock.setText(clock).setColor(shift.rush ? '#ffcc54' : '#fff1d2');
+    if (shift.rush) {
+      const panelY = height - (portrait ? 139 : 84);
+      g.fillStyle(0x534431);
+      g.fillRoundedRect(width * 0.06, panelY, width * 0.88, portrait ? 96 : 74, 16);
+      g.lineStyle(3, GOLD, 0.65 + pulse * 0.35);
+      g.strokeRoundedRect(width * 0.06, panelY, width * 0.88, portrait ? 96 : 74, 16);
+    }
     this.stamps.setText(`${balance} stamps`);
 
     // Shift target & live medal progress in bottom-left HUD
     const targets = TUNING.targets[wharf];
-    const currentMedal = medalFor(shift.delivered, targets);
-    const nextGoal = shift.delivered < targets.bronze
+    const currentMedal = medalFor(shift.score, targets);
+    const nextGoal = shift.score < targets.bronze
       ? targets.bronze
-      : shift.delivered < targets.silver
+      : shift.score < targets.silver
         ? targets.silver
         : targets.gold;
     const goalTag = currentMedal === 'gold'
       ? 'GOLD MEDAL ★'
-      : shift.delivered < targets.bronze
+      : shift.score < targets.bronze
         ? `BRONZE GOAL · ${targets.bronze}`
-        : shift.delivered < targets.silver
+        : shift.score < targets.silver
           ? `SILVER GOAL · ${targets.silver}`
           : `GOLD GOAL · ${targets.gold}`;
     const goalColor = currentMedal === 'gold'
@@ -204,14 +220,14 @@ export class HarborView {
           ? '#f0b17a'
           : '#a6d7c6';
     this.targetLabel.setText(goalTag).setColor(goalColor);
-    this.delivered.setText(currentMedal === 'gold' ? `${shift.delivered} delivered` : `${shift.delivered} / ${nextGoal}`);
+    this.points.setText(currentMedal === 'gold' ? `${shift.score} pts` : `${shift.score} / ${nextGoal} pts`);
 
     const foot = height - (portrait ? 91 : 43);
     const leftX = width * (portrait ? 0.21 : 0.23);
     const barW = portrait ? 114 : 156;
     const barX = leftX - barW / 2;
     const barY = foot + 14;
-    const fillRatio = Math.min(1, shift.delivered / targets.gold);
+    const fillRatio = Math.min(1, shift.score / targets.gold);
     g.fillStyle(0x0b3436);
     g.fillRoundedRect(barX, barY, barW, 8, 4);
     if (fillRatio > 0) {
@@ -232,7 +248,7 @@ export class HarborView {
     ];
     for (const m of milestones) {
       const mx = barX + (m.value / targets.gold) * barW;
-      const reached = shift.delivered >= m.value;
+      const reached = shift.score >= m.value;
       g.fillStyle(INK);
       g.fillCircle(mx, barY + 4, 5);
       g.fillStyle(reached ? m.color : 0x2c6462);
@@ -254,7 +270,7 @@ export class HarborView {
 
     const arrival = extras.arrival;
     const arrivalAge = arrival ? (shift.elapsed - arrival.at) / 220 : 1;
-    const arrivalActive = arrival !== undefined && arrivalAge >= 0 && arrivalAge < 1;
+    const arrivalActive = !reduced && arrival !== undefined && arrivalAge >= 0 && arrivalAge < 1;
 
     const sourceDock = shift.boardingSourceDock();
     for (const [i, dock] of shift.docks.entries()) {
@@ -295,25 +311,53 @@ export class HarborView {
         person(g, dx, dy, route, shown, personScale);
       });
 
-      if (dock.ferry) this.drawFerry(dock.ferry, x, fleetY);
+      const next = shift.nextSailing(i);
+      this.nextLabels[i]!.setVisible(Boolean(next)).setText(next
+        ? `Next ${ROUTE_SYMBOLS[next.route]} · ${next.seats} seats · ${Math.ceil((next.at - shift.elapsed) / 1000)}s`
+        : '');
       const leaving = dock.departing;
-      if (!dock.ferry && leaving) {
-        const time = (shift.elapsed - leaving.sailing.leave) / 940;
-        if (time < 1) this.drawFerry(leaving, x + time * 90, fleetY + time * 95, 1 - time);
+      const age = leaving ? shift.elapsed - leaving.at + (extras.finishAge ?? 0) : Infinity;
+      const showingDeparture = leaving !== null && age < TUNING.departureFeedbackMs;
+      const stamp = this.departureStamps[i]!.setVisible(showingDeparture);
+      if (showingDeparture) {
+        const short = leaving.sailing.seats - leaving.boarded;
+        const streak = leaving.fullStreak > 1 ? ` · ×${leaving.fullStreak}` : '';
+        stamp.setText(short === 0 ? `FULL! +${TUNING.fullBonus}${streak}` : leaving.boarded === 0 ? 'Missed' : `${short} short`)
+          .setBackgroundColor(short === 0 ? '#ffcc54' : '#f6e3bf');
+        if (!reduced && !dock.ferry) {
+          const time = age / TUNING.departureFeedbackMs;
+          this.drawFerry(leaving, x + time * (i === 2 ? -65 : 65), fleetY + time * 42, 1 - time);
+        }
       }
-      const isFull = dock.ferry !== null && dock.ferry.boarded >= dock.ferry.sailing.seats;
-      const seconds = Math.ceil(((dock.ferry?.sailing.leave ?? shift.elapsed) - shift.elapsed) / 1000);
-      this.departureLabels[i]!.setVisible(dock.ferry !== null && !isFull);
+
+      const ferry = dock.ferry;
+      const fill = shift.fillAt(i);
+      const isFull = ferry !== null && fill === null;
       this.fullBadges[i]!.setVisible(isFull);
-      this.boatClocks[i]!.setVisible(dock.ferry !== null).setText(`${seconds}s`)
-        .setColor(isFull ? '#50685a' : seconds <= TUNING.urgentSeconds ? '#9d3027' : '#173f40');
-      this.seatsLabels[i]!.setVisible(dock.ferry !== null).setText(
-        dock.ferry
-          ? isFull
-            ? `FULL · ${dock.ferry.boarded} / ${dock.ferry.sailing.seats}`
-            : `${dock.ferry.boarded} / ${dock.ferry.sailing.seats} aboard`
-          : '',
-      );
+      this.boatClocks[i]!.setVisible(ferry !== null);
+      this.seatsLabels[i]!.setVisible(ferry !== null);
+      if (ferry) {
+        this.drawFerry(ferry, x, fleetY);
+        const { leave, at, seats } = ferry.sailing;
+        const remaining = leave - shift.elapsed;
+        this.boatClocks[i]!.setText(`${Math.ceil(remaining / 1000)}s`);
+        this.boatClocks[i]!.setY(fleetY + (isFull ? 4 : -6));
+        const seatsText = `${ferry.boarded}/${seats}`;
+        this.seatsLabels[i]!
+          .setText(isFull ? `${seatsText} aboard` : `${fill!.canFill ? '✓ CAN FILL' : '× TOO LATE'} ${seatsText}`)
+          .setColor(fill && !fill.canFill ? '#902c24' : '#173f40')
+          .setBackgroundColor(isFull ? '#ffcc54' : fill!.canFill ? '#c9f0d8' : '#fbdcc9');
+        if (fill) {
+          const timerX = x + 25;
+          const timerY = fleetY - 6;
+          g.lineStyle(3, 0xb8b49c);
+          g.strokeCircle(timerX, timerY, 24);
+          g.lineStyle(5, fill.canFill ? 0x177d64 : 0xad392c);
+          g.beginPath();
+          g.arc(timerX, timerY, 24, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * remaining / (leave - at));
+          g.strokePath();
+        }
+      }
     }
 
     const x = this.railX(shift.visualPosition);
@@ -351,7 +395,7 @@ export class HarborView {
     }
 
     // Motion streaks behind sliding gangway for a crisp sense of speed
-    if (shift.sliding && shift.slideDirection !== 0) {
+    if (!reduced && shift.sliding && shift.slideDirection !== 0) {
       const dir = shift.slideDirection;
       const speed = Math.max(0.25, shift.slideSpeed);
       const streakScale = extras.fastSlide ? 1.35 : 1;
@@ -374,7 +418,7 @@ export class HarborView {
       if (ferry) {
         const t = shift.boardingProgress;
         const walkSpan = Math.max(36, (fleetY - 42) - (rail + 10));
-        person(g, x, rail + 10 + t * walkSpan + Math.sin(t * 30) * 2, ferry.sailing.route, ferry.boarded);
+        person(g, x, rail + 10 + t * walkSpan + (reduced ? 0 : Math.sin(t * 30) * 2), ferry.sailing.route, ferry.boarded);
       }
     }
 
@@ -404,12 +448,26 @@ export class HarborView {
     }
     const stamp = extras.stamp;
     const stampAge = stamp ? (shift.elapsed - stamp.at) / 1050 : 1;
-    this.feedback.setVisible(stampAge < 1);
-    if (stamp && stampAge < 1) {
+    const showStamp = stamp !== undefined && stampAge < 1 && !this.departureStamps[stamp.dock]?.visible;
+    this.feedback.setVisible(showStamp);
+    if (showStamp) {
       this.feedback.setText(stamp.first ? 'TICKET STAMPED' : '+1 BOARDED')
-        .setPosition(docks[stamp.dock]!, shore + 36 - stampAge * 14)
+        .setPosition(docks[stamp.dock]!, shore + 36 - (reduced ? 0 : stampAge * 14))
         .setAngle(-7);
     }
+  }
+
+  feedbackState() {
+    const visibleText = (label: Phaser.GameObjects.Text) => label.visible ? label.text : '';
+    return {
+      fillCues: this.seatsLabels.map(visibleText),
+      forecasts: this.nextLabels.map(visibleText),
+      departureStamps: this.departureStamps.map(visibleText),
+      dockClocks: this.boatClocks.map(visibleText),
+      rushLabel: this.shiftLabel.text,
+      pointsLabel: this.points.text,
+      reducedMotion: this.reducedMotion.matches,
+    };
   }
 
   private text(value: string, size: number, color: string, family = SANS): Phaser.GameObjects.Text {
@@ -502,12 +560,12 @@ export class HarborView {
     g.fillStyle(ROUTE_COLORS[route], alpha);
     g.fillRoundedRect(x - width / 2 + 4, y - 38, width - 8, 72, 33);
     g.fillStyle(PAPER, alpha);
-    g.fillRoundedRect(x - 9, y - 32, 63, 54, 12);
+    g.fillRoundedRect(x - 9, y - 34, 69, 57, 12);
     if (alpha === 1 && isFull) {
       g.fillStyle(INK);
-      g.fillRoundedRect(x - 3, y - 30, 51, 18, 8);
+      g.fillRoundedRect(x - 1, y - 33, 52, 18, 8);
       g.lineStyle(2, GOLD);
-      g.strokeRoundedRect(x - 3, y - 30, 51, 18, 8);
+      g.strokeRoundedRect(x - 1, y - 33, 52, 18, 8);
     }
     g.fillStyle(INK, alpha);
     for (let seat = 0; seat < ferry.sailing.seats; seat++) {
