@@ -1,4 +1,4 @@
-export type PlatformId = 'local' | 'site' | 'crazygames' | 'gamedistribution';
+export type PlatformId = 'local' | 'site' | 'crazygames' | 'gamedistribution' | 'standalone';
 
 /** 'shown' = interstitial played; 'rewarded'/'skipped' = rewarded ad outcome; 'unavailable' = no ad (any failure). */
 export type AdResult = 'shown' | 'rewarded' | 'skipped' | 'unavailable';

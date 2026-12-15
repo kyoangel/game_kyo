@@ -263,7 +263,7 @@
   .result-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
 }
 
-@media (max-width: 560px), (max-height: 440px) {
+@media (max-width: 560px), (max-height: 480px) {
   .harbor-results { width: min(780px, calc(100% - 16px)); }
   .harbor-dialog .result-grid { gap: 8px 10px; }
   .result-actions .lobby-button { padding: 4px 8px; }
@@ -272,7 +272,7 @@
 }
 
 /* Compact landscape phone layout (e.g. 844x390): zero internal scrolling */
-@media (max-height: 440px) {
+@media (max-height: 480px) {
   .harbor-dialog {
     padding: 10px 14px;
     max-height: calc(100% - 12px);
@@ -354,7 +354,7 @@
 @media (max-width: 560px) {
   .mission-list { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-height: 440px) {
+@media (max-height: 480px) {
   .harbor-results { padding: 8px 14px; max-height: calc(100% - 8px); }
   .harbor-results .results-header { margin-bottom: 5px; }
   .harbor-results .shift-summary { padding: 3px 10px; }

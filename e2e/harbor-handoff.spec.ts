@@ -69,6 +69,8 @@ const oldBestKey = 'gk:harbor-handoff:v1:best';
 const kitBest = (page: Page) => page.evaluate((key) => Number(localStorage.getItem(key)), oldBestKey);
 const viewports = [
   { width: 1280, height: 720 }, { width: 390, height: 844 }, { width: 844, height: 390 },
+  // CrazyGames' smallest mobile and desktop iframes.
+  { width: 800, height: 450 }, { width: 821, height: 462 },
 ];
 // Fakes Date.now only: page.clock also replaces performance, which hides the boot mark and the finish beat.
 const setDate = async (page: Page, iso: string) => {
