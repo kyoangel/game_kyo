@@ -1,9 +1,11 @@
 import Phaser from 'phaser';
 import { getKit, type Kit } from '@gf/game-kit';
 import { HarborView, harborSize } from './harborView.ts';
+import { GangwayInput, type InputContext } from './input.ts';
 import { HarborPanels } from './panels.ts';
 import { awardShift, buyUpgrade, buyWharf, readProgress, type Progress } from './progress.ts';
-import { Shift, WHARVES, type Wharf } from './shift.ts';
+import { medalFor, Shift, WHARVES, type Wharf } from './shift.ts';
+import { TUNING } from './tuning.ts';
 
 const PROGRESS_KEY = 'harbor-progress';
 
@@ -12,19 +14,22 @@ export class PlayScene extends Phaser.Scene {
   private view!: HarborView;
   private panels!: HarborPanels;
   private shift!: Shift;
+  private readonly gangwayInput = new GangwayInput();
   private progress = readProgress(null);
   private wharf: Wharf = 'market';
   private selectedWharf: Wharf = 'market';
+  private lastBest = 0;
   private mode: 'loading' | 'play' | 'pause' | 'results' = 'loading';
   private saveQueue = Promise.resolve();
-  private pointer?: { id: number; offset: number; target: number };
   private stamp?: { dock: number; at: number; first: boolean };
+  private arrival?: { dock: number; at: number };
 
   constructor() { super('Play'); }
 
   create(): void {
     this.mode = 'loading';
     this.kit = getKit(this);
+    this.lastBest = this.kit.session.best;
     this.view = new HarborView(this);
     this.panels = new HarborPanels({
       pause: () => this.pause(),
@@ -72,6 +77,7 @@ export class PlayScene extends Phaser.Scene {
     void this.saveQueue.then(() => this.kit.save.getJSON<unknown>(PROGRESS_KEY, null)).then((data) => {
       if (!alive) return;
       this.progress = readProgress(data);
+      this.lastBest = Math.max(this.lastBest, this.kit.session.best);
       this.selectedWharf = this.progress.expressWharf ? 'express' : 'market';
       this.startShift(this.selectedWharf);
       if (__GK_TEST_HOOKS__) this.installHooks();
@@ -92,6 +98,7 @@ export class PlayScene extends Phaser.Scene {
     const config = WHARVES[wharf];
     this.shift = new Shift(config.sailings, this.progress.fastSlide, config.sharedPools);
     this.stamp = undefined;
+    this.arrival = undefined;
     this.panels.close();
     this.mode = 'play';
     this.kit.session.stop();
@@ -120,6 +127,7 @@ export class PlayScene extends Phaser.Scene {
   };
 
   private step(ms: number): void {
+    const prevConnected = this.shift.connectedDock;
     for (const dock of this.shift.advance(ms)) {
       const first = !this.progress.introSeen;
       if (first) {
@@ -132,9 +140,15 @@ export class PlayScene extends Phaser.Scene {
         this.stamp = { dock, at: this.shift.elapsed, first };
       }
     }
+    const nowConnected = this.shift.connectedDock;
+    if (nowConnected !== null && nowConnected !== prevConnected) {
+      this.arrival = { dock: nowConnected, at: this.shift.elapsed };
+      this.kit.audio.sfx('click');
+    }
     if (this.shift.finished) {
       this.cancelPointer();
       this.mode = 'results';
+      this.lastBest = Math.max(this.lastBest, this.kit.session.best, this.shift.delivered);
       this.store(awardShift(this.progress, this.shift.delivered));
       void this.kit.session.gameOver(this.shift.delivered);
       this.results();
@@ -155,7 +169,13 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private results(): void {
-    this.panels.showResults(this.shift.delivered, this.progress, this.nextWharf());
+    this.panels.showResults({
+      wharf: this.wharf,
+      delivered: this.shift.delivered,
+      best: Math.max(this.lastBest, this.kit.session.best),
+      progress: this.progress,
+      nextWharf: this.nextWharf(),
+    });
   }
 
   private purchase(progress: Progress): void {
@@ -172,7 +192,11 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private draw(): void {
-    this.view.render(this.shift, this.wharf, this.progress.stamps, !this.progress.introSeen, this.stamp);
+    this.view.render(this.shift, this.wharf, this.progress.stamps, !this.progress.introSeen, {
+      stamp: this.stamp,
+      arrival: this.arrival,
+      fastSlide: this.progress.fastSlide,
+    });
   }
 
   private resize = (): void => {
@@ -193,46 +217,61 @@ export class PlayScene extends Phaser.Scene {
     };
   }
 
+  private inputContext(): InputContext {
+    return {
+      handleX: this.view.railX(this.shift.visualPosition),
+      railY: this.view.rail,
+      position: this.shift.visualPosition,
+      dockAt: (x) => this.view.dockAt(x),
+      dockColumnAt: (x, y) => this.view.dockColumnAt(x, y),
+    };
+  }
+
   private onDown = (event: PointerEvent): void => {
-    if (event.button !== 0 || this.mode !== 'play' || this.pointer) return;
+    if (event.button !== 0 || this.mode !== 'play') return;
     const { x, y } = this.canvasPoint(event);
-    const handle = this.view.railX(this.shift.position);
-    if (Math.abs(x - handle) > 38 || Math.abs(y - this.view.rail) > 36) return;
-    this.kit.audio.unlock();
-    this.shift.lift();
-    this.pointer = { id: event.pointerId, offset: x - handle, target: this.shift.position };
-    this.game.canvas.setPointerCapture(event.pointerId);
+    const action = this.gangwayInput.down(event.pointerId, x, y, this.inputContext());
+    if (this.gangwayInput.activeId === event.pointerId) {
+      this.kit.audio.unlock();
+      this.game.canvas.setPointerCapture(event.pointerId);
+    }
+    if (action.type === 'dragStart') {
+      this.shift.lift();
+      this.draw();
+    }
   };
 
   private onMove = (event: PointerEvent): void => {
-    if (!this.pointer || event.pointerId !== this.pointer.id) return;
-    const { x } = this.canvasPoint(event);
-    this.pointer.target = Math.max(0, Math.min(2, this.view.dockAt(x - this.pointer.offset)));
-    this.shift.dragTo(this.pointer.target);
+    if (this.gangwayInput.activeId !== event.pointerId) return;
+    const { x, y } = this.canvasPoint(event);
+    const action = this.gangwayInput.move(event.pointerId, x, y, this.inputContext());
+    if (action.type === 'dragMove') {
+      this.shift.dragTo(action.target);
+    }
   };
 
   private onUp = (event: PointerEvent): void => {
-    this.onMove(event);
-    if (event.pointerId === this.pointer?.id) this.release();
+    if (this.gangwayInput.activeId !== event.pointerId) return;
+    const { x, y } = this.canvasPoint(event);
+    const action = this.gangwayInput.up(event.pointerId, x, y, this.inputContext());
+    if (this.game.canvas.hasPointerCapture(event.pointerId)) {
+      this.game.canvas.releasePointerCapture(event.pointerId);
+    }
+    if (action.type === 'dragEnd' || action.type === 'tap') {
+      this.shift.moveTo(action.dock);
+      this.draw();
+    }
   };
 
   private onCancel = (event: PointerEvent): void => {
-    if (event.pointerId === this.pointer?.id) this.cancelPointer();
+    if (this.gangwayInput.activeId === event.pointerId) this.cancelPointer();
   };
 
-  private release(target = this.pointer?.target): void {
-    if (!this.pointer || target === undefined) return;
-    const { id } = this.pointer;
-    this.pointer = undefined;
-    this.shift.moveTo(Math.round(target));
-    if (this.game.canvas.hasPointerCapture(id)) this.game.canvas.releasePointerCapture(id);
-  }
-
   private cancelPointer(): void {
-    if (!this.pointer) return;
-    const { id } = this.pointer;
-    this.pointer = undefined;
-    this.shift.cancelDrag();
+    const id = this.gangwayInput.activeId;
+    if (id === null) return;
+    const action = this.gangwayInput.cancel(id);
+    if (action.type === 'dragCancel') this.shift.cancelDrag();
     if (this.game.canvas.hasPointerCapture(id)) this.game.canvas.releasePointerCapture(id);
   }
 
@@ -244,9 +283,13 @@ export class PlayScene extends Phaser.Scene {
       this.pause();
       return;
     }
-    if (this.pointer) return;
-    // The pointer handle stays the primary control, with 1–3 as a keyboard alternative.
-    if (['1', '2', '3'].includes(event.key)) this.shift.moveTo(Number(event.key) - 1);
+    if (this.gangwayInput.dragging) return;
+    // Tap/drag are primary controls, with 1–3 as a keyboard alternative.
+    if (['1', '2', '3'].includes(event.key)) {
+      this.cancelPointer();
+      this.shift.moveTo(Number(event.key) - 1);
+      this.draw();
+    }
   };
 
   private installHooks(): void {
@@ -257,14 +300,24 @@ export class PlayScene extends Phaser.Scene {
           wharf: scene.wharf,
           elapsed: scene.shift.elapsed,
           connected: scene.shift.connectedDock,
+          targetDock: scene.shift.targetDock,
+          sliding: scene.shift.sliding,
+          position: scene.shift.position,
+          visualPosition: scene.shift.visualPosition,
           parked: scene.shift.parked,
           hint: !scene.progress.introSeen,
           delivered: scene.shift.delivered,
+          medal: medalFor(scene.shift.delivered, TUNING.targets[scene.wharf]),
+          best: Math.max(scene.lastBest, scene.kit.session.best),
           boarded: scene.shift.docks.map((dock) => dock.ferry?.boarded ?? 0),
           fastSlide: scene.progress.fastSlide,
           stamps: scene.progress.stamps,
           rail: scene.view.rail,
-          x: scene.view.railX(scene.shift.position),
+          shore: scene.view.metrics.shore,
+          fleetY: scene.view.metrics.fleetY,
+          tapTop: scene.view.metrics.tapTop,
+          tapBottom: scene.view.metrics.tapBottom,
+          x: scene.view.railX(scene.shift.visualPosition),
           docks: [0, 1, 2].map((dock) => scene.view.railX(dock)),
           width: scene.scale.width,
           height: scene.scale.height,

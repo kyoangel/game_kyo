@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { ROUTES, RUN_MS, type Ferry, type Route, type Shift, type Wharf, WHARF_NAMES } from './shift.ts';
+import { dockColumnAt, dockLayoutMetrics, type DockLayoutMetrics } from './input.ts';
+import { medalFor, ROUTES, RUN_MS, type Ferry, type Route, type Shift, type Wharf, WHARF_NAMES } from './shift.ts';
 import { TUNING } from './tuning.ts';
 
 const INK = 0x173f40;
@@ -8,6 +9,8 @@ const SAND = 0xf1d7a8;
 const TEAL = 0x137b7a;
 const GOLD = 0xffcc54;
 const CORAL = 0xdb644d;
+const BRONZE = 0xd48a54;
+const SILVER = 0xdce6e8;
 const ROUTE_COLORS: Record<Route, number> = { triangle: 0x83dfb1, circle: 0xff9878, square: 0x94c9ff };
 const SERIF = 'Georgia, serif';
 const SANS = '"Trebuchet MS", system-ui, sans-serif';
@@ -15,19 +18,6 @@ const SANS = '"Trebuchet MS", system-ui, sans-serif';
 export function harborSize(viewWidth: number, viewHeight: number): { width: number; height: number } {
   const portrait = viewWidth < viewHeight;
   return portrait ? { width: 540, height: 840 } : { width: 960, height: 540 };
-}
-
-function layout(width: number, height: number) {
-  const portrait = height > width;
-  const spacing = portrait ? 168 : 258;
-  const shore = portrait ? 436 : 294;
-  return {
-    width, height, portrait, spacing, shore,
-    rail: shore - 10,
-    fleetY: shore + (portrait ? 133 : 102),
-    dockWidth: portrait ? 143 : 172,
-    docks: [width / 2 - spacing, width / 2, width / 2 + spacing],
-  };
 }
 
 function badge(g: Phaser.GameObjects.Graphics, x: number, y: number, route: Route, r: number): void {
@@ -90,6 +80,12 @@ function crowdSlots(queue: Record<Route, number>, activeRoute: Route | null, cro
   return picked;
 }
 
+export interface HarborRenderExtras {
+  stamp?: { dock: number; at: number; first: boolean };
+  arrival?: { dock: number; at: number };
+  fastSlide?: boolean;
+}
+
 export class HarborView {
   private readonly backdrop: Phaser.GameObjects.Graphics;
   private readonly props: Phaser.GameObjects.Graphics;
@@ -106,9 +102,10 @@ export class HarborView {
   private readonly feedback: Phaser.GameObjects.Text;
   private readonly shiftLabel: Phaser.GameObjects.Text;
   private readonly shiftClock: Phaser.GameObjects.Text;
+  private readonly targetLabel: Phaser.GameObjects.Text;
   private readonly delivered: Phaser.GameObjects.Text;
   private readonly stamps: Phaser.GameObjects.Text;
-  private frame = layout(540, 840);
+  private frame: DockLayoutMetrics = dockLayoutMetrics(540, 840);
 
   private readonly scene: Phaser.Scene;
 
@@ -125,38 +122,46 @@ export class HarborView {
     this.fullBadges = ROUTES.map(() => this.text('FULL', 13, '#ffcc54').setVisible(false));
     this.boatClocks = ROUTES.map(() => this.text('', 27, '#173f40'));
     this.seatsLabels = ROUTES.map(() => this.text('', 15, '#ffedc9'));
-    this.hint = this.text('Drag to board', 22, '#173f40')
-      .setBackgroundColor('#ffe28a').setPadding(13, 7);
+    this.hint = this.text('Tap a dock or drag', 20, '#173f40')
+      .setBackgroundColor('#ffe28a').setPadding(12, 6);
     this.feedback = this.text('', 16, '#173f40').setBackgroundColor('#ffdf80').setPadding(10, 5);
     this.shiftLabel = this.text('', 15, '#a6d7c6');
     this.shiftClock = this.text('', 31, '#fff1d2');
-    this.delivered = this.text('', 19, '#fff1d2');
+    this.targetLabel = this.text('', 11, '#a6d7c6');
+    this.delivered = this.text('', 18, '#fff1d2');
     this.stamps = this.text('', 19, '#fff1d2');
   }
 
   get rail(): number { return this.frame.rail; }
+  get metrics(): DockLayoutMetrics { return this.frame; }
 
   dockAt(x: number): number {
-    return (x - this.frame.docks[0]!) / this.frame.spacing;
+    return (x - this.frame.docks[0]) / this.frame.spacing;
+  }
+
+  dockColumnAt(x: number, y: number): number | null {
+    return dockColumnAt(this.frame, x, y);
   }
 
   railX(position: number): number {
-    return this.frame.docks[0]! + this.frame.spacing * position;
+    return this.frame.docks[0] + this.frame.spacing * position;
   }
 
   resize(width: number, height: number): void {
-    this.frame = layout(width, height);
+    this.frame = dockLayoutMetrics(width, height);
     const { portrait, shore, fleetY, docks } = this.frame;
     this.title.setPosition(25, portrait ? 27 : 17).setFontSize(portrait ? 38 : 46);
     this.tagline.setPosition(27, portrait ? 77 : 72);
     const foot = height - (portrait ? 91 : 43);
+    const leftX = width * (portrait ? 0.21 : 0.23);
     this.shiftLabel.setPosition(width / 2, foot - 26);
     this.shiftClock.setPosition(width / 2, foot + 2);
-    this.delivered.setPosition(width * (portrait ? 0.20 : 0.25), foot + 3);
-    this.stamps.setPosition(width * (portrait ? 0.80 : 0.75), foot + 3);
+    this.targetLabel.setPosition(leftX, foot - 25);
+    this.delivered.setPosition(leftX, foot - 3).setFontSize(portrait ? 17 : 19);
+    this.stamps.setPosition(width * (portrait ? 0.80 : 0.77), foot + 3);
     this.dockLabels.forEach((label, i) => label.setPosition(docks[i]!, shore - (portrait ? 131 : 104)));
     this.queueLabels.forEach((label, i) => label.setPosition(docks[i]!, shore - (portrait ? 107 : 83)));
-    this.sharedLabel.setPosition((docks[0]! + docks[1]!) / 2, shore - (portrait ? 131 : 104));
+    this.sharedLabel.setPosition((docks[0] + docks[1]) / 2, shore - (portrait ? 131 : 104));
     this.departureLabels.forEach((label, i) => label.setPosition(docks[i]! + 22, fleetY - 22));
     this.fullBadges.forEach((label, i) => label.setPosition(docks[i]! + 22, fleetY - 21));
     this.boatClocks.forEach((label, i) => label.setPosition(docks[i]! + 22, fleetY + 2));
@@ -164,8 +169,8 @@ export class HarborView {
     this.drawBackdrop();
   }
 
-  render(shift: Shift, wharf: Wharf, balance: number, showHint: boolean, stamp?: { dock: number; at: number; first: boolean }): void {
-    const { shore, fleetY, docks, rail, portrait } = this.frame;
+  render(shift: Shift, wharf: Wharf, balance: number, showHint: boolean, extras: HarborRenderExtras = {}): void {
+    const { width, height, shore, fleetY, docks, rail, portrait } = this.frame;
     const g = this.props;
     g.clear();
     const pulse = 0.5 + 0.5 * Math.sin(this.scene.time.now / 210);
@@ -174,27 +179,100 @@ export class HarborView {
     this.shiftLabel.setText(shift.rush ? 'DEPARTURE RUSH' : WHARF_NAMES[wharf].toUpperCase())
       .setColor(shift.rush ? '#ffcc54' : '#a6d7c6');
     this.shiftClock.setText(clock);
-    this.delivered.setText(`${shift.delivered} delivered`);
     this.stamps.setText(`${balance} stamps`);
+
+    // Shift target & live medal progress in bottom-left HUD
+    const targets = TUNING.targets[wharf];
+    const currentMedal = medalFor(shift.delivered, targets);
+    const nextGoal = shift.delivered < targets.bronze
+      ? targets.bronze
+      : shift.delivered < targets.silver
+        ? targets.silver
+        : targets.gold;
+    const goalTag = currentMedal === 'gold'
+      ? 'GOLD MEDAL ★'
+      : shift.delivered < targets.bronze
+        ? `BRONZE GOAL · ${targets.bronze}`
+        : shift.delivered < targets.silver
+          ? `SILVER GOAL · ${targets.silver}`
+          : `GOLD GOAL · ${targets.gold}`;
+    const goalColor = currentMedal === 'gold'
+      ? '#ffcc54'
+      : currentMedal === 'silver'
+        ? '#dce6e8'
+        : currentMedal === 'bronze'
+          ? '#f0b17a'
+          : '#a6d7c6';
+    this.targetLabel.setText(goalTag).setColor(goalColor);
+    this.delivered.setText(currentMedal === 'gold' ? `${shift.delivered} delivered` : `${shift.delivered} / ${nextGoal}`);
+
+    const foot = height - (portrait ? 91 : 43);
+    const leftX = width * (portrait ? 0.21 : 0.23);
+    const barW = portrait ? 114 : 156;
+    const barX = leftX - barW / 2;
+    const barY = foot + 14;
+    const fillRatio = Math.min(1, shift.delivered / targets.gold);
+    g.fillStyle(0x0b3436);
+    g.fillRoundedRect(barX, barY, barW, 8, 4);
+    if (fillRatio > 0) {
+      const barColor = currentMedal === 'gold'
+        ? GOLD
+        : currentMedal === 'silver'
+          ? SILVER
+          : currentMedal === 'bronze'
+            ? BRONZE
+            : 0x67c5ac;
+      g.fillStyle(barColor);
+      g.fillRoundedRect(barX, barY, Math.max(6, barW * fillRatio), 8, 4);
+    }
+    const milestones: Array<{ value: number; color: number }> = [
+      { value: targets.bronze, color: BRONZE },
+      { value: targets.silver, color: SILVER },
+      { value: targets.gold, color: GOLD },
+    ];
+    for (const m of milestones) {
+      const mx = barX + (m.value / targets.gold) * barW;
+      const reached = shift.delivered >= m.value;
+      g.fillStyle(INK);
+      g.fillCircle(mx, barY + 4, 5);
+      g.fillStyle(reached ? m.color : 0x2c6462);
+      g.fillCircle(mx, barY + 4, 3.3);
+    }
 
     const isExpress = wharf === 'express';
     this.sharedLabel.setVisible(isExpress);
     if (isExpress) {
-      const midX = (docks[0]! + docks[1]!) / 2;
+      const midX = (docks[0] + docks[1]) / 2;
       const laneY = shore - (portrait ? 131 : 104);
       g.lineStyle(4, ROUTE_COLORS.triangle, 0.85);
-      g.lineBetween(docks[0]! + 42, laneY, docks[1]! - 42, laneY);
+      g.lineBetween(docks[0] + 42, laneY, docks[1] - 42, laneY);
       g.fillStyle(ROUTE_COLORS.triangle);
       g.fillRoundedRect(midX - 36, laneY - 10, 72, 20, 8);
       g.lineStyle(2, INK);
       g.strokeRoundedRect(midX - 36, laneY - 10, 72, 20, 8);
     }
 
+    const arrival = extras.arrival;
+    const arrivalAge = arrival ? (shift.elapsed - arrival.at) / 220 : 1;
+    const arrivalActive = arrival !== undefined && arrivalAge >= 0 && arrivalAge < 1;
+
     const sourceDock = shift.boardingSourceDock();
     for (const [i, dock] of shift.docks.entries()) {
       const x = docks[i]!;
       const crowd = ROUTES.reduce((sum, route) => sum + dock.queue[route], 0);
       this.dockLabels[i]!.setText(isExpress && i === 1 ? 'EXPRESS' : `DOCK 0${i + 1}`);
+
+      const isConnected = shift.connectedDock === i;
+      const isTarget = shift.sliding && shift.targetDock === i;
+      const labelBoxY = shore - (portrait ? 143 : 116);
+      if (isConnected) {
+        g.lineStyle(3, GOLD, arrivalActive && arrival.dock === i ? 1 : 0.85);
+        g.strokeRoundedRect(x - 44, labelBoxY - 2, 88, 28, 8);
+      } else if (isTarget) {
+        g.lineStyle(3, 0xffe28a, 0.55 + pulse * 0.45);
+        g.strokeRoundedRect(x - 45, labelBoxY - 3, 90, 30, 9);
+      }
+
       const presentRoutes = ROUTES.filter((route) => dock.queue[route] > 0);
       const queueLabel = this.queueLabels[i]!;
       const badgeOffset = presentRoutes.length * 10;
@@ -238,8 +316,59 @@ export class HarborView {
       );
     }
 
-    const x = this.railX(shift.position);
-    this.drawGangway(x, rail, shift.connectedDock !== null, showHint, pulse);
+    const x = this.railX(shift.visualPosition);
+
+    // Target dock marker & rail guide while sliding so "moving -> target" is unmistakable
+    if (shift.sliding && shift.targetDock !== null) {
+      const targetX = docks[shift.targetDock]!;
+      const delta = targetX - x;
+      if (Math.abs(delta) > 36) {
+        const dir = Math.sign(delta);
+        const startX = x + dir * 36;
+        const endX = targetX - dir * 18;
+        g.lineStyle(4, 0xffe28a, 0.5 + pulse * 0.4);
+        g.lineBetween(startX, rail, endX, rail);
+        g.fillStyle(0xffe28a, 0.7 + pulse * 0.3);
+        const tipX = endX + dir * 4;
+        g.fillTriangle(tipX, rail, tipX - dir * 9, rail - 6, tipX - dir * 9, rail + 6);
+      }
+      g.lineStyle(3, GOLD, 0.6 + pulse * 0.4);
+      g.strokeCircle(targetX, rail, 16 + pulse * 4);
+      g.fillStyle(GOLD, 0.25);
+      g.fillCircle(targetX, rail, 14);
+    }
+
+    // Connected dock highlight & arrival snap ring
+    if (shift.connectedDock !== null) {
+      const dockX = docks[shift.connectedDock]!;
+      g.lineStyle(3, GOLD, 0.9);
+      g.strokeCircle(dockX, rail, 15);
+      if (arrivalActive && arrival.dock === shift.connectedDock) {
+        const snapRadius = 15 + arrivalAge * 22;
+        g.lineStyle(3, 0xfff1bf, (1 - arrivalAge) * 0.95);
+        g.strokeCircle(dockX, rail, snapRadius);
+      }
+    }
+
+    // Motion streaks behind sliding gangway for a crisp sense of speed
+    if (shift.sliding && shift.slideDirection !== 0) {
+      const dir = shift.slideDirection;
+      const speed = Math.max(0.25, shift.slideSpeed);
+      const streakScale = extras.fastSlide ? 1.35 : 1;
+      for (let s = 0; s < 3; s++) {
+        const len = (24 + s * 16) * speed * streakScale;
+        const sy = rail - 12 + s * 12;
+        const sx = x - dir * (34 + s * 6);
+        g.lineStyle(3 - s * 0.5, 0xffe28a, (0.65 - s * 0.16) * speed);
+        g.lineBetween(sx, sy, sx - dir * len, sy);
+      }
+    }
+
+    const bounce = arrivalActive && arrival.dock === shift.connectedDock
+      ? Math.sin(arrivalAge * Math.PI) * (1 - arrivalAge) * 8
+      : 0;
+    this.drawGangway(x, rail, shift.connectedDock !== null, showHint, pulse, bounce, shift.sliding);
+
     if (shift.connectedDock !== null && shift.boardingProgress > 0) {
       const ferry = shift.docks[shift.connectedDock]?.ferry;
       if (ferry) {
@@ -249,10 +378,11 @@ export class HarborView {
       }
     }
 
-    this.hint.setPosition(x, rail - (portrait ? 66 : 48)).setVisible(showHint);
+    const hintX = portrait ? Math.min(width - 124, Math.max(124, x + 46)) : x;
+    this.hint.setPosition(hintX, rail - (portrait ? 66 : 48)).setVisible(showHint);
     if (showHint) {
       g.fillStyle(0xffe28a);
-      g.fillTriangle(x - 8, rail - (portrait ? 34 : 26), x + 8, rail - (portrait ? 34 : 26), x, rail - 19);
+      g.fillTriangle(x - 8, rail - (portrait ? 38 : 26), x + 8, rail - (portrait ? 38 : 26), x, rail - 20);
       const targetDock = shift.docks.findIndex((dock) => dock.ferry !== null);
       if (targetDock >= 0) {
         const targetX = docks[targetDock]!;
@@ -272,6 +402,7 @@ export class HarborView {
         }
       }
     }
+    const stamp = extras.stamp;
     const stampAge = stamp ? (shift.elapsed - stamp.at) / 1050 : 1;
     this.feedback.setVisible(stampAge < 1);
     if (stamp && stampAge < 1) {
@@ -324,9 +455,9 @@ export class HarborView {
     }
 
     g.lineStyle(8, 0xac814f);
-    g.lineBetween(docks[0]! - 17, rail, docks[2]! + 17, rail);
+    g.lineBetween(docks[0] - 17, rail, docks[2] + 17, rail);
     g.lineStyle(2, 0xffedc9);
-    g.lineBetween(docks[0]! - 17, rail - 3, docks[2]! + 17, rail - 3);
+    g.lineBetween(docks[0] - 17, rail - 3, docks[2] + 17, rail - 3);
     // Subtle off-dock rest bumper where the gangway starts parked.
     const parkX = this.railX(TUNING.parkedPosition);
     g.fillStyle(0x7c5a34);
@@ -387,33 +518,55 @@ export class HarborView {
     if (alpha === 1) badge(g, x - 35, y - 5, route, 19);
   }
 
-  private drawGangway(x: number, y: number, secured: boolean, hint: boolean, pulse: number): void {
+  private drawGangway(
+    x: number,
+    y: number,
+    secured: boolean,
+    hint: boolean,
+    pulse: number,
+    bounce: number,
+    sliding: boolean,
+  ): void {
     const g = this.props;
-    // End just at the ferry's top gunwale (fleetY - 37) when secured so DEPARTS IN stays completely clear,
-    // and retract above the waterline (fleetY - 50) while parked or sliding.
-    const plankBottom = secured ? this.frame.fleetY - 37 : this.frame.fleetY - 50;
-    const plankTop = y - 10;
-    const plankHeight = Math.max(26, plankBottom - plankTop);
-    g.fillStyle(INK, 0.24);
-    g.fillRoundedRect(x - 24, plankTop + 4, 52, plankHeight + 4, 10);
+    // Lower cleanly to the ferry gunwale when secured; clearly retract above the water when parked/lifted/sliding
+    // so "no boarding while moving" reads at a glance.
+    const handleY = secured ? y : y - 5;
+    const plankTop = handleY - 10;
+    const plankBottom = secured ? this.frame.fleetY - 37 + bounce : handleY + 24;
+    const plankHeight = Math.max(28, plankBottom - plankTop);
+    const shadowOffset = secured ? 4 : 11;
+    g.fillStyle(INK, secured ? 0.24 : 0.16);
+    g.fillRoundedRect(x - 24, plankTop + shadowOffset, 52, plankHeight + 2, 10);
     g.fillStyle(INK);
     g.fillRoundedRect(x - 26, plankTop, 52, plankHeight, 10);
-    g.fillStyle(secured ? GOLD : 0xffdf91);
+    g.fillStyle(secured ? GOLD : 0xffe6a6);
     g.fillRoundedRect(x - 21, plankTop + 4, 42, plankHeight - 8, 8);
-    g.lineStyle(2, 0xb78236);
-    for (let yy = y + 20; yy < plankBottom - 8; yy += 11) g.lineBetween(x - 17, yy, x + 17, yy);
+    g.lineStyle(2, secured ? 0xb78236 : 0xc99c58);
+    if (secured) {
+      for (let yy = handleY + 20; yy < plankBottom - 8; yy += 11) g.lineBetween(x - 17, yy, x + 17, yy);
+      // Latch clasps on pier edge showing docked state
+      g.fillStyle(INK);
+      g.fillRoundedRect(x - 30, handleY + 12, 8, 10, 3);
+      g.fillRoundedRect(x + 22, handleY + 12, 8, 10, 3);
+    } else {
+      // Folded/raised lip edge
+      g.lineBetween(x - 15, plankBottom - 10, x + 15, plankBottom - 10);
+    }
+    const handleScale = 1 + (bounce > 0 ? bounce * 0.012 : 0);
+    const hw = 64 * handleScale;
+    const hh = 34 * handleScale;
     g.fillStyle(INK);
-    g.fillRoundedRect(x - 32, y - 18, 64, 34, 12);
-    g.fillStyle(GOLD);
-    g.fillRoundedRect(x - 28, y - 14, 56, 26, 9);
+    g.fillRoundedRect(x - hw / 2, handleY - hh / 2 - 1, hw, hh, 12);
+    g.fillStyle(sliding ? 0xffe28a : GOLD);
+    g.fillRoundedRect(x - (hw - 8) / 2, handleY - (hh - 8) / 2 - 1, hw - 8, hh - 8, 9);
     if (hint) {
       g.lineStyle(3, 0xfff1bf, 0.55 + pulse * 0.45);
-      g.strokeRoundedRect(x - 33 - pulse * 2, y - 19 - pulse * 2, 66 + pulse * 4, 37 + pulse * 4, 13);
+      g.strokeRoundedRect(x - 33 - pulse * 2, handleY - 19 - pulse * 2, 66 + pulse * 4, 37 + pulse * 4, 13);
     }
     g.fillStyle(INK);
-    g.fillTriangle(x - 19, y, x - 11, y - 6, x - 11, y + 6);
-    g.fillTriangle(x + 19, y, x + 11, y - 6, x + 11, y + 6);
+    g.fillTriangle(x - 19, handleY, x - 11, handleY - 6, x - 11, handleY + 6);
+    g.fillTriangle(x + 19, handleY, x + 11, handleY - 6, x + 11, handleY + 6);
     g.lineStyle(3, INK);
-    g.lineBetween(x, y - 7, x, y + 6);
+    g.lineBetween(x, handleY - 7, x, handleY + 6);
   }
 }
