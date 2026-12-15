@@ -1,9 +1,7 @@
-export const RUN_MS = 100_000;
-export const RUSH_MS = 80_000;
-const TICK = 20;
-const BOARD_MS = 320;
-const BASE_SPEED = 1 / 560;
-const FAST_SPEED = 1 / 310;
+import { TUNING } from './tuning.ts';
+
+export const RUN_MS = TUNING.runMs;
+export const RUSH_MS = TUNING.rushMs;
 
 export const ROUTES = ['triangle', 'circle', 'square'] as const;
 export type Route = typeof ROUTES[number];
@@ -28,48 +26,98 @@ export interface Dock {
   departing: Ferry | null;
 }
 
+export interface SharedPool {
+  route: Route;
+  docks: readonly number[];
+}
+
+export interface WharfConfig {
+  name: string;
+  preview: string;
+  sailings: readonly Sailing[];
+  sharedPools: readonly SharedPool[];
+}
+
 function sailing(dock: number, at: number, leave: number, seats: number, crowd: number, route = ROUTES[dock]!): Sailing {
   return { dock, at: at * 1000, leave: leave * 1000, seats, crowd, route };
 }
 
-export const TIMETABLES = {
-  market: [
-    sailing(0, 0, 22, 6, 8),
-    sailing(1, 11, 29, 8, 10),
-    sailing(2, 19, 34, 6, 7),
-    sailing(0, 32, 46, 8, 8),
-    sailing(1, 41, 53, 8, 7),
-    sailing(2, 42, 52, 7, 10),
-    sailing(0, 57, 71, 7, 8),
-    sailing(1, 58, 70, 8, 10),
-    sailing(2, 65, 78, 8, 12),
-    sailing(0, 80, 88, 7, 9),
-    sailing(1, 82, 93, 10, 13),
-    sailing(2, 84, 90, 9, 12),
-    sailing(0, 90, 100, 7, 8),
-  ],
-  express: [
-    sailing(1, 0, 21, 4, 7, 'triangle'),
-    sailing(0, 9, 27, 9, 9),
-    sailing(2, 18, 31, 6, 8),
-    sailing(0, 34, 47, 8, 8),
-    sailing(1, 37, 45, 4, 6, 'triangle'),
-    sailing(2, 43, 55, 8, 10),
-    sailing(0, 57, 68, 8, 8),
-    sailing(1, 58, 67, 4, 7, 'triangle'),
-    sailing(2, 62, 77, 8, 11),
-    sailing(0, 80, 94, 10, 9),
-    sailing(1, 81, 88, 4, 6, 'triangle'),
-    sailing(2, 84, 90, 9, 12),
-    sailing(1, 91, 100, 4, 6, 'triangle'),
-  ],
-} satisfies Record<string, Sailing[]>;
+export const WHARVES = {
+  market: {
+    name: 'Market Pier',
+    preview: 'Three routes and mixed docks. Choose which ferries to save.',
+    sharedPools: [],
+    sailings: [
+      // Opening solo ferry for calm 3 s onboarding, then tight ramp to first conflict at 18-25 s
+      sailing(0, 0, 15, 7, 9),
+      sailing(1, 7, 21, 9, 11),
+      // First two-ferry conflict (18-30 s): Dock 03 + Dock 01 overlap, impossible to fill both
+      sailing(2, 18, 28, 9, 11),
+      sailing(0, 20, 30, 9, 9),
+      // Mid-shift mixed routes on shared docks so mismatched crowds visibly wait
+      sailing(0, 32, 43, 8, 9, 'circle'),
+      sailing(1, 34, 44, 9, 10, 'square'),
+      sailing(2, 45, 56, 9, 10, 'triangle'),
+      sailing(0, 46, 55, 9, 5, 'triangle'),
+      // Pre-rush mixed-route overlap
+      sailing(1, 58, 68, 9, 9, 'circle'),
+      sailing(2, 60, 69, 8, 7, 'square'),
+      sailing(0, 69, 79, 8, 9, 'square'),
+      sailing(1, 70, 79, 8, 9, 'triangle'),
+      // Departure Rush (80-100 s): 3 simultaneous short-stay ferries force abandoning at least one
+      sailing(0, 80, 88, 9, 10, 'triangle'),
+      sailing(1, 81, 89, 10, 12, 'circle'),
+      sailing(2, 82, 88, 9, 11, 'square'),
+      sailing(0, 91, 100, 8, 9, 'circle'),
+      sailing(2, 91, 100, 9, 10, 'square'),
+    ],
+  },
+  express: {
+    name: 'Express Wharf',
+    preview: 'Shared triangle queue across Docks 1–2. Catch the 4-seat express.',
+    sharedPools: [{ route: 'triangle', docks: [0, 1] }],
+    sailings: [
+      // Opens with 4-seat Express leaving leftover triangles in the shared pool for Dock 01
+      sailing(1, 0, 13, 4, 7, 'triangle'),
+      sailing(0, 6, 19, 9, 8, 'triangle'),
+      // First conflict (18-28 s): rapid 4-seat Express overlaps Square & Mainline Triangle
+      sailing(1, 18, 25, 4, 5, 'triangle'),
+      sailing(2, 19, 28, 8, 10, 'square'),
+      sailing(0, 21, 32, 9, 6, 'triangle'),
+      // Mid-shift: Express steals from shared pool; Dock 03 mixes square & circle
+      sailing(1, 33, 40, 4, 4, 'triangle'),
+      sailing(2, 34, 44, 9, 10, 'circle'),
+      sailing(0, 36, 47, 9, 7, 'triangle'),
+      // Mismatched circle docks at Dock 01 while Express drains the shared triangles next door
+      sailing(0, 50, 60, 8, 9, 'circle'),
+      sailing(1, 51, 58, 4, 2, 'triangle'),
+      sailing(2, 53, 63, 9, 9, 'square'),
+      sailing(0, 64, 75, 9, 9, 'triangle'),
+      sailing(1, 66, 73, 4, 5, 'triangle'),
+      sailing(2, 68, 78, 8, 9, 'circle'),
+      // Departure Rush (80-100 s): 3 simultaneous ferries with 6 s Express blitz force abandoning one
+      sailing(0, 80, 89, 10, 9, 'triangle'),
+      sailing(1, 81, 87, 4, 5, 'triangle'),
+      sailing(2, 82, 88, 9, 11, 'square'),
+      sailing(1, 90, 97, 4, 5, 'triangle'),
+      sailing(2, 91, 100, 9, 10, 'circle'),
+      sailing(0, 92, 100, 8, 8, 'triangle'),
+    ],
+  },
+} satisfies Record<string, WharfConfig>;
 
-export type Wharf = keyof typeof TIMETABLES;
-export const WHARF_NAMES: Record<Wharf, string> = { market: 'Market Pier', express: 'Express Wharf' };
+export type Wharf = keyof typeof WHARVES;
+export const TIMETABLES: Record<Wharf, readonly Sailing[]> = {
+  market: WHARVES.market.sailings,
+  express: WHARVES.express.sailings,
+};
+export const WHARF_NAMES: Record<Wharf, string> = {
+  market: WHARVES.market.name,
+  express: WHARVES.express.name,
+};
 export const WHARF_PREVIEWS: Record<Wharf, string> = {
-  market: 'Three routes. Watch for overlapping departures.',
-  express: 'Twin triangle docks. The express holds only four.',
+  market: WHARVES.market.preview,
+  express: WHARVES.express.preview,
 };
 
 export class Shift {
@@ -80,8 +128,9 @@ export class Shift {
   }));
   elapsed = 0;
   delivered = 0;
-  position: number;
-  private target: number;
+  position: number = TUNING.parkedPosition;
+  private target: number = TUNING.parkedPosition;
+  private engaged = false;
   private dragging = false;
   private progress = 0;
   private remainder = 0;
@@ -89,21 +138,39 @@ export class Shift {
 
   private readonly sailings: readonly Sailing[];
   private readonly fastSlide: boolean;
+  private readonly sharedPools: readonly SharedPool[];
 
-  constructor(sailings: readonly Sailing[], fastSlide: boolean) {
+  constructor(sailings: readonly Sailing[], fastSlide: boolean, sharedPools: readonly SharedPool[] = []) {
     this.sailings = sailings;
     this.fastSlide = fastSlide;
-    // Start at an empty dock adjacent to the first ferry.
-    this.position = this.target = sailings[0]?.dock === 1 ? 0 : 1;
+    this.sharedPools = sharedPools;
     this.arrive();
   }
 
+  get parked(): boolean { return !this.engaged; }
   get rush(): boolean { return this.elapsed >= RUSH_MS; }
   get finished(): boolean { return this.elapsed >= RUN_MS; }
-  get boardingProgress(): number { return this.progress / BOARD_MS; }
+  get boardingProgress(): number { return this.progress / TUNING.boardMs; }
 
   get connectedDock(): number | null {
-    return this.dragging || this.position !== this.target || !Number.isInteger(this.target) ? null : this.target;
+    if (!this.engaged || this.dragging || this.position !== this.target || !Number.isInteger(this.target)) {
+      return null;
+    }
+    return this.target;
+  }
+
+  availableCrowd(dockIndex: number, route: Route): number {
+    const pool = this.sharedPools.find((entry) => entry.route === route && entry.docks.includes(dockIndex));
+    if (!pool) return this.docks[dockIndex]?.queue[route] ?? 0;
+    return pool.docks.reduce((sum, idx) => sum + (this.docks[idx]?.queue[route] ?? 0), 0);
+  }
+
+  boardingSourceDock(): number | null {
+    const connected = this.connectedDock;
+    if (connected === null || this.progress <= 0) return null;
+    const ferry = this.docks[connected]?.ferry;
+    if (!ferry) return null;
+    return this.sourceDockFor(connected, ferry.sailing.route);
   }
 
   lift(): void {
@@ -117,17 +184,30 @@ export class Shift {
   }
 
   moveTo(dock: number): void {
-    if (this.target !== dock || this.dragging) this.progress = 0;
+    const clamped = Math.max(0, Math.min(2, Math.round(dock)));
+    if (this.target !== clamped || this.dragging || !this.engaged) this.progress = 0;
+    this.engaged = true;
     this.dragging = false;
-    this.target = dock;
+    this.target = clamped;
+  }
+
+  cancelDrag(): void {
+    if (!this.dragging) return;
+    this.dragging = false;
+    this.progress = 0;
+    if (!this.engaged) {
+      this.target = TUNING.parkedPosition;
+      return;
+    }
+    this.target = Math.max(0, Math.min(2, Math.round(this.position)));
   }
 
   advance(ms: number): number[] {
     const boarded: number[] = [];
     this.remainder += ms;
-    while (!this.finished && this.remainder >= TICK) {
-      this.remainder -= TICK;
-      this.elapsed += TICK;
+    while (!this.finished && this.remainder >= TUNING.tickMs) {
+      this.remainder -= TUNING.tickMs;
+      this.elapsed += TUNING.tickMs;
       this.updateGangway(boarded);
       for (const dock of this.docks) {
         if (dock.ferry && dock.ferry.sailing.leave <= this.elapsed) {
@@ -141,22 +221,37 @@ export class Shift {
     return boarded;
   }
 
+  private sourceDockFor(dockIndex: number, route: Route): number | null {
+    if ((this.docks[dockIndex]?.queue[route] ?? 0) > 0) return dockIndex;
+    const pool = this.sharedPools.find((entry) => entry.route === route && entry.docks.includes(dockIndex));
+    if (!pool) return null;
+    for (const idx of pool.docks) {
+      if ((this.docks[idx]?.queue[route] ?? 0) > 0) return idx;
+    }
+    return null;
+  }
+
   private updateGangway(boarded: number[]): void {
     const distance = this.target - this.position;
-    const step = TICK * (this.fastSlide ? FAST_SPEED : BASE_SPEED);
-    this.position = Math.abs(distance) <= step ? this.target : this.position + Math.sign(distance) * step;
+    const step = TUNING.tickMs / (this.fastSlide ? TUNING.fastSlideMs : TUNING.baseSlideMs);
+    this.position = Math.abs(distance) <= step + 1e-9 ? this.target : this.position + Math.sign(distance) * step;
 
     const connected = this.connectedDock;
     const dock = connected === null ? undefined : this.docks[connected];
     const ferry = dock?.ferry;
     const route = ferry?.sailing.route;
-    if (!dock || !ferry || !route || connected === null || ferry.boarded >= ferry.sailing.seats || dock.queue[route] === 0) {
+    if (!dock || !ferry || !route || connected === null || ferry.boarded >= ferry.sailing.seats) {
       this.progress = 0;
       return;
     }
-    this.progress += TICK;
-    if (this.progress >= BOARD_MS) {
-      dock.queue[route]--;
+    const source = this.sourceDockFor(connected, route);
+    if (source === null) {
+      this.progress = 0;
+      return;
+    }
+    this.progress += TUNING.tickMs;
+    if (this.progress >= TUNING.boardMs) {
+      this.docks[source]!.queue[route]--;
       ferry.boarded++;
       this.progress = 0;
       boarded.push(connected);

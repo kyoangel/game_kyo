@@ -1,3 +1,5 @@
+import { TUNING } from './tuning.ts';
+
 export interface Progress {
   stamps: number;
   shifts: number;
@@ -6,13 +8,21 @@ export interface Progress {
   introSeen: boolean;
 }
 
+const SLIDE_SAVINGS_PCT = Math.round((1 - TUNING.fastSlideMs / TUNING.baseSlideMs) * 100);
+
 export const UPGRADES = [
-  { id: 'fastSlide', title: 'Faster gangway', description: 'Spend 44% less time sliding between docks.', cost: 8, available: true },
+  {
+    id: 'fastSlide',
+    title: 'Faster gangway',
+    description: `Spend ${SLIDE_SAVINGS_PCT}% less time sliding between docks.`,
+    cost: TUNING.fastSlideCost,
+    available: true,
+  },
   { id: 'twoLanes', title: 'Two-lane boarding', description: 'Board two people at a time.', cost: null, available: false },
   { id: 'shelter', title: 'Bigger shelter', description: 'Give waiting crowds more room.', cost: null, available: false },
 ] as const;
 export type UpgradeId = typeof UPGRADES[number]['id'];
-export const EXPRESS_COST = 14;
+export const EXPRESS_COST = TUNING.expressWharfCost;
 
 export function readProgress(value: unknown): Progress {
   const data = value && typeof value === 'object' ? value as Partial<Progress> : {};
