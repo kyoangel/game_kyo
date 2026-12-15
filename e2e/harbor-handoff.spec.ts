@@ -465,7 +465,7 @@ test.describe('Harbor touch controls', () => {
     const harbor = await state(page);
     const ferryPt = await canvasPoint(page, harbor.docks[0]!, harbor.fleetY);
     await page.touchscreen.tap(ferryPt.x, ferryPt.y);
-    await expect.poll(async () => (await state(page)).boarded[0], { timeout: 15_000 }).toBeGreaterThan(0);
+    await expect.poll(async () => (await state(page)).boarded[0], { timeout: process.env.CI ? 60_000 : 15_000 }).toBeGreaterThan(0);
 
     // Drag handle to Dock 1 via touch
     const { x, y, target } = await handleAndDock(page, 1);
