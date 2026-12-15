@@ -7,7 +7,7 @@ import type { Ent, World } from './world.ts';
  * normal paths) driven by this state machine instead of the walker AI. The World owns it, ticks it after the enemies
  * move, and routes damage through `World.damage` (which applies the lid multiplier and ignores environment damage).
  *
- * Bulk the Crate Crab (2:30, arena version): enters from off-screen with a <= 1.5 s intro while the horde continues;
+ * Bulk the Crate Crab enters from off-screen with a <= 1.5 s intro while the horde continues;
  * circles Puffo at `orbit` px and throws crates from its own position (iron weights in phase 3: the best ammo); every
  * few seconds it claw-slams Puffo's spot (a red circle for `slamWind` s; it hops onto it), knocks two crates loose and
  * opens its belly lid for `lidOpen` s (x`lidMul` damage); after `flee` s unbeaten it flies off.

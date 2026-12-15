@@ -36,7 +36,7 @@ export const SFX_IDS = [
   'topple', 'bomb-tick', 'bomb-boom', 'gem', 'graze', 'pod-land', 'pod-take', 'evolution', 'hit-taken', 'heart-lost',
   'shield-pop', 'bloom-up', 'bloom-down', 'boss-intro', 'boss-hit', 'boss-kill',
 ] as const;
-export type SfxId = (typeof SFX_IDS)[number] | 'throw' | 'heal' | 'boss-slam' | 'boss-wind' | 'death' | 'heartbeat';
+export type SfxId = (typeof SFX_IDS)[number] | 'impact' | 'throw' | 'heal' | 'boss-slam' | 'boss-wind' | 'death' | 'heartbeat';
 
 export const SFX: Record<SfxId, SfxDef> = {
   'move-whoosh': { peak: -14, jitter: true, voices: [{ k: 'noise', filter: 'bandpass', f: 380, f1: 1300, q: 1.1, dur: 0.2, vol: 0.14 }] },
@@ -69,6 +69,12 @@ export const SFX: Record<SfxId, SfxDef> = {
       { k: 'noise', filter: 'lowpass', f: 2600, dur: 0.12, vol: 0.62 },
       { k: 'tone', w: 'square', f0: 300, f1: 120, dur: 0.2, vol: 0.26 },
       { k: 'tone', w: 'sine', f0: 95, f1: 48, dur: 0.24, vol: 0.5 },
+    ],
+  },
+  impact: { peak: -9,
+    voices: [
+      { k: 'noise', filter: 'bandpass', f: 1650, f1: 780, q: 1.6, dur: 0.07, vol: 0.27 },
+      { k: 'tone', w: 'triangle', f0: 690, f1: 390, dur: 0.095, vol: 0.21 },
     ],
   },
   backfire: { peak: -3,

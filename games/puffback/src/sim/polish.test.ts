@@ -92,7 +92,7 @@ describe('a gently busy start (G1.5 concern 3)', () => {
     expect(w.player.hearts).toBe(3);
   });
 
-  it('a mini-swarm closes in around ~25 s, smaller than the first full swarm, with a gem lure', () => {
+  it('a mini-swarm closes in near its scheduled time, with a gem lure', () => {
     for (const seed of [1, 2, 3, 4]) {
       const w = new World({ seed, god: true });
       const swarms: SimEvent[] = [];
@@ -105,6 +105,25 @@ describe('a gently busy start (G1.5 concern 3)', () => {
       expect(mini.t).toBeLessThan(MINI_SWARM_AT + 10);
       expect(mini.n).toBe(MINI_SWARM_N);
       expect(mini.n!).toBeLessThan(16);
+    }
+  });
+
+  it('following the opening target makes and throws a Wrecker within 10 seconds', () => {
+    for (const seed of [1, 5, 42]) {
+      const w = new World({ seed, lesson: true });
+      let formed = 0;
+      let launched = 0;
+      for (let i = 0; i < Math.round(10 / SIM_DT); i++) {
+        w.step(w.t < 0.65 ? { ky: -1 } : {});
+        for (const e of w.drainEvents()) {
+          if (e.type === 'wrecker') formed ||= e.t;
+          if (e.type === 'launch') launched ||= e.t;
+        }
+      }
+      expect(formed).toBeGreaterThan(0);
+      expect(formed).toBeLessThan(3);
+      expect(launched).toBeGreaterThan(formed);
+      expect(launched).toBeLessThan(10);
     }
   });
 

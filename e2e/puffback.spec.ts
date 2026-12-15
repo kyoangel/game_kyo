@@ -14,7 +14,8 @@ type PbHud = {
   hearts: number; timer: string; pauseVisible: boolean; pauseXY: { x: number; y: number }; strip: number; panel: boolean; card: boolean;
   launchVisible: boolean; launchXY: { x: number; y: number }; launchR: number; hint: boolean; bossBar: boolean; timerVisible: boolean;
   backdrop: { width: number; height: number }[];
-  controls: { x: number; y: number; left: number; right: number } | null;
+  controls: { x: number; y: number; left: number; right: number; text: string } | null;
+  bestText: string | null;
 };
 type W = {
   __pb?: {
@@ -74,6 +75,32 @@ test('puffback: opens on a live field (no title), first input gives control, mou
   await page.mouse.move(up.x, up.y);
   await page.waitForFunction(() => (window as unknown as W).__pb!.events.some((e) => e.type === 'puff'), undefined, { timeout: 12_000 });
   expect((await state(page)).stats.launches).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('puffback: the opening guide leads to a real launch and the previous Best survives', async ({ page }) => {
+  const errors = watch(page);
+  await page.addInitScript(() => localStorage.setItem('gk:puffback:bestTime', '284'));
+  await page.setViewportSize({ width: 720, height: 1280 });
+  await page.goto('/puffback/?seed=5&lang=en');
+  await waitMode(page, 'attract');
+  await page.keyboard.down('ArrowUp');
+  try {
+    await waitMode(page, 'play');
+    expect((await hud(page)).controls?.text).toContain('Hit the crate');
+    await waitT(page, 0.65, 3000);
+  } finally {
+    await page.keyboard.up('ArrowUp');
+  }
+  await expect.poll(async () => (await hud(page)).controls?.text).toContain('Press Space');
+  await page.keyboard.press('Space');
+  await expect.poll(async () => (await state(page)).stats.launches).toBe(1);
+  expect((await state(page)).t).toBeLessThan(10);
+  expect(await evTypes(page)).toEqual(expect.arrayContaining(['puff', 'bat', 'stick', 'wrecker', 'launch']));
+  await page.evaluate(() => (window as unknown as W).__pb!.kill());
+  await waitMode(page, 'dead');
+  await expect.poll(async () => (await hud(page)).bestText).toBe('Best 4:44');
+  expect(await page.evaluate(() => localStorage.getItem('gk:puffback:bestTime'))).toBe('284');
   expect(errors).toEqual([]);
 });
 

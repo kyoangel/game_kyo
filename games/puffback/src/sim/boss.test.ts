@@ -28,7 +28,7 @@ const circle = (w: World): SimInput => {
 };
 
 describe('boss schedule (§3.9)', () => {
-  it('Bulk enters at 2:30 off-screen while the horde keeps spawning; the intro is <= 1.5 s with no attack', () => {
+  it('Bulk enters at the scheduled time off-screen and does not attack during the intro', () => {
     const w = new World({ seed: 2, god: true });
     const drift = (x: World): SimInput => ({ mx: Math.cos(Math.floor(x.t / 2) * 2.3) * 150, my: Math.sin(Math.floor(x.t / 2) * 2.3) * 150 });
     run(w, S.at - 0.05, drift);

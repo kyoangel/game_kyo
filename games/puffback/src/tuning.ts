@@ -82,7 +82,7 @@ export const BALL_HIT_COOLDOWN = 0.25;
 /** Ammo guarantee (§3.2): during the first AMMO_GUARANTEE_S, a batable within AMMO_RANGE on >= 1 of 2 beats. */
 export const AMMO_GUARANTEE_S = 60;
 export const AMMO_RANGE = 200;
-export const AMMO_RUSH_SPEED = 260;
+export const AMMO_RUSH_SPEED = 300;
 export const AMMO_RUSH_STOP = 150;
 
 // --- Graze / combo / Bloom (§3.2, §3.6) ---
@@ -230,11 +230,13 @@ export const HOP_BASE = 0.6;
 export const HOP_AMP = 0.8;
 
 // --- Director (§3.5, §3.8) ---
+const BULK_ENTRY_S = 120;
 /** [run second, alive target, spawns/s floor]. */
 export const ESCALATION: ReadonlyArray<readonly [number, number, number]> = [
   [0, 3, 0.6],
   [12, 5, 0.9],
-  [30, 8, 1.2],
+  [18, 6, 0.95],
+  [36, 9, 1.2],
   [60, 13, 1.5],
   [90, 20, 2.0],
   [120, 34, 3.0],
@@ -246,8 +248,8 @@ export const LATE_FROM = 540;
 export const LATE_SPEEDUP_PER_MIN = 0.06;
 export const LATE_SPEEDUP_CAP = 0.4;
 export const UNLOCK: Readonly<Record<EnemyKind | 'swarm' | 'wall', number>> = {
-  mite: 0, crab: 12, buzzer: 30, lobber: 80, swarm: 45, beetle: 55, charger: 70, brute: 90, wall: 120, brick: 120,
-  spiker: 195, splitter: 270, shell: 0, weight: 0, crate: 0, junk: 0, bulk: 150,
+  mite: 0, crab: 14, buzzer: 34, lobber: 80, swarm: 52, beetle: 60, charger: 70, brute: 90, wall: 120, brick: 120,
+  spiker: 195, splitter: 270, shell: 0, weight: 0, crate: 0, junk: 0, bulk: BULK_ENTRY_S,
 };
 export const SWARM_EVERY: readonly [number, number] = [40, 60];
 export const SWARM_MIN = 16;
@@ -293,7 +295,7 @@ export const GEM_MAGNET_SPEED = 900;
 export const GEM_PICKUP_R = 52;
 export const GEM_HOMING_AGE = 6;
 export const GEM_SPRINKLE = 3;
-export const POD_FIRST_XP = 12;
+export const POD_FIRST_XP = 8;
 export const POD_XP_GROWTH = 1.32;
 /** After the first pod, the next threshold also needs at least this much XP (cadence 25-40 s, R27). */
 export const POD_XP_MIN_STEP = 60;
@@ -340,7 +342,7 @@ export const MAGNET_STEP = 0.3;
 /** [start second, bpm]; changes land on bar boundaries. */
 export const TEMPO_MAP: ReadonlyArray<readonly [number, number]> = [
   [0, 120],
-  [150, 128],
+  [BULK_ENTRY_S, 128],
   [330, 136],
   [510, 144],
 ];
@@ -372,8 +374,8 @@ export const GEM_TRAIL_EVERY = 8;
 export const GEM_TRAIL_UNTIL = 45;
 export const GEM_TRAIL_N = 5;
 export const GEM_TRAIL_GAP = 72;
-/** A mini-swarm (a small arc of Mites) on the crash at ~0:24, before the first full swarm at 0:45. */
-export const MINI_SWARM_AT = 24;
+/** A small arc of Mites on the crash at 0:28, before the full swarm at 0:52. */
+export const MINI_SWARM_AT = 28;
 export const MINI_SWARM_N = 8;
 /** The mini-swarm closes from a narrower arc (a wide open side: it adds bustle, not a trap; R09). */
 export const MINI_SWARM_ARC_DEG = 150;
@@ -404,7 +406,7 @@ export interface BossSpec {
   flee: number;
 }
 export const BOSS_BULK: BossSpec = {
-  at: 150,
+  at: BULK_ENTRY_S,
   hp: 850,
   orbit: 420,
   speed: 150,

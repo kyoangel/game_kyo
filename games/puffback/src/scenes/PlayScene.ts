@@ -39,6 +39,7 @@ const HINT_SHOWS = 2;
 const LAUNCH_R = 64;
 const CHEV_BUCKETS = 24;
 const CHEV_RANGE = 1150;
+const DAILY_LAUNCH_GOAL = 3;
 const WALKERS = new Set<EnemyKind>(['mite', 'crab', 'beetle', 'brute', 'splitter', 'charger', 'lobber']);
 const ENEMY_TINT: Record<EnemyKind, number> = {
   mite: PAL.danger, crab: PAL.danger, buzzer: PAL.danger, lobber: PAL.danger, beetle: PAL.iron, charger: PAL.danger,
@@ -93,8 +94,14 @@ export class PlayScene extends Phaser.Scene {
   private lastGemSfx = 0;
   private lastPodLandSfx = 0;
   private lastBossHitSfx = 0;
+  private lastImpactSfx = -Infinity;
   private lastWhoosh = 0;
-  private bossIntroAt = -1e9;
+  private firstManualRun = true;
+  private lesson = false;
+  private lessonTarget?: Ent;
+  private courseHint!: Phaser.GameObjects.Text;
+  private dailyCompletedDay = 0;
+  private runDay = 0;
 
   // input
   private tracker = new TapTracker();
@@ -178,6 +185,9 @@ export class PlayScene extends Phaser.Scene {
     const f = flags();
     this.stress = f.get('stress') === '1';
     this.autopilot = f.get('autopilot') === '1';
+    void this.kit.save.getNumber('dailyLaunchDay', 0, Number.isSafeInteger).then((saved) => {
+      this.dailyCompletedDay = Math.max(this.dailyCompletedDay, saved);
+    });
     this.resetState();
 
     this.buildBackdrop();
@@ -235,9 +245,9 @@ export class PlayScene extends Phaser.Scene {
 
   // ---------------------------------------------------------------- run flow
 
-  private newWorld(opts: { god?: boolean; stress?: boolean }): void {
+  private newWorld(opts: { god?: boolean; stress?: boolean; lesson?: boolean }): void {
     this.clearViews();
-    this.world = new World({ seed: this.seed(), mode: this.orientation, god: opts.god || flags().get('god') === '1', stress: opts.stress });
+    this.world = new World({ seed: this.seed(), mode: this.orientation, god: opts.god || flags().get('god') === '1', stress: opts.stress, lesson: opts.lesson });
     if (opts.stress) for (const k of Object.keys(this.world.levels) as Array<keyof World['levels']>) this.world.levels[k] = 4;
     this.acc = 0;
   }
@@ -256,14 +266,18 @@ export class PlayScene extends Phaser.Scene {
     this.card?.destroy();
     this.card = undefined;
     this.armed = false;
-    this.newWorld({ stress });
     this.bot = stress || this.autopilot ? new Bot(BOTS.good, 7) : undefined;
+    this.lesson = !this.bot && this.firstManualRun;
+    if (this.lesson) this.firstManualRun = false;
+    this.newWorld({ stress, lesson: this.lesson });
+    this.lessonTarget = this.lesson ? this.world.ents[0] : undefined;
+    this.runDay = Math.floor(Date.now() / 86_400_000);
     if (this.kit.session.state !== 'playing') this.kit.session.start();
     this.synth.unlock();
     this.synth.reset(0);
     this.setHudVisible(true);
     this.ghost.setVisible(false);
-    if (!this.bot) this.kit.showFirstRunControls(this, 'pb.controlsKeys', 'pb.controlsTouch', (height) => height * 0.24);
+    this.renderCourseHint();
     if (this.logo.visible) {
       this.tweens.add({ targets: this.logo, y: -80, alpha: 0, duration: 380, ease: 'Back.easeIn', onComplete: () => this.logo.setVisible(false) });
     }
@@ -272,6 +286,7 @@ export class PlayScene extends Phaser.Scene {
 
   private onDeath(): void {
     this.mode = 'dead';
+    this.courseHint.setVisible(false);
     this.deadAtMs = this.time.now;
     this.freezeMs = DEATH_HITSTOP_MS;
     this.slowMs = DEATH_SLOWMO_MS;
@@ -434,6 +449,10 @@ export class PlayScene extends Phaser.Scene {
       if (this.mode === 'play' && !this.paused) this.launchQueued = true;
     });
     this.hint = this.add.image(0, 0, 'pb-finger').setDepth(104).setScrollFactor(0).setVisible(false).setScale(artScale(0.9));
+    this.courseHint = this.add.text(0, 0, '', {
+      fontFamily: font, fontSize: '30px', fontStyle: 'bold', align: 'center',
+      color: '#ffffff', backgroundColor: '#1a1033', padding: { x: 18, y: 10 },
+    }).setName('gk:first-run-controls').setOrigin(0.5).setScrollFactor(0).setDepth(120);
   }
 
   /** Positions every screen-space element for the current view size (also after a mid-run rotation). */
@@ -449,6 +468,7 @@ export class PlayScene extends Phaser.Scene {
     if (portrait) this.launchBtn.setPosition(w - LAUNCH_R - 36, h - LAUNCH_R - 64);
     else this.launchBtn.setPosition(w - LAUNCH_R - 40, h * 0.64);
     this.logo.setPosition(28, portrait ? 24 : 16);
+    this.courseHint.setPosition(w / 2, h * (portrait ? 0.24 : 0.73)).setWordWrapWidth(w * 0.78);
     this.flashRect.setSize(w, h);
     this.skyKey = -1;
     for (const l of this.layers) l.setSize(w, h);
@@ -767,6 +787,7 @@ export class PlayScene extends Phaser.Scene {
           this.squash = 1;
           if (sfx) this.synth.play('puff');
           this.ringFlash(e.r ?? 86);
+          if (e.kind === 'front') this.burst(e.x, e.y, PAL.feather, 5);
           break;
         case 'whiff':
           if (sfx) this.synth.play('puff-whiff');
@@ -821,12 +842,17 @@ export class PlayScene extends Phaser.Scene {
         case 'bounce':
           this.burst(e.x, e.y, 0xffffff, 6);
           this.shake(0.12);
+          if (sfx && this.time.now - this.lastImpactSfx >= 75) {
+            this.lastImpactSfx = this.time.now;
+            this.synth.play('impact');
+          }
           break;
         case 'shatter':
           this.shards(e.x, e.y, e.kind === 'brick' ? 0xe8355c : PAL.danger, 6);
           break;
         case 'wrecker':
           this.pop(e.x, e.y - 50, this.kit.t('pb.wrecker'), PAL.friendly, 40);
+          this.ringFx(e.x, e.y, 52, PAL.friendly, 320);
           if (sfx) this.synth.play('wrecker-form');
           break;
         case 'launch':
@@ -843,6 +869,11 @@ export class PlayScene extends Phaser.Scene {
           this.flash(PAL.accent, 0.1);
           this.pop(this.world.player.x, this.world.player.y + 165, this.kit.t('pb.launch'), PAL.accent, 44);
           if (sfx) this.synth.play('launch');
+          if (this.mode === 'play' && !this.bot && this.world.stats.launches >= DAILY_LAUNCH_GOAL && this.dailyCompletedDay < this.runDay) {
+            this.dailyCompletedDay = this.runDay;
+            void this.kit.save.setNumber('dailyLaunchDay', this.runDay);
+            this.callout(this.kit.t('pb.dailyDone'));
+          }
           break;
         case 'boomerang':
           this.burst(e.x, e.y, PAL.friendly, 8);
@@ -937,7 +968,6 @@ export class PlayScene extends Phaser.Scene {
           this.ringFx(e.x, e.y, 46, e.kind === 'shell' ? PAL.danger : 0xffffff, 260);
           break;
         case 'bossEnter':
-          this.bossIntroAt = this.time.now;
           if (sfx) this.synth.play('boss-intro');
           this.shake(0.3);
           break;
@@ -1129,6 +1159,7 @@ export class PlayScene extends Phaser.Scene {
     this.tele.clear();
     this.renderEnts();
     this.renderTelegraphs();
+    this.renderCourseHint();
     this.renderPuffo(real);
     this.renderChevrons();
     this.renderHud();
@@ -1583,6 +1614,32 @@ export class PlayScene extends Phaser.Scene {
     this.xpBar.fillRect(0, 0, width * k, 3);
   }
 
+  private renderCourseHint(): void {
+    const w = this.world;
+    let key: string | undefined;
+    const touch = this.sys.game.device.input.touch && window.matchMedia('(pointer: coarse)').matches;
+    if (this.mode === 'attract') key = touch ? 'pb.startTouch' : 'pb.startKeys';
+    else if (this.mode === 'play' && this.lesson && w.t < 30) {
+      const wr = w.wrecker;
+      if (!w.stats.launches && wr && (wr.ballState === 'return' || wr.ballState === 'orbit')) {
+        key = touch ? 'pb.lessonLaunchTouch' : 'pb.lessonLaunchKeys';
+      } else if (w.stats.pods === 0 && w.ents.some((e) => e.type === 'pod' && !e.dead && e.burstAt === 0)) {
+        key = 'pb.lessonPod';
+      } else if (w.stats.launches || w.stats.autoThrows) {
+        if (w.stats.pods === 0) key = 'pb.lessonGems';
+      } else if (w.stats.bats > 0 && w.t < 4) key = 'pb.lessonStick';
+      else if (this.lessonTarget?.type === 'enemy' && !this.lessonTarget.dead && w.t < 4) {
+        key = touch ? 'pb.lessonUpTouch' : 'pb.lessonUpKeys';
+        const { x, y } = this.lessonTarget;
+        this.tele.lineStyle(5, PAL.accent, 0.95);
+        this.tele.lineBetween(x - 13, y - 58, x, y - 45);
+        this.tele.lineBetween(x + 13, y - 58, x, y - 45);
+      } else key = 'pb.lessonAim';
+    }
+    this.courseHint.setVisible(key !== undefined);
+    if (key) this.courseHint.setText(this.kit.t(key));
+  }
+
   /** Boss HP bar in the timer's place: fills during the intro, phase ticks at 66/33 %, gold while the lid is open. */
   private renderBossBar(): void {
     const w = this.world;
@@ -1615,7 +1672,13 @@ export class PlayScene extends Phaser.Scene {
     }
     g.fillStyle(0xffffff, 0.85);
     for (const k of b.spec.phases) g.fillRect(cx - bw / 2 + bw * k - 2, y - bh / 2 - 2, 4, bh + 4);
-    this.bossName.setPosition(cx, y + bh / 2 + 24).setText(this.kit.t('pb.boss.bulk'));
+    const status = b.done || b.state === 'enter' ? '' : this.kit.t(
+      b.lidOpen ? 'pb.bossOpen' : b.phase === 3 ? 'pb.bossRageHud' : 'pb.bossClosed',
+    );
+    const label = this.kit.t('pb.boss.bulk');
+    this.bossName.setPosition(cx, y + bh / 2 + (status ? 43 : 24))
+      .setColor(b.lidOpen ? '#FFD23F' : '#FFFFFF')
+      .setText(status ? `${label}\n${status}` : label);
   }
 
   private showCard(secs: number, bestBefore: number): void {
@@ -1651,11 +1714,14 @@ export class PlayScene extends Phaser.Scene {
     c.add([
       g,
       txt(-178, fmt(secs), 84),
-      txt(-104, isNew ? this.kit.t('pb.newBest') : `${this.kit.t('pb.best')} ${fmt(best)}`, 32, '#FFD23F'),
+      txt(-104, isNew ? this.kit.t('pb.newBest') : `${this.kit.t('pb.best')} ${fmt(best)}`, 32, '#FFD23F').setName('pb:result-best'),
       bar,
       fill,
       txt(26, `${this.kit.t('pb.kills')} ${s.kills}   ${this.kit.t('pb.wreckers')} ${s.wreckers}`, 30),
-      txt(84, this.kit.t('pb.tapRetry'), 26, '#C9D3F5'),
+      txt(76, this.bot ? this.kit.t('pb.tapRetry') : this.dailyCompletedDay >= this.runDay
+        ? this.kit.t('pb.dailyDone')
+        : this.kit.t('pb.dailyGoal').replace('{progress}', `${Math.min(s.launches, DAILY_LAUNCH_GOAL)}/${DAILY_LAUNCH_GOAL}`),
+      25, '#C9D3F5'),
       btn,
       this.add.text(0, 170, this.kit.t('pb.retry'), { fontFamily: font, fontSize: '50px', fontStyle: 'bold', color: '#24305E' }).setOrigin(0.5),
     ]);
@@ -1725,16 +1791,17 @@ export class PlayScene extends Phaser.Scene {
         return scene.eventLog.slice();
       },
       get hud() {
-        const guide = scene.children.getByName('gk:first-run-controls');
-        const controls = guide instanceof Phaser.GameObjects.Text ? guide : null;
+        const controls = scene.courseHint.visible ? scene.courseHint : null;
         const bounds = controls?.getBounds();
+        const resultBest = scene.card?.getByName<Phaser.GameObjects.Text>('pb:result-best');
         return {
           hearts: scene.hearts.filter((h) => h.visible).length, timer: scene.timer.text, pauseVisible: scene.pauseBtn.visible,
           pauseXY: { x: scene.pauseBtn.x, y: scene.pauseBtn.y }, strip: scene.strip, panel: !!scene.panel, card: !!scene.card,
           launchVisible: scene.launchBtn.visible, launchXY: { x: scene.launchBtn.x, y: scene.launchBtn.y }, launchR: LAUNCH_R,
           hint: scene.hint.visible, bossBar: scene.bossBarShown, timerVisible: scene.timer.visible,
           backdrop: scene.layers.map(({ width, height }) => ({ width, height })),
-          controls: controls && bounds ? { x: controls.x, y: controls.y, left: bounds.left, right: bounds.right } : null,
+          bestText: resultBest?.text ?? null,
+          controls: controls && bounds ? { x: controls.x, y: controls.y, left: bounds.left, right: bounds.right, text: controls.text } : null,
         };
       },
       wrecker() {

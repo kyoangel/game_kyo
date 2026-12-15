@@ -41,13 +41,15 @@ export interface WorldOptions {
   director?: boolean;
   /** The 3 opening Mites at 300 px (default = director). */
   opening?: boolean;
+  /** A straight opening shot, paired with the in-game movement prompt. */
+  lesson?: boolean;
   /** Hits are ignored (attract mode, stress, tests). */
   god?: boolean;
   /** Keeps 160 enemies steering around Puffo (perf probe). Implies god. */
   stress?: boolean;
   /** Puffo puffs on its own (G1.5, default true). Off: only `SimInput.puff` puffs (escape bot, unit tests). */
   autoPuff?: boolean;
-  /** Run second Bulk enters (default: spec 2:30 when the director runs, else never). Tests set it early. */
+  /** Override Bulk's entry time for simulation fixtures. */
   bossAt?: number;
 }
 
@@ -307,7 +309,11 @@ export class World {
       puffHit: false, lastPuff: -99, puffMode: 'radial', puffDir: 0, puffBats: 0,
     };
     this.camera.snap(0, 0);
-    if (opts.opening ?? opts.director !== false) {
+    if (opts.lesson) {
+      this.spawnEnemy('crate', 0, -220);
+      this.spawnEnemy('mite', 0, -365);
+      this.spawnEnemy('mite', 120, -420);
+    } else if (opts.opening ?? opts.director !== false) {
       // C+0: 3 Pebble Mites wobble 300 px away (spec §4); they predate control, so the spawn rules do not apply.
       for (let i = 0; i < 3; i++) {
         const a = -Math.PI / 2 + (i - 1) * 0.55;
@@ -1466,7 +1472,10 @@ export class World {
         return;
       }
       this.damage(j, DMG_PER_MASS * b.mass * dmgMul);
-      if (!j.dead && ENEMY[j.kind].knock) this.kick(j, dx / d, dy / d, 40);
+      if (!j.dead && j.kind !== 'bulk') {
+        this.emit({ type: 'bounce', x: j.x, y: j.y, kind: j.kind, mass: j.mass });
+        if (ENEMY[j.kind].knock) this.kick(j, dx / d, dy / d, 40);
+      }
       if (b.fragment) {
         b.dead = true;
         return;
