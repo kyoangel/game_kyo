@@ -50,9 +50,9 @@ const POOLS = [
     { kind: 'silver', target: 1, label: 'Earn Silver or better' },
   ],
   [
-    { kind: 'score', target: 130, label: 'Score 130 in one shift' },
-    { kind: 'streak', target: 4, label: 'Fill 4 ferries in a row' },
-    { kind: 'fill', target: 22, label: 'Fill 22 ferries' },
+    { kind: 'score', target: 115, label: 'Score 115 in one shift' },
+    { kind: 'streak', target: 3, label: 'Fill 3 ferries in a row' },
+    { kind: 'fill', target: 18, label: 'Fill 18 ferries' },
   ],
 ] as const;
 export type MissionKind = typeof POOLS[number][number]['kind'];

@@ -141,7 +141,7 @@ async function expectPreview(page: Page, wharf: 'market' | 'express', name: stri
   const { bronze, silver, gold, platinum } = TUNING.targets[wharf];
   await expect(results.getByText(`Next: ${name}`)).toBeVisible();
   await expect(results.getByText(`Timetable #${preview.seed.toString(16).toUpperCase().padStart(8, '0')}`)).toBeVisible();
-  await expect(results.getByText(`${preview.sailings.length} ferries`)).toBeVisible();
+  await expect(results.getByText(`${preview.sailings.length} ferries`, { exact: true })).toBeVisible();
   await expect(results.getByText(`${preview.sailings.reduce((sum, s) => sum + s.seats, 0)} seats`)).toBeVisible();
   await expect(results.getByText('Rush: last 20 s')).toBeVisible();
   await expect(results.getByText('+5 points per full ferry')).toHaveCount(0);
@@ -261,7 +261,7 @@ test('earns stamps, buys upgrades, starts the previewed timetable and keeps whar
   const shift2 = await state(page);
   expect(shift2.preview!.seed).not.toBe(after.seed);
   const missionStamps = 50 * Number(shift1.delivered + shift2.delivered >= 180)
-    + 80 * Number(shift1.fullFerries + shift2.fullFerries >= 22);
+    + 80 * Number(shift1.fullFerries + shift2.fullFerries >= 18);
   expect(shift2.stamps).toBe(shift1.score - 90 + shift2.score + missionStamps);
   expect(shift2.records.market.score).toBe(Math.max(shift1.score, shift2.score));
   await expect(express).toContainText('Affordable');
@@ -574,7 +574,7 @@ test('opens the idle daily board, pays once, and rolls missions over at UTC midn
   await expect(nextDay).toBeVisible();
   const newDay = await state(page);
   const rewards = 30 * Number(crossed.delivered + newDay.delivered >= 120)
-    + 80 * Number(crossed.fullFerries + newDay.fullFerries >= 22);
+    + 80 * Number(crossed.fullFerries + newDay.fullFerries >= 18);
   await expect(nextDay.getByText(`+${newDay.score} stamps · +${rewards} mission`, { exact: false })).toBeVisible();
   await boot(page);
   await expect(board.getByRole('button', { name: 'Regular shift' })).toBeFocused();

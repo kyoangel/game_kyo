@@ -18,13 +18,13 @@ One easy (30), one medium (50), one hard (80), chosen by a date hash; the three 
 |---|---|
 | easy | deliver 120 passengers; fill 10 ferries; complete the Daily Shift |
 | medium | deliver 180 passengers; fill 16 ferries; earn a Silver medal or better |
-| hard | score 130 in one shift; fill 4 ferries in a row in one shift; fill 22 ferries |
+| hard | score 115 in one shift; fill 3 ferries in a row in one shift; fill 18 ferries |
 
 - Deliver and fill add up over the day. The others are met within one finished shift. Normal, daily and practice shifts all count; `complete the Daily Shift` needs the daily of the current mission date. Unfinished shifts count for nothing.
 - A finished shift counts for the mission date at the moment it FINISHES. A new date resets progress and draws new missions.
 - The reward is paid automatically in the same save write as the shift, exactly once. Reloading, replaying or a clock moved back to the last mission date must never pay twice. Keep completed mission state by date for the same 14 dates.
 - "In a row" uses the existing streak rule: impossible ferries neither break nor extend it. Track the shift's best streak.
-- Calibration test, base loadout, 300 dates, planner and soonest bots at 400 ms, each day = the daily first and then normal shifts: median shifts to finish all three. Planner median must be 2-3 and its 90th percentile at most 4. If a number misses, adjust the pool targets and say so.
+- Calibration test, base loadout, 300 dates, planner and soonest bots at 400 ms, each day = the daily first and then normal shifts: median shifts to finish all three. Planner median must be 2-3 and its 90th percentile at most 4. If a number misses, adjust the pool targets and say so. (Adjusted after verification from 130 / 4 / 22: a casual player, soonest ferry at 700 ms, got stuck on 30% of dates. The casual player must now have a median of at most 3 and a 90th percentile of at most 4.)
 
 ## 3. Platinum
 - `platinum`: Market 161, Express 157. Lead's measurement over 1,000 seeds, planner: base 0% / 0%; all level 1 42% / 46%; level 2 99% / 99%; level 3 100%. Formal test: all-L1 reach 30-50% and base at most 1% on each wharf.

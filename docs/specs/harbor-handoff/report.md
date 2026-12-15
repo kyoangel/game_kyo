@@ -305,3 +305,4 @@ Platinum reach used Planner at 400 ms and seeds 0–999 per wharf and uniform up
 - Panels: `Newly completed` merged into one line, shorter wharf records, no repeated all-time best, a `Daily missions` heading, and tighter landscape results. No scroll at 1280x720, 390x844 and 844x390 in the normal font and Verdana, for four save profiles.
 - Browser tests fake `Date.now` only; Playwright's clock also replaces `performance`, which hides the boot mark.
 - Lead gate: typecheck, 1,415 unit tests and 97 browser tests passed locally.
+- Hard missions retuned after verification (score 130 to 115, streak 4 to 3, 22 to 18 ferries). The verifier's casual bot (soonest ferry, 700 ms) got stuck on 46 of 200 dates. Over 300 dates it now needs a median of 3 shifts (p90 4); the clock reader needs 2 (p90 3). Both are formal tests and supersede the calibration above.

@@ -83,8 +83,9 @@ describe('daily shift and missions', () => {
     expect(readProgress({ expressWharf: true, shifts: 3 }, 170).allTimeBest).toBe(170);
   });
 
-  it('calibrates 300 dates at 400 ms, starting with the standard-crew daily then base Market shifts', () => {
+  it('calibrates 300 dates for a clock reader and a slow casual player, starting with the standard-crew daily then base Market shifts', () => {
     const counts = { planner: [] as number[], soonest: [] as number[] };
+    const reaction = { planner: 400, soonest: 700 };
     for (let n = 0; n < 300; n++) {
       const date = dateAt(n);
       const daily = dailyShift(date);
@@ -92,11 +93,11 @@ describe('daily shift and missions', () => {
       const regular = Array.from({ length: 5 }, (_, i) => generateTimetable('market', n * 5 + i, BASE_LOADOUT));
       for (const bot of ['planner', 'soonest'] as const) {
         let progress = finishShift(readProgress(null), daily.wharf,
-          runBot(daily.wharf, bot, STANDARD_CREW, 400, daily.timetable.sailings), date, date).progress;
+          runBot(daily.wharf, bot, STANDARD_CREW, reaction[bot], daily.timetable.sailings), date, date).progress;
         let shifts = 1;
         for (const table of regular) {
           if (draws.every(({ kind, target }) => progress.history[date]!.missions![kind] >= target)) break;
-          progress = finishShift(progress, 'market', runBot('market', bot, BASE_LOADOUT, 400, table.sailings), date).progress;
+          progress = finishShift(progress, 'market', runBot('market', bot, BASE_LOADOUT, reaction[bot], table.sailings), date).progress;
           shifts++;
         }
         counts[bot].push(draws.every(({ kind, target }) => progress.history[date]!.missions![kind] >= target) ? shifts : Infinity);
@@ -107,6 +108,8 @@ describe('daily shift and missions', () => {
     expect((counts.planner[149]! + counts.planner[150]!) / 2).toBeGreaterThanOrEqual(2);
     expect((counts.planner[149]! + counts.planner[150]!) / 2).toBeLessThanOrEqual(3);
     expect(counts.planner[269]).toBeLessThanOrEqual(4);
+    expect((counts.soonest[149]! + counts.soonest[150]!) / 2).toBeLessThanOrEqual(3);
+    expect(counts.soonest[269]).toBeLessThanOrEqual(4);
   }, 30_000);
 
   it.each(['market', 'express'] as const)('calibrates Platinum on %s over 1,000 seeds per level', (wharf) => {
