@@ -12,6 +12,9 @@ const tomorrow = dateAt(1);
 const stats = { score: 170, delivered: 120, fullFerries: 10, bestStreak: 4 };
 const empty = { score: 0, delivered: 0, fullFerries: 0, bestStreak: 0 };
 
+/** Long synchronous sweeps starve Vitest's worker heartbeat (60 s) on slow CI machines. */
+const breathe = () => new Promise<void>((resolve) => { setImmediate(resolve); });
+
 describe('daily shift and missions', () => {
   it('uses UTC dates and generates 60 distinct valid standard-crew tables without ownership', () => {
     expect(utcDate(() => Date.parse('2026-12-17T00:15:00+01:00'))).toBe(day);
@@ -83,10 +86,11 @@ describe('daily shift and missions', () => {
     expect(readProgress({ expressWharf: true, shifts: 3 }, 170).allTimeBest).toBe(170);
   });
 
-  it('calibrates 300 dates for a clock reader and a slow casual player, starting with the standard-crew daily then base Market shifts', () => {
+  it('calibrates 300 dates for a clock reader and a slow casual player, starting with the standard-crew daily then base Market shifts', async () => {
     const counts = { planner: [] as number[], soonest: [] as number[] };
     const reaction = { planner: 400, soonest: 700 };
     for (let n = 0; n < 300; n++) {
+      if (n % 25 === 0) await breathe();
       const date = dateAt(n);
       const daily = dailyShift(date);
       const draws = missionsFor(date);
@@ -110,24 +114,26 @@ describe('daily shift and missions', () => {
     expect(counts.planner[269]).toBeLessThanOrEqual(4);
     expect((counts.soonest[149]! + counts.soonest[150]!) / 2).toBeLessThanOrEqual(3);
     expect(counts.soonest[269]).toBeLessThanOrEqual(4);
-  }, 30_000);
+  }, 120_000);
 
-  it.each(['market', 'express'] as const)('calibrates Platinum on %s over 1,000 seeds per level', (wharf) => {
-    const counts = ([0, 1, 2, 3] as const).map((level: Level) => {
+  it.each(['market', 'express'] as const)('calibrates Platinum on %s over 1,000 seeds per level', async (wharf) => {
+    const counts: number[] = [];
+    for (const level of [0, 1, 2, 3] as const satisfies readonly Level[]) {
       const crew = { gangway: level, boarding: level, shelter: level };
       let platinum = 0;
       for (let seed = 0; seed < 1000; seed++) {
+        if (seed % 100 === 0) await breathe();
         const table = generateTimetable(wharf, seed, crew);
         const { score } = runBot(wharf, 'planner', crew, 400, table.sailings);
         platinum += Number(medalFor(score, TUNING.targets[wharf]) === 'platinum');
       }
-      return platinum;
-    });
+      counts.push(platinum);
+    }
     console.info('Platinum counts', wharf, counts);
     expect(counts[0]).toBeLessThanOrEqual(10);
     expect(counts[1]).toBeGreaterThanOrEqual(300);
     expect(counts[1]).toBeLessThanOrEqual(500);
-  }, 30_000);
+  }, 120_000);
 });
 
 describe('clock moved back past the saved history', () => {
