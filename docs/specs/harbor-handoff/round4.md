@@ -60,3 +60,18 @@ Express Wharf stays 80. Total 2,410. Values may move a little if simulation dema
 
 ## Gates
 `npm run typecheck && npm test`; the lead runs the browser suites.
+
+## 7. Generator feel gates (added after lead review of the first draft)
+The first draft met sections 1-3 but plays badly: 52% of ferries could never be filled (mostly 9 seats staying about 2 s), planner filled only 22% of
+ferries (35% on the round 3 tables), and from 70 s on every fillable large ferry was at Dock 3 in 300 of 300 seeds. Rebuild the waves. Hard gates, as
+structure checks or permanent tests, both wharves, "hopeless" = stay shorter than seats x boardMs:
+- 15-21 ferries per shift at base, at most 24 at any loadout.
+- Hopeless ferries: at most 5 per shift and at most 25% of sailings; at most 1 arriving before 30 s; each stays at least 3.2 s so it can be read.
+- Planner's share of ferries departing full, median over seeds: >= 0.38 at base, >= 0.48 at all-L1, >= 0.58 at all-L3.
+- No positional habit: over 200 seeds, for arrivals in each of 20-45 s, 45-70 s and 70-100 s, no dock holds more than 50% of the fillable ferries with
+  5+ seats on Market, 60% on Express. A `camper` bot that plays like planner until 70 s, then parks at its best single dock, scores below planner in >= 95% of seeds.
+- Wave order varies: the sequence of wave types differs between seeds, and no arrival time slot always has the same type.
+- Create the clock advantage mainly with small-early + big-late pairs whose order matters from where the gangway is likely to stand, not with hopeless ferries.
+- Attempts may rise to 40 if mean stays <= 8, fallback stays 0 over 2,000 seeds, and worst-case time stays < 100 ms. Prefer redrawing over hopeless ferries.
+Sections 1-3 still apply (15% per accepted seed, planner > soonest, medal reach rates, every level raises the median). Recalibrate bands and medals.
+If everything together is impossible, keep these feel gates, get as close as possible to the rest, and report exactly what is NOT MET.

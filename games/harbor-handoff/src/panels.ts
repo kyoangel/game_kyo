@@ -1,6 +1,7 @@
 import { describeUpgradeCards, type Progress, type UpgradeCard, type UpgradeId } from './progress.ts';
-import { describeChallenge, medalFor, WHARF_NAMES, type Medal, type Wharf } from './shift.ts';
+import { describeChallenge, medalFor, WHARVES, WHARF_NAMES, type Medal, type Wharf } from './shift.ts';
 import { TUNING } from './tuning.ts';
+import type { Timetable } from './timetable.ts';
 
 interface Actions {
   pause(): void;
@@ -19,9 +20,9 @@ export interface ResultsPayload {
   delivered: number;
   fullFerries: number;
   score: number;
-  best: number;
   progress: Progress;
   nextWharf: Wharf;
+  timetable: Timetable;
 }
 
 const MEDAL_LABELS: Record<Medal, string> = {
@@ -98,7 +99,7 @@ export class HarborPanels {
   }
 
   showResults(payload: ResultsPayload): void {
-    const { wharf, delivered, fullFerries, score, best, progress, nextWharf } = payload;
+    const { wharf, delivered, fullFerries, score, progress, nextWharf, timetable } = payload;
     this.mode = 'results';
     this.dialog.classList.add('harbor-results');
 
@@ -120,7 +121,7 @@ export class HarborPanels {
     summaryMain.className = 'summary-main';
     summaryMain.append(
       text('strong', `${score} points`),
-      text('span', `+${score} stamps · ${progress.stamps} to spend · Best ${best}`, 'summary-meta'),
+      text('span', `+${score} stamps · ${progress.stamps} to spend`, 'summary-meta'),
     );
     const ferryWord = fullFerries === 1 ? 'ferry' : 'ferries';
     const summaryBreakdown = text(
@@ -129,34 +130,50 @@ export class HarborPanels {
       'summary-breakdown',
     );
     summary.append(summaryMain, summaryBreakdown);
+    if (progress.allTimeBest > 0) summary.append(text('span', `All-time best ${progress.allTimeBest}`, 'summary-meta'));
     header.append(titleRow, summary);
 
     const grid = document.createElement('div');
     grid.className = 'result-grid';
 
     // Next-shift challenge preview + primary action
-    const challenge = describeChallenge(nextWharf);
+    const challenge = describeChallenge(nextWharf, { config: { ...WHARVES[nextWharf], sailings: timetable.sailings } });
     const next = document.createElement('section');
     next.className = 'next-section';
-    next.append(text('h3', `Next: ${challenge.name}`));
+    const previewTitle = document.createElement('div');
+    previewTitle.className = 'preview-title';
+    previewTitle.append(
+      text('h3', `Next: ${challenge.name}`),
+      text('span', `Timetable #${timetable.seed.toString(16).toUpperCase().padStart(8, '0')}`, 'timetable-seed'),
+    );
+    next.append(previewTitle);
 
-    if (progress.expressWharf) {
-      const switcher = document.createElement('div');
-      switcher.className = 'wharf-selector';
-      switcher.setAttribute('role', 'group');
-      switcher.setAttribute('aria-label', 'Choose wharf');
-      for (const option of ['market', 'express'] as const) {
-        const active = option === nextWharf;
-        const choice = button(
-          WHARF_NAMES[option],
-          () => this.actions.selectWharf(option),
-          active ? 'wharf-option is-active' : 'wharf-option',
-        );
+    const switcher = document.createElement('div');
+    switcher.className = 'wharf-selector';
+    switcher.setAttribute('role', 'group');
+    switcher.setAttribute('aria-label', 'Choose wharf');
+    const options = progress.expressWharf ? ['market', 'express'] as const : ['market'] as const;
+    for (const option of options) {
+      const { medal, score } = progress.records[option];
+      const name = WHARF_NAMES[option];
+      const active = option === nextWharf;
+      const choice = progress.expressWharf
+        ? button('', () => this.actions.selectWharf(option), active ? 'wharf-option is-active' : 'wharf-option')
+        : text('div', '', 'wharf-option wharf-record');
+      const best = text('span', `${MEDAL_LABELS[medal]} · Best ${score}`, 'wharf-best');
+      best.id = `harbor-record-${option}`;
+      if (choice instanceof HTMLButtonElement) {
+        choice.setAttribute('aria-label', name);
         choice.setAttribute('aria-pressed', String(active));
-        switcher.append(choice);
+        choice.setAttribute('aria-describedby', best.id);
       }
-      next.append(switcher);
+      choice.append(
+        text('strong', name),
+        best,
+      );
+      switcher.append(choice);
     }
+    next.append(switcher);
 
     const challengeCard = document.createElement('div');
     challengeCard.className = 'challenge-card';
@@ -166,7 +183,7 @@ export class HarborPanels {
       text('span', `Bronze ${challenge.targets.bronze} · Silver ${challenge.targets.silver} · Gold ${challenge.targets.gold} points`, 'stat-chip'),
       text('span', `${challenge.ferryCount} ferries`, 'stat-chip'),
       text('span', `${challenge.totalSeats} seats`, 'stat-chip'),
-      text('span', `Rush: last ${challenge.rushLastSeconds} s`, 'stat-chip'),
+      text('span', `Rush: last ${challenge.rushLastSeconds} s · ${challenge.rushFerryCount} ferries`, 'stat-chip'),
       text('span', `+${challenge.fullBonus} points per full ferry`, 'stat-chip'),
     );
     const rulesList = document.createElement('ul');
@@ -184,24 +201,13 @@ export class HarborPanels {
     if (this.hasLobby) actionRow.append(button('Back to lobby', () => this.actions.lobby(), 'lobby-button'));
     next.append(actionRow);
 
-    // Readable upgrade cards
     const shop = document.createElement('section');
     shop.className = 'shop-section';
-    shop.append(text('h3', 'Harbor upgrades'));
-    const cards = describeUpgradeCards(progress);
-    const liveList = document.createElement('div');
-    liveList.className = 'upgrade-list';
-    const soonGrid = document.createElement('div');
-    soonGrid.className = 'coming-soon-grid';
-
-    for (const card of cards) {
-      if (card.state === 'coming-soon') {
-        soonGrid.append(this.buildComingSoonCard(card));
-      } else {
-        liveList.append(this.buildBuyCard(card));
-      }
-    }
-    shop.append(liveList, soonGrid);
+    shop.append(text('h3', 'Upgrades'));
+    const list = document.createElement('div');
+    list.className = 'upgrade-list';
+    list.append(...describeUpgradeCards(progress).map((card) => this.buildBuyCard(card)));
+    shop.append(list);
 
     grid.append(next, shop);
     this.dialog.replaceChildren(header, grid);
@@ -224,8 +230,8 @@ export class HarborPanels {
     node.className = `upgrade-card is-${card.state}`;
     node.disabled = !card.canBuy;
     node.addEventListener('click', () => {
-      if (card.kind === 'wharf') this.actions.buyWharf();
-      else if (card.id !== 'expressWharf') this.actions.buyUpgrade(card.id);
+      if (card.id === 'expressWharf') this.actions.buyWharf();
+      else this.actions.buyUpgrade(card.id);
     });
 
     const top = document.createElement('span');
@@ -235,35 +241,23 @@ export class HarborPanels {
       text('span', card.stateLabel, `upgrade-state state-${card.state}`),
     );
 
-    const benefit = text('span', card.benefit, 'upgrade-benefit');
+    if (card.level !== undefined) {
+      const pips = text('span', '', 'level-pips');
+      pips.setAttribute('role', 'img');
+      pips.setAttribute('aria-label', `Level ${card.level} of 3`);
+      for (let i = 0; i < 3; i++) {
+        const pip = text('span', '', i < card.level ? 'level-pip is-filled' : 'level-pip');
+        pips.append(pip);
+      }
+      top.insertBefore(pips, top.lastChild);
+    }
 
     const bottom = document.createElement('span');
     bottom.className = 'upgrade-bottom';
-    bottom.append(
-      text('span', card.metric, 'upgrade-metric'),
-      text('span', card.cost !== null && card.state !== 'installed' ? `${card.cost} stamps` : '', 'upgrade-cost'),
-    );
+    bottom.append(text('span', card.metric, 'upgrade-metric'));
+    if (card.cost !== null) bottom.append(text('span', `${card.cost} stamps`, 'upgrade-cost'));
 
-    node.append(top, benefit, bottom);
-    return node;
-  }
-
-  private buildComingSoonCard(card: UpgradeCard): HTMLElement {
-    const node = document.createElement('div');
-    node.className = 'upgrade-card is-coming-soon';
-
-    const top = document.createElement('span');
-    top.className = 'upgrade-top';
-    top.append(
-      text('span', card.name, 'upgrade-name'),
-      text('span', card.stateLabel, 'upgrade-state state-coming-soon'),
-    );
-
-    node.append(
-      top,
-      text('span', card.benefit, 'upgrade-benefit'),
-      text('span', card.metric, 'upgrade-metric'),
-    );
+    node.append(top, bottom);
     return node;
   }
 

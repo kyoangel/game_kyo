@@ -174,3 +174,102 @@ At 400 ms, planner delivers 19.2–20.8% more passengers than the stronger blind
 ### 0.3.1: results layout with wide fallback fonts
 
 CI on Linux found 34 px of horizontal overflow in the results dialog at 390x844; macOS fonts hid it locally. Columns can now shrink, and on phones the two "Coming soon" cards keep only name and state. A browser test repeats the fit check with Verdana at the three required sizes. With Trebuchet or Arial metrics 360x740 and 740x360 also fit; with a Verdana-wide font the smallest sizes can still scroll vertically, with "Next shift" above the fold.
+
+## Round 4
+
+Version 0.4.0 keeps the results preview, upgrade shop, and per-wharf records from the first draft. The lead’s feel gates prompted a rebuild of the wave generator. Large ferries often arrive first and leave late. Their smaller partners arrive shortly afterward and depart first, so the gangway can serve both when the player reads the clocks. Liner waves and ordinary pairs change order and dock between seeds. The 80-second rush has more traffic and late departures on multiple docks. [Round 4 brief](round4.md)
+
+### Upgrade prices and effects
+
+| Upgrade | Base | Level 1 | Level 2 | Level 3 | Costs |
+| --- | --- | --- | --- | --- | --- |
+| Faster gangway | 0.56 s per dock | 0.43 s | 0.30 s | 0.20 s | 90 / 210 / 360 |
+| Two-lane boarding | 1 lane, 0.76 s/person | 2 lanes, 0.66 s/person | 2 lanes, 0.58 s/person | 2 lanes, 0.50 s/person | 140 / 300 / 480 |
+| Bigger shelter | 8 per dock | 10 per dock | 12 per dock | 14 per dock | 110 / 240 / 400 |
+| Express Wharf | Locked | Shared triangle queue across Docks 1–2 and 4-seat express ferries | — | — | 80 |
+
+All prices and effects match the brief. The ladder totals **2,410 stamps**. Two-lane boarding processes one passenger per interval and animates alternating walkers across a wider gangway. Each new shelter level makes another liner size fillable. The arriving route takes priority under the capacity limit. The real waiting count and overflow label reflect the queue. The cue distinguishes **TOO FEW** from **TOO LATE**. A ferry that was impossible to fill on arrival leaves the streak as it was. A full departure adds +5 points.
+
+### Wave feel
+
+The 2,000-seed runs below use seeds 10,000–11,999. Each phase column gives the busiest dock’s share of clock-fillable ferries with at least five seats. The permanent tests also check the subset that fits the installed shelter. Each loadout produced **70 distinct wave-type sequences**, and every wave position after the opener varied. Every permanent sample offered at least four clock-sensitive pairs. Camper follows Planner until 70 seconds, then moves to the best of the three docks for the remainder of the shift. Ties count against Planner.
+
+| Wharf | Uniform levels | Ferries per shift | Hopeless average | Planner full median | Planner beats Camper | 20–45 s | 45–70 s | 70–100 s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Market Pier | 0 | 17–19 | 6.56% | 55.56% | 99.85% | 35.64% | 34.97% | 33.90% |
+| Market Pier | 1 | 17–19 | 7.36% | 70.59% | 100.00% | 33.51% | 33.57% | 33.49% |
+| Market Pier | 2 | 17–19 | 8.23% | 78.95% | 100.00% | 34.35% | 34.11% | 33.52% |
+| Market Pier | 3 | 18–20 | 8.58% | 89.47% | 100.00% | 34.31% | 33.97% | 33.54% |
+| Express Wharf | 0 | 17–19 | 6.76% | 61.11% | 99.95% | 49.42% | 49.12% | 41.67% |
+| Express Wharf | 1 | 17–19 | 7.51% | 72.22% | 100.00% | 48.65% | 48.42% | 42.05% |
+| Express Wharf | 2 | 17–19 | 8.49% | 82.35% | 100.00% | 48.73% | 48.48% | 42.25% |
+| Express Wharf | 3 | 18–20 | 8.85% | 89.47% | 100.00% | 49.27% | 48.23% | 42.82% |
+
+Across the 16,000 shifts, the maximum was **two hopeless ferries per shift** and **11.11%** of any shift. The shortest stayed **3.30 seconds**. At most one arrived before 30 seconds. Using the lead’s original 300-seed script and its mean metric, base Planner filled **58%** of Market ferries and **61%** of Express ferries. The same script measured approximately **7%** hopeless ferries on both base wharves.
+
+### Generator sampling and timing
+
+The preview draws a seed once. Wharf selection and purchases regenerate against that seed, and **Next shift** starts the resulting table. Shelter has no effect on which attempt passes. Every generated draw must pass structure and the 400 ms bot checks at all four shelter capacities. Planner must deliver at least 15% more than the stronger blind bot and score higher than Soonest. Score bands have a radius of 19 points. Their centers start at 138 for Market and 136 for Express and add gangway offsets 0 / 3 / 6 / 9, boarding offsets 0 / 4 / 9 / 14, and shelter offsets 0 / 8 / 14 / 22.
+
+The permanent test uses seeds 0–199 per wharf and uniform loadout. The independent 2,000-seed runs use seeds 10,000–11,999. Every row had 200/200 distinct valid permanent samples and 2,000/2,000 distinct valid one-off samples, with zero fallbacks. Timing includes generation, structure checks, and bot validation.
+
+| Wharf | Uniform levels | 200 seeds mean / max attempts | 2,000 seeds mean / max attempts | Fallbacks | p50 / p95 / max (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Market Pier | 0 | 3.790 / 18 | 3.7430 / 28 | 0 | 1.54 / 3.04 / 8.74 |
+| Market Pier | 1 | 1.435 / 4 | 1.4050 / 8 | 0 | 1.25 / 1.81 / 3.93 |
+| Market Pier | 2 | 1.105 / 3 | 1.0990 / 4 | 0 | 1.06 / 1.19 / 3.40 |
+| Market Pier | 3 | 1.015 / 2 | 1.0355 / 3 | 0 | 0.93 / 1.04 / 1.39 |
+| Express Wharf | 0 | 3.080 / 28 | 2.8435 / 21 | 0 | 1.45 / 2.77 / 6.54 |
+| Express Wharf | 1 | 1.435 / 6 | 1.3815 / 6 | 0 | 1.18 / 1.69 / 2.80 |
+| Express Wharf | 2 | 1.075 / 3 | 1.1055 / 4 | 0 | 1.00 / 1.13 / 2.06 |
+| Express Wharf | 3 | 1.070 / 3 | 1.0390 / 4 | 0 | 0.88 / 0.98 / 1.65 |
+
+The smallest delivery advantage in the one-off sample was **15.00%** and the smallest point lead over Soonest was **1 point**. The generator caps attempts at 40 and then returns the matching authored Round 3 table. A separate 400-case benchmark set the last shelter band examined to an unreachable score. Every case exhausted its 40 attempts and returned the correct fallback. The p50 / p95 / max generation times were **29.92 / 34.37 / 41.53 ms**.
+
+### Bot medians and medals
+
+Median **passengers / points** over 2,000 seeds per row, with a 400 ms reaction time.
+
+| Wharf | Uniform levels | Blind-crowd | Blind-near | Soonest | Planner |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Market Pier | 0 | 65 / 95 | 65 / 94 | 87 / 124 | 87 / 137 |
+| Market Pier | 1 | 73 / 110 | 72 / 107 | 96 / 147 | 97 / 159 |
+| Market Pier | 2 | 78 / 119 | 77 / 117 | 104 / 167 | 103 / 176 |
+| Market Pier | 3 | 85 / 137 | 85 / 136 | 113 / 189 | 111 / 196 |
+| Express Wharf | 0 | 63 / 92 | 62 / 91 | 83 / 124 | 84 / 137 |
+| Express Wharf | 1 | 70 / 106 | 69 / 103 | 92 / 145 | 92 / 156 |
+| Express Wharf | 2 | 75 / 116 | 74 / 113 | 99 / 163 | 98 / 172 |
+| Express Wharf | 3 | 82 / 134 | 82 / 132 | 108 / 184 | 105 / 190 |
+
+Planner’s median points at levels 0 → 3 of each line, with the other two lines held at the indicated level, use seeds 0–99. All 12 sequences increase at every step.
+
+| Wharf | Other lines | Faster gangway | Two-lane boarding | Bigger shelter |
+| --- | ---: | ---: | ---: | ---: |
+| Market Pier | 0 | 138 → 144 → 149 → 153 | 138 → 144 → 148 → 152 | 138 → 146 → 149 → 151 |
+| Market Pier | 3 | 177 → 182 → 186 → 196 | 165 → 177 → 182 → 196 | 169 → 180 → 189 → 196 |
+| Express Wharf | 0 | 138 → 140 → 146 → 149 | 138 → 142 → 147 → 148 | 138 → 146 → 147 → 150 |
+| Express Wharf | 3 | 173 → 178 → 181 → 190 | 164 → 173 → 179 → 190 | 164 → 174 → 183 → 190 |
+
+Medal reach rates are cumulative and calculated from the 2,000-seed samples.
+
+| Wharf | Bronze / Silver / Gold points | Base blind-crowd bronze ≥85% | Base blind-crowd silver ≤15% | Base Planner silver ≥85% | Base Planner gold 5–25% | All-L1 Planner gold ≥60% |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Market Pier | 92 / 104 / 144 | 93.00% | 5.65% | 100.00% | 18.25% | 98.35% |
+| Express Wharf | 89 / 101 / 142 | 95.00% | 3.75% | 100.00% | 23.85% | 98.55% |
+
+### Save migration and verification
+
+- `harbor-progress` preserves stamps, shifts, Express unlock, and the intro flag. Legacy `fastSlide: true` grants level 2. Market inherits the kit’s old best and its medal when Express was locked. With Express already open, the old number remains **All-time best** and both wharf records start empty. The kit’s `best` key stays intact. Fields recover independently, and saved medals survive target changes.
+- The feel revision changes `src/timetable.ts` and `src/tuning.ts` for wave scheduling, validation, and medal calibration. `src/shiftBots.ts` adds Camper and exposes Planner’s movement trace for keyboard playthroughs. `src/feel.test.ts` adds the feel gates, `src/balance.test.ts` checks attempt limits, and `e2e/harbor-handoff.spec.ts` follows the new seeded waves. The UI, saves, and shop code carry forward from the first implementation.
+- The new feel suite first went red with **38 failing cases** on the first generator. The revised generator reproduced the original four bot policies in **3,840** reference comparisons at 200, 400, and 600 ms. The lead’s 300-seed script also ran successfully.
+- The earlier serverless results layout check passed **36** cases across all three viewport sizes, both fonts, all three upgrade profiles, and both Express states. It measured **12 CSS px** minimum text size and zero overflow. The Playwright suites are still for the lead to run.
+- `npm run typecheck && npm test` passed after the feel revision. Vitest ran **1,406 tests across 162 files**, including **107 Harbor tests**. The measured simulation gates are all met.
+
+### Lead changes after review (final 0.4.0 numbers)
+
+- The first draft of the generator passed its tests but 52% of ferries were hopeless and the late large ferry was always at Dock 3. Section 7 of the brief was added and the waves rebuilt.
+- `session.gameOver(score)` was restored: without it the lobby's best record stopped following new scores.
+- A pre-0.4.0 Market best is judged by the 0.3.x medal targets (85 / 105 / 140), so nobody loses a medal. All-time best keeps following new scores.
+- The generated opener stays 9 s instead of 6.9 s, and a player who has never boarded anyone gets the hand-made table with its 15 s opener. Express gold is 143.
+- `TOO LATE` outranks `TOO FEW`, so a ferry that is leaving anyway never suggests buying a shelter.
+- Resampled after these changes, seeds 50,000-51,999 per wharf and uniform level (16,000 shifts): all distinct, 0 fallbacks, mean attempts 1.04-3.23 (max 22), generation at most 7.0 ms, planner's passenger advantage median 26.8-33.3% and minimum 15.0%, planner ahead of soonest by 1 point or more in every shift. These numbers supersede the sampling tables above.

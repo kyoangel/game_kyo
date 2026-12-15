@@ -1,4 +1,4 @@
-import { TUNING, type MedalTargets } from './tuning.ts';
+import { TUNING, type Loadout, type MedalTargets } from './tuning.ts';
 
 export const RUN_MS = TUNING.runMs;
 export const RUSH_MS = TUNING.rushMs;
@@ -32,6 +32,8 @@ export interface Sailing {
 export interface Ferry {
   sailing: Sailing;
   boarded: number;
+  fillableOnArrival: boolean;
+  lastBoardedAt?: number;
 }
 
 export interface Departure extends Ferry {
@@ -168,10 +170,11 @@ export function describeChallenge(wharf: Wharf, overrides: ChallengeOverrides = 
     rules.push(`Shared ${ROUTE_SYMBOLS[pool.route]} queue (Docks ${docks})`);
   }
 
-  const expressSailings = sailings.filter((s) => s.seats <= 4);
-  if (expressSailings.length > 0) {
-    const maxExpressSeats = Math.max(...expressSailings.map((s) => s.seats));
-    rules.push(`${maxExpressSeats}-seat express ferries (${expressSailings.length} rapid)`);
+  const quickSailings = sailings.filter((s) => s.seats <= 4);
+  if (quickSailings.length > 0) {
+    const seats = Math.max(...quickSailings.map((s) => s.seats));
+    const kind = config.sharedPools.length > 0 ? 'express ferries' : 'ferries';
+    rules.push(`${seats}-seat ${kind} (${quickSailings.length} rapid)`);
   }
 
   const routesByDock = ROUTES.map(() => new Set<Route>());
@@ -201,17 +204,18 @@ interface FillInput {
   crowd: number;
   boardingMs: number;
   slideMs: number;
+  personMs?: number;
 }
 
 function boardingTicks(ms: number): number {
   return Math.ceil(ms / TUNING.tickMs - 1e-9);
 }
 
-function seatsBoardable({ timeLeft, seatsLeft, crowd, boardingMs, slideMs }: FillInput): number {
+function seatsBoardable({ timeLeft, seatsLeft, crowd, boardingMs, slideMs, personMs = TUNING.upgrades.boarding.values[0] }: FillInput): number {
   // The simulation starts boarding on the same tick that the gangway snaps in.
   const travel = Math.max(0, boardingTicks(slideMs) - 1) * TUNING.tickMs;
   const time = Math.max(0, timeLeft - travel + boardingMs);
-  return Math.min(seatsLeft, crowd, Math.floor(time / TUNING.boardMs));
+  return Math.min(seatsLeft, crowd, Math.floor(time / personMs));
 }
 
 export function canFillFerry(input: FillInput): boolean {
@@ -244,12 +248,18 @@ export class Shift {
   private next = 0;
 
   private readonly sailings: readonly Sailing[];
-  private readonly fastSlide: boolean;
+  readonly slideMs: number;
+  readonly boardMs: number;
+  readonly capacity: number;
+  readonly lanes: number;
   private readonly sharedPools: readonly SharedPool[];
 
-  constructor(sailings: readonly Sailing[], fastSlide: boolean, sharedPools: readonly SharedPool[] = []) {
+  constructor(sailings: readonly Sailing[], loadout: Loadout, sharedPools: readonly SharedPool[] = []) {
     this.sailings = sailings;
-    this.fastSlide = fastSlide;
+    this.slideMs = TUNING.upgrades.gangway.values[loadout.gangway];
+    this.boardMs = TUNING.upgrades.boarding.values[loadout.boarding];
+    this.capacity = TUNING.upgrades.shelter.values[loadout.shelter];
+    this.lanes = TUNING.upgrades.boarding.lanes[loadout.boarding];
     this.sharedPools = sharedPools;
     this.arrive();
   }
@@ -263,7 +273,7 @@ export class Shift {
 
   get rush(): boolean { return this.elapsed >= RUSH_MS; }
   get finished(): boolean { return this.elapsed >= RUN_MS; }
-  get boardingProgress(): number { return this.progress / TUNING.boardMs; }
+  get boardingProgress(): number { return this.progress / this.boardMs; }
   get sliding(): boolean { return this.engaged && !this.dragging && this.position !== this.target; }
 
   get targetDock(): number | null {
@@ -304,17 +314,38 @@ export class Shift {
     return this.sailings.find((sailing) => sailing.dock === dock && sailing.at > this.elapsed);
   }
 
-  fillAt(dock: number): { canFill: boolean; canBoard: boolean } | null {
+  get nextEventMs(): number {
+    let next = Math.min(RUN_MS, this.sailings[this.next]?.at ?? RUN_MS);
+    for (const dock of this.docks) {
+      if (dock.ferry) next = Math.min(next, dock.ferry.sailing.leave);
+    }
+    return next - this.elapsed;
+  }
+
+  get nextBoardingMs(): number {
+    const connected = this.connectedDock;
+    if (connected === null) return Infinity;
+    const ferry = this.docks[connected]!.ferry;
+    if (!ferry || ferry.boarded >= ferry.sailing.seats || !this.availableCrowd(connected, ferry.sailing.route)) return Infinity;
+    return this.boardMs - this.progress;
+  }
+
+  fillAt(dock: number): { canFill: boolean; canBoard: boolean; tooFew: boolean; nextChangeMs: number } | null {
     const ferry = this.docks[dock]?.ferry;
     if (!ferry || ferry.boarded >= ferry.sailing.seats) return null;
-    const input: FillInput = {
-      timeLeft: boardingTicks(ferry.sailing.leave - this.elapsed) * TUNING.tickMs,
-      seatsLeft: ferry.sailing.seats - ferry.boarded,
-      crowd: this.availableCrowd(dock, ferry.sailing.route),
-      boardingMs: this.connectedDock === dock ? this.progress : 0,
-      slideMs: Math.abs(dock - this.position) * this.slideMs,
-    };
-    return { canFill: canFillFerry(input), canBoard: seatsBoardable(input) > 0 };
+    const seats = ferry.sailing.seats - ferry.boarded;
+    const crowd = this.availableCrowd(dock, ferry.sailing.route);
+    const connected = this.connectedDock === dock;
+    const time = boardingTicks(ferry.sailing.leave - this.elapsed) * TUNING.tickMs
+      - Math.max(0, boardingTicks(Math.abs(dock - this.position) * this.slideMs) - 1) * TUNING.tickMs
+      + (connected ? this.progress : 0);
+    const canFill = crowd >= seats && time >= seats * this.boardMs;
+    const canBoard = crowd > 0 && time >= this.boardMs;
+    // For a stationary gangway, a remote ferry changes rank when one of these thresholds expires.
+    const nextChangeMs = connected || !canBoard ? Infinity
+      : time - (canFill ? seats : 1) * this.boardMs + TUNING.tickMs;
+    // Time outranks crowd: a bigger shelter could not have saved a ferry that is leaving anyway.
+    return { canFill, canBoard, tooFew: crowd < seats && time >= seats * this.boardMs, nextChangeMs };
   }
 
   availableCrowd(dockIndex: number, route: Route): number {
@@ -372,20 +403,25 @@ export class Shift {
     this.target = Math.max(0, Math.min(2, Math.round(this.position)));
   }
 
-  advance(ms: number): number[] {
-    const boarded: number[] = [];
+  advance(ms: number, boarded: number[] = []): number[] {
     this.remainder += ms;
     while (!this.finished && this.remainder >= TUNING.tickMs) {
-      this.remainder -= TUNING.tickMs;
-      this.elapsed += TUNING.tickMs;
-      this.updateGangway(boarded);
+      const moving = this.target !== this.position;
+      const eventTick = boardingTicks(this.nextEventMs);
+      const ticks = moving ? 1 : Math.min(Math.floor(this.remainder / TUNING.tickMs), eventTick);
+      const step = ticks * TUNING.tickMs;
+      this.remainder -= step;
+      this.elapsed += step;
+      if (moving) this.updateGangway(boarded);
+      else this.boardFor(step, boarded);
+      if (ticks < eventTick) continue;
       for (const dock of this.docks) {
         const ferry = dock.ferry;
         if (!ferry || ferry.sailing.leave > this.elapsed) continue;
         const full = ferry.boarded === ferry.sailing.seats;
         this.delivered += ferry.boarded;
         this.fullFerries += Number(full);
-        this.fullStreak = full ? this.fullStreak + 1 : 0;
+        if (ferry.fillableOnArrival) this.fullStreak = full ? this.fullStreak + 1 : 0;
         dock.departing = { ...ferry, at: this.elapsed, fullStreak: this.fullStreak };
         dock.ferry = null;
         if (this.connectedDock === ferry.sailing.dock) this.progress = 0;
@@ -405,15 +441,14 @@ export class Shift {
     return null;
   }
 
-  private get slideMs(): number {
-    return this.fastSlide ? TUNING.fastSlideMs : TUNING.baseSlideMs;
-  }
-
   private updateGangway(boarded: number[]): void {
     const distance = this.target - this.position;
     const step = TUNING.tickMs / this.slideMs;
     this.position = Math.abs(distance) <= step + 1e-9 ? this.target : this.position + Math.sign(distance) * step;
+    this.boardFor(TUNING.tickMs, boarded);
+  }
 
+  private boardFor(ms: number, boarded: number[]): void {
     const connected = this.connectedDock;
     const dock = connected === null ? undefined : this.docks[connected];
     const ferry = dock?.ferry;
@@ -422,26 +457,46 @@ export class Shift {
       this.progress = 0;
       return;
     }
-    const source = this.sourceDockFor(connected, route);
-    if (source === null) {
-      this.progress = 0;
-      return;
-    }
-    this.progress += TUNING.tickMs;
-    if (this.progress >= TUNING.boardMs) {
+    this.progress += ms;
+    while (ferry.boarded < ferry.sailing.seats) {
+      const source = this.sourceDockFor(connected, route);
+      if (source === null) break;
+      if (this.progress < this.boardMs) return;
       this.docks[source]!.queue[route]--;
       ferry.boarded++;
-      this.progress = 0;
+      this.progress -= this.boardMs;
+      ferry.lastBoardedAt = this.elapsed - this.progress;
       boarded.push(connected);
     }
+    this.progress = 0;
   }
 
   private arrive(): void {
+    const firstArrival = this.next;
     for (let sailing = this.sailings[this.next]; sailing && sailing.at <= this.elapsed; sailing = this.sailings[this.next]) {
       const dock = this.docks[sailing.dock]!;
-      dock.ferry = { sailing, boarded: 0 };
-      dock.queue[sailing.route] += sailing.crowd;
+      dock.ferry = { sailing, boarded: 0, fillableOnArrival: false };
+      const { route } = sailing;
+      dock.queue[route] = Math.min(this.capacity, dock.queue[route] + sailing.crowd);
+      let remaining = this.capacity - dock.queue[route];
+      for (const other of ROUTES) {
+        if (other === route) continue;
+        dock.queue[other] = Math.min(remaining, dock.queue[other]);
+        remaining -= dock.queue[other];
+      }
       this.next++;
+    }
+    for (let i = firstArrival; i < this.next; i++) {
+      const sailing = this.sailings[i]!;
+      const ferry = this.docks[sailing.dock]!.ferry!;
+      ferry.fillableOnArrival = canFillFerry({
+        timeLeft: boardingTicks(sailing.leave - this.elapsed) * TUNING.tickMs,
+        seatsLeft: sailing.seats,
+        crowd: this.availableCrowd(sailing.dock, sailing.route),
+        boardingMs: 0,
+        slideMs: 0,
+        personMs: this.boardMs,
+      });
     }
   }
 }

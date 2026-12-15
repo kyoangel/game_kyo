@@ -47,7 +47,8 @@ function person(g: Phaser.GameObjects.Graphics, x: number, y: number, route: Rou
   g.fillRoundedRect(x - 7 * scale, y - 13 * scale, 14 * scale, 5 * scale, 2 * scale);
 }
 
-function crowdSlots(queue: Record<Route, number>, activeRoute: Route | null, crossingRoute: Route | null, max = 8): Route[] {
+function crowdSlots(queue: Record<Route, number>, activeRoute: Route | null, crossingRoute: Route | null): Route[] {
+  const max = 8 - Number(crossingRoute !== null);
   const remaining: Record<Route, number> = {
     triangle: Math.max(0, queue.triangle - Number(crossingRoute === 'triangle')),
     circle: Math.max(0, queue.circle - Number(crossingRoute === 'circle')),
@@ -83,7 +84,6 @@ function crowdSlots(queue: Record<Route, number>, activeRoute: Route | null, cro
 export interface HarborRenderExtras {
   stamp?: { dock: number; at: number; first: boolean };
   arrival?: { dock: number; at: number };
-  fastSlide?: boolean;
   finishAge?: number;
 }
 
@@ -94,6 +94,7 @@ export class HarborView {
   private readonly tagline: Phaser.GameObjects.Text;
   private readonly dockLabels: Phaser.GameObjects.Text[];
   private readonly queueLabels: Phaser.GameObjects.Text[];
+  private readonly overflowLabels: Phaser.GameObjects.Text[];
   private readonly sharedLabel: Phaser.GameObjects.Text;
   private readonly nextLabels: Phaser.GameObjects.Text[];
   private readonly departureStamps: Phaser.GameObjects.Text[];
@@ -120,6 +121,7 @@ export class HarborView {
     this.tagline = this.text('ONE GANGWAY  /  TIMED DEPARTURES', 16, '#285654').setOrigin(0, 0);
     this.dockLabels = ROUTES.map((_, i) => this.text(`DOCK 0${i + 1}`, 15, '#ffedc9'));
     this.queueLabels = ROUTES.map(() => this.text('', 16, '#173f40'));
+    this.overflowLabels = ROUTES.map(() => this.text('', 14, '#173f40'));
     this.sharedLabel = this.text('SHARED ▲', 11, '#173f40').setVisible(false);
     this.nextLabels = ROUTES.map(() => this.text('', 15, '#ffedc9')
       .setBackgroundColor('#104d4d').setPadding(6, 3));
@@ -305,6 +307,9 @@ export class HarborView {
       const personScale = portrait ? 1 : 0.86;
       const rowStart = shore - (portrait ? 78 : 57);
       const rowStep = portrait ? 24 : 19;
+      const hidden = crowd - visibleCrowd.length - Number(crossingRoute !== null);
+      this.overflowLabels[i]!.setText(hidden > 0 ? (portrait ? `+${hidden}` : `+${hidden} more`) : '')
+        .setPosition(x + (portrait ? 62 : 76), rowStart + rowStep / 2);
       visibleCrowd.forEach((route, shown) => {
         const dx = x + (shown % 4 - 1.5) * (portrait ? 23 : 21);
         const dy = rowStart + Math.floor(shown / 4) * rowStep;
@@ -321,7 +326,7 @@ export class HarborView {
       const stamp = this.departureStamps[i]!.setVisible(showingDeparture);
       if (showingDeparture) {
         const short = leaving.sailing.seats - leaving.boarded;
-        const streak = leaving.fullStreak > 1 ? ` · ×${leaving.fullStreak}` : '';
+        const streak = leaving.fillableOnArrival && leaving.fullStreak > 1 ? ` · ×${leaving.fullStreak}` : '';
         stamp.setText(short === 0 ? `FULL! +${TUNING.fullBonus}${streak}` : leaving.boarded === 0 ? 'Missed' : `${short} short`)
           .setBackgroundColor(short === 0 ? '#ffcc54' : '#f6e3bf');
         if (!reduced && !dock.ferry) {
@@ -343,16 +348,17 @@ export class HarborView {
         this.boatClocks[i]!.setText(`${Math.ceil(remaining / 1000)}s`);
         this.boatClocks[i]!.setY(fleetY + (isFull ? 4 : -6));
         const seatsText = `${ferry.boarded}/${seats}`;
+        const cue = fill?.canFill ? '✓ CAN FILL' : fill?.tooFew ? '× TOO FEW' : '× TOO LATE';
         this.seatsLabels[i]!
-          .setText(isFull ? `${seatsText} aboard` : `${fill!.canFill ? '✓ CAN FILL' : '× TOO LATE'} ${seatsText}`)
-          .setColor(fill && !fill.canFill ? '#902c24' : '#173f40')
-          .setBackgroundColor(isFull ? '#ffcc54' : fill!.canFill ? '#c9f0d8' : '#fbdcc9');
+          .setText(isFull ? `${seatsText} aboard` : `${cue} ${seatsText}`)
+          .setColor(fill?.tooFew ? '#59326d' : fill && !fill.canFill ? '#902c24' : '#173f40')
+          .setBackgroundColor(isFull ? '#ffcc54' : fill?.canFill ? '#c9f0d8' : fill?.tooFew ? '#efdcf4' : '#fbdcc9');
         if (fill) {
           const timerX = x + 25;
           const timerY = fleetY - 6;
           g.lineStyle(3, 0xb8b49c);
           g.strokeCircle(timerX, timerY, 24);
-          g.lineStyle(5, fill.canFill ? 0x177d64 : 0xad392c);
+          g.lineStyle(5, fill.canFill ? 0x177d64 : fill.tooFew ? 0x78548b : 0xad392c);
           g.beginPath();
           g.arc(timerX, timerY, 24, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * remaining / (leave - at));
           g.strokePath();
@@ -398,7 +404,7 @@ export class HarborView {
     if (!reduced && shift.sliding && shift.slideDirection !== 0) {
       const dir = shift.slideDirection;
       const speed = Math.max(0.25, shift.slideSpeed);
-      const streakScale = extras.fastSlide ? 1.35 : 1;
+      const streakScale = shift.slideMs <= TUNING.upgrades.gangway.values[2] ? 1.35 : 1;
       for (let s = 0; s < 3; s++) {
         const len = (40 + s * 22) * speed * streakScale;
         const sy = rail - 12 + s * 12;
@@ -411,14 +417,20 @@ export class HarborView {
     const bounce = arrivalActive && arrival.dock === shift.connectedDock
       ? Math.sin(arrivalAge * Math.PI) * (1 - arrivalAge) * 8
       : 0;
-    this.drawGangway(x, rail, shift.connectedDock !== null, showHint, pulse, bounce, shift.sliding);
+    this.drawGangway(x, rail, shift.connectedDock !== null, showHint, pulse, bounce, shift.sliding, shift.lanes);
 
-    if (shift.connectedDock !== null && shift.boardingProgress > 0) {
-      const ferry = shift.docks[shift.connectedDock]?.ferry;
-      if (ferry) {
-        const t = shift.boardingProgress;
-        const walkSpan = Math.max(36, (fleetY - 42) - (rail + 10));
-        person(g, x, rail + 10 + t * walkSpan + (reduced ? 0 : Math.sin(t * 30) * 2), ferry.sailing.route, ferry.boarded);
+    const ferry = shift.connectedDock === null ? null : shift.docks[shift.connectedDock]?.ferry;
+    if (ferry) {
+      const walkSpan = Math.max(36, (fleetY - 42) - (rail + 10));
+      const walker = (index: number, t: number) => {
+        const lane = shift.lanes === 2 ? (index % 2 ? 13 : -13) : 0;
+        person(g, x + lane, rail + 10 + t * walkSpan + (reduced ? 0 : Math.sin(t * 30) * 2), ferry.sailing.route, index);
+      };
+      if (shift.boardingProgress > 0) walker(ferry.boarded, shift.boardingProgress / shift.lanes);
+      // The crossing animation spans one interval on either side of the boarding tick.
+      if (shift.lanes === 2 && ferry.lastBoardedAt !== undefined) {
+        const elapsed = shift.elapsed - ferry.lastBoardedAt;
+        if (elapsed < shift.boardMs) walker(ferry.boarded - 1, 0.5 + elapsed / (2 * shift.boardMs));
       }
     }
 
@@ -461,6 +473,8 @@ export class HarborView {
     const visibleText = (label: Phaser.GameObjects.Text) => label.visible ? label.text : '';
     return {
       fillCues: this.seatsLabels.map(visibleText),
+      cueSize: Number.parseFloat(this.seatsLabels[0]!.style.fontSize as string),
+      crowdOverflow: this.overflowLabels.map(visibleText),
       forecasts: this.nextLabels.map(visibleText),
       departureStamps: this.departureStamps.map(visibleText),
       dockClocks: this.boatClocks.map(visibleText),
@@ -584,6 +598,7 @@ export class HarborView {
     pulse: number,
     bounce: number,
     sliding: boolean,
+    lanes: number,
   ): void {
     const g = this.props;
     // Lower cleanly to the ferry gunwale when secured; clearly retract above the water when parked/lifted/sliding
@@ -593,15 +608,17 @@ export class HarborView {
     const plankBottom = secured ? this.frame.fleetY - 37 + bounce : handleY + 24;
     const plankHeight = Math.max(28, plankBottom - plankTop);
     const shadowOffset = secured ? 4 : 11;
+    const halfWidth = lanes === 2 ? 36 : 26;
     g.fillStyle(INK, secured ? 0.24 : 0.16);
-    g.fillRoundedRect(x - 24, plankTop + shadowOffset, 52, plankHeight + 2, 10);
+    g.fillRoundedRect(x - halfWidth + 2, plankTop + shadowOffset, halfWidth * 2, plankHeight + 2, 10);
     g.fillStyle(INK);
-    g.fillRoundedRect(x - 26, plankTop, 52, plankHeight, 10);
+    g.fillRoundedRect(x - halfWidth, plankTop, halfWidth * 2, plankHeight, 10);
     g.fillStyle(secured ? GOLD : 0xffe6a6);
-    g.fillRoundedRect(x - 21, plankTop + 4, 42, plankHeight - 8, 8);
+    g.fillRoundedRect(x - halfWidth + 5, plankTop + 4, (halfWidth - 5) * 2, plankHeight - 8, 8);
     g.lineStyle(2, secured ? 0xb78236 : 0xc99c58);
     if (secured) {
-      for (let yy = handleY + 20; yy < plankBottom - 8; yy += 11) g.lineBetween(x - 17, yy, x + 17, yy);
+      for (let yy = handleY + 20; yy < plankBottom - 8; yy += 11) g.lineBetween(x - halfWidth + 9, yy, x + halfWidth - 9, yy);
+      if (lanes === 2) g.lineBetween(x, handleY + 19, x, plankBottom - 6);
       // Latch clasps on pier edge showing docked state
       g.fillStyle(INK);
       g.fillRoundedRect(x - 30, handleY + 12, 8, 10, 3);

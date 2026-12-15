@@ -1,4 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
+import type { WharfRecord } from '../games/harbor-handoff/src/progress.ts';
+import { plannerMoves } from '../games/harbor-handoff/src/shiftBots.ts';
+import type { Sailing } from '../games/harbor-handoff/src/shift.ts';
+import type { Timetable } from '../games/harbor-handoff/src/timetable.ts';
+import { TUNING, type Loadout } from '../games/harbor-handoff/src/tuning.ts';
 
 interface HarborState {
   wharf: string;
@@ -25,7 +30,18 @@ interface HarborState {
   medal: string;
   best: number;
   boarded: number[];
-  fastSlide: boolean;
+  records: Record<'market' | 'express', WharfRecord>;
+  allTimeBest: number;
+  seed: number;
+  attempts: number;
+  fallback: boolean;
+  sailings: Sailing[];
+  preview?: Timetable;
+  levels: Loadout;
+  lanes: number;
+  waiting: number[];
+  crowdOverflow: string[];
+  cueSize: number;
   stamps: number;
   rail: number;
   shore: number;
@@ -38,10 +54,17 @@ interface HarborState {
   height: number;
 }
 
-type HarborWindow = Window & { __harbor?: { state: HarborState; advance(ms: number): void } };
+type HarborWindow = Window & { __harbor?: { state: HarborState; advance(ms: number): void; forceSeed(seed: number): void } };
 
 const state = (page: Page) => page.evaluate(() => (window as HarborWindow).__harbor!.state);
 const advance = (page: Page, ms: number) => page.evaluate((ms) => (window as HarborWindow).__harbor!.advance(ms), ms);
+const forceSeed = (page: Page, seed: number) => page.evaluate((seed) => (window as HarborWindow).__harbor!.forceSeed(seed), seed);
+const progressKey = 'gk:harbor-handoff:v1:harbor-progress';
+const oldBestKey = 'gk:harbor-handoff:v1:best';
+const kitBest = (page: Page) => page.evaluate((key) => Number(localStorage.getItem(key)), oldBestKey);
+const viewports = [
+  { width: 1280, height: 720 }, { width: 390, height: 844 }, { width: 844, height: 390 },
+];
 const boot = async (page: Page) => {
   await page.goto('/harbor-handoff/');
   await page.waitForFunction(() => performance.getEntriesByName('harbor-first-screen').length === 1);
@@ -91,15 +114,29 @@ async function advanceTo(page: Page, elapsed: number) {
   await advance(page, elapsed - (await state(page)).elapsed);
 }
 
-async function finishMarketShift(page: Page, finalKey: string) {
-  for (const [elapsed, key] of [
-    [7000, '2'], [20_240, '3'], [29_500, '1'], [34_500, '3'],
-    [52_900, '1'], [57_500, '3'], [66_300, '1'], [89_000, finalKey],
-  ] as const) {
-    await advanceTo(page, elapsed);
-    await page.keyboard.press(key);
+async function finishMarketShift(page: Page) {
+  const { sailings, levels, elapsed } = await state(page);
+  for (const { at, dock } of plannerMoves('market', levels, sailings)) {
+    if (at < elapsed) continue;
+    await advanceTo(page, at);
+    await page.keyboard.press(String(dock + 1));
   }
-  await advanceTo(page, 100_000);
+  await advanceTo(page, TUNING.runMs);
+}
+
+async function expectPreview(page: Page, wharf: 'market' | 'express', name: string) {
+  const results = page.getByRole('dialog', { name: 'Shift complete' });
+  const preview = (await state(page)).preview!;
+  const { bronze, silver, gold } = TUNING.targets[wharf];
+  await expect(results.getByText(`Next: ${name}`)).toBeVisible();
+  await expect(results.getByText(`Timetable #${preview.seed.toString(16).toUpperCase().padStart(8, '0')}`)).toBeVisible();
+  await expect(results.getByText(`${preview.sailings.length} ferries`)).toBeVisible();
+  await expect(results.getByText(`${preview.sailings.reduce((sum, s) => sum + s.seats, 0)} seats`)).toBeVisible();
+  await expect(results.getByText('Rush: last 20 s')).toBeVisible();
+  await expect(results.getByText('+5 points per full ferry')).toBeVisible();
+  await expect(results.getByText(`Bronze ${bronze} · Silver ${silver} · Gold ${gold} points`)).toBeVisible();
+  expect(preview.fallback).toBe(false);
+  return preview;
 }
 
 async function assertResultsFitWithoutScroll(page: Page, viewport: { width: number; height: number }) {
@@ -147,21 +184,23 @@ async function assertResultsFitWithoutScroll(page: Page, viewport: { width: numb
   expect(metrics.bBottom).toBeLessThanOrEqual(metrics.vh + 1);
 }
 
-test('boards crowds from parked start, paces unlocks across shifts, switches wharves, and persists progress', async ({ page }) => {
-  // Covers two shifts, readable upgrade/challenge cards, viewport fit, and reload persistence.
+test('earns stamps, buys upgrades, starts the previewed timetable and keeps wharf records', async ({ page }) => {
   test.setTimeout(60_000);
-  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.setViewportSize(viewports[0]!);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await boot(page);
-  expect(await state(page)).toMatchObject({ hint: true, connected: null, parked: true });
+  expect((await state(page)).sailings[0]).toMatchObject({ at: 0, leave: 15_000 });
+  await forceSeed(page, 0);
+  expect(await state(page)).toMatchObject({ seed: 0, hint: true, connected: null, parked: true, fallback: false });
   expect(await page.evaluate(() => performance.getEntriesByName('harbor-first-screen')[0]?.startTime)).toBeLessThan(3000);
 
-  await drag(page, 0);
-  await advance(page, 7000);
-  expect((await state(page)).boarded[0]).toBe(7);
+  const opening = (await state(page)).sailings[0]!;
+  await drag(page, opening.dock);
+  await advanceTo(page, opening.leave - 220);
+  expect((await state(page)).boarded[opening.dock]).toBe(opening.seats);
   expect((await state(page)).hint).toBe(false);
-  await finishMarketShift(page, '2');
+  await finishMarketShift(page);
 
   const results = page.getByRole('dialog', { name: 'Shift complete' });
   await expect(results).toBeVisible();
@@ -169,71 +208,69 @@ test('boards crowds from parked start, paces unlocks across shifts, switches wha
   expect(shift1.fullFerries).toBeGreaterThan(0);
   expect(shift1.score).toBe(shift1.delivered + shift1.fullFerries * 5);
   expect(shift1.stamps).toBe(shift1.score);
-  expect(shift1.best).toBe(shift1.score);
+  expect(shift1.records.market).toEqual({ score: shift1.score, medal: shift1.medal });
+  // The lobby reads the kit key, so it must keep following new scores.
+  await expect.poll(() => kitBest(page)).toBe(shift1.score);
   await expect(results.getByText(`${shift1.delivered} passengers + ${shift1.fullFerries} full ferries × 5 = ${shift1.score} points`)).toBeVisible();
   await expect(results.getByText(`+${shift1.score} stamps`, { exact: false })).toBeVisible();
-  await expect(results.getByText('Next: Market Pier')).toBeVisible();
-  await expect(results.getByText('17 ferries')).toBeVisible();
-  await expect(results.getByText('141 seats')).toBeVisible();
-  await expect(results.getByText('Rush: last 20 s')).toBeVisible();
-  await expect(results.getByText('+5 points per full ferry')).toBeVisible();
-  await expect(results.getByText('Bronze 85 · Silver 105 · Gold 140 points')).toBeVisible();
-  await expect(results.getByText('Slide 0.56 s → 0.30 s')).toBeVisible();
-  await expect(results.getByText('Shared ▲ queue · 4-seat express ferries')).toBeVisible();
-  await expect(results.getByText('Coming soon')).toHaveCount(2);
+  await expect(results.getByRole('group', { name: 'Choose wharf' })).toContainText(`Best ${shift1.score}`);
+  const randomPreview = await expectPreview(page, 'market', 'Market Pier');
+  expect(randomPreview.seed).not.toBe(shift1.seed);
+  await forceSeed(page, 0x1a2b3c);
+  const before = await expectPreview(page, 'market', 'Market Pier');
 
-  // One decent shift can buy Faster gangway, leaving Express Wharf unaffordable until another shift.
   const shop = results.locator('.shop-section');
-  const fastBtn = shop.getByRole('button', { name: /Faster gangway/ });
-  const expressBtn = shop.getByRole('button', { name: /Express Wharf/ });
-  await expect(fastBtn).toContainText('Affordable');
-  await fastBtn.click();
-  await expect(fastBtn).toContainText('Installed');
-  await expect(fastBtn).not.toContainText('stamps');
-  await expect(fastBtn).toBeDisabled();
-  await expect(expressBtn).toBeDisabled();
-  await expect(expressBtn).toContainText(/Need \d+ more/);
+  const fast = shop.getByRole('button', { name: /Faster gangway/ });
+  const express = shop.getByRole('button', { name: /Express Wharf/ });
+  await expect(fast).toContainText('Slide 0.56 s → 0.43 s');
+  await expect(fast).toContainText('90 stamps');
+  await expect(fast).toContainText('Affordable');
+  await expect(shop.getByRole('button', { name: /Two-lane boarding/ })).toContainText('1 → 2 lanes, 0.76 s → 0.66 s');
+  await expect(shop.getByRole('button', { name: /Bigger shelter/ })).toContainText('Holds 8 → 10 per dock · fills 10-seat ferries');
+  await fast.click();
+  await expect(fast).toContainText('Slide 0.43 s → 0.30 s');
+  await expect(fast.locator('.level-pip.is-filled')).toHaveCount(1);
+  await expect(express).toBeDisabled();
+  const after = await expectPreview(page, 'market', 'Market Pier');
+  expect(after.seed).toBe(before.seed);
+  expect(after.sailings).not.toEqual(before.sailings);
 
   await results.getByRole('button', { name: 'Next shift' }).click();
   await expect(results).toBeHidden();
-  expect(await state(page)).toMatchObject({ wharf: 'market', fastSlide: true, hint: false, connected: null });
-
-  await page.keyboard.press('1');
-  await finishMarketShift(page, '3');
+  expect(await state(page)).toMatchObject({
+    wharf: 'market', levels: { gangway: 1 }, seed: after.seed, attempts: after.attempts,
+    sailings: after.sailings, hint: false, connected: null,
+  });
+  await finishMarketShift(page);
   await expect(results).toBeVisible();
-  const { best, stamps: secondShiftBalance } = await state(page);
-  await expect(expressBtn).toContainText('Affordable');
-  await expressBtn.click();
-  await expect(expressBtn).toContainText('Unlocked');
-  await expect(results.getByText('Next: Express Wharf')).toBeVisible();
-  await expect(results.getByText('17 ferries')).toBeVisible();
-  await expect(results.getByText('130 seats')).toBeVisible();
-  await expect(results.getByText('Bronze 85 · Silver 115 · Gold 145 points')).toBeVisible();
+  const shift2 = await state(page);
+  expect(shift2.preview!.seed).not.toBe(after.seed);
+  expect(shift2.stamps).toBe(shift1.score - 90 + shift2.score);
+  expect(shift2.records.market.score).toBe(Math.max(shift1.score, shift2.score));
+  await expect(express).toContainText('Affordable');
+  await express.click();
+  await expect(express).toHaveCount(0);
 
-  // Wharf selector appears once Express Wharf is unlocked and toggles cleanly between wharves.
   const selector = results.getByRole('group', { name: 'Choose wharf' });
-  await expect(selector).toBeVisible();
+  await expect(selector.getByRole('button', { name: 'Market Pier' })).toContainText(`Best ${shift2.records.market.score}`);
+  await expect(selector.getByRole('button', { name: 'Express Wharf' })).toContainText('No medal · Best 0');
+  const expressPreview = await expectPreview(page, 'express', 'Express Wharf');
+  await expect(results.getByText('Shared ▲ queue (Docks 1–2)')).toBeVisible();
   await selector.getByRole('button', { name: 'Market Pier' }).click();
-  await expect(results.getByText('Next: Market Pier')).toBeVisible();
+  await expectPreview(page, 'market', 'Market Pier');
   await selector.getByRole('button', { name: 'Express Wharf' }).click();
-  await expect(results.getByText('Next: Express Wharf')).toBeVisible();
-
-  // Fit without clipping or scroll on all 3 required viewports (even with wharf selector visible!)
-  await assertResultsFitWithoutScroll(page, { width: 1280, height: 720 });
-  await assertResultsFitWithoutScroll(page, { width: 390, height: 844 });
-  await assertResultsFitWithoutScroll(page, { width: 844, height: 390 });
-  await page.setViewportSize({ width: 1280, height: 720 });
-
+  expect(await expectPreview(page, 'express', 'Express Wharf')).toEqual(expressPreview);
   await results.getByRole('button', { name: 'Next shift' }).click();
-  await expect(results).toBeHidden();
-  expect(await state(page)).toMatchObject({ wharf: 'express', fastSlide: true, hint: false });
+  expect(await state(page)).toMatchObject({ wharf: 'express', seed: expressPreview.seed, sailings: expressPreview.sailings });
 
   await page.getByRole('button', { name: 'Mute sound' }).click();
   await expect(page.getByRole('button', { name: 'Unmute sound' })).toBeVisible();
+  await expect.poll(() => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '{}').expressWharf, progressKey)).toBe(true);
   await boot(page);
   expect(await state(page)).toMatchObject({
-    wharf: 'express', fastSlide: true, hint: false, best, stamps: secondShiftBalance - 80, shifts: 2,
+    wharf: 'express', levels: { gangway: 1 }, hint: false, records: shift2.records, stamps: shift2.stamps - 80, shifts: 2,
   });
+  expect(await kitBest(page)).toBe(Math.max(shift1.score, shift2.score));
   await expect(page.getByRole('button', { name: 'Unmute sound' })).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -241,6 +278,7 @@ test('boards crowds from parked start, paces unlocks across shifts, switches wha
 test('supports tap-to-move on ferry/crowd/dock, mid-slide retargeting, drag cancelling tap-slide, and ignores HUD clicks', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await boot(page);
+  await forceSeed(page, 0);
   expect(await state(page)).toMatchObject({ connected: null, parked: true });
 
   // Clicking HUD sound button must NOT move the parked gangway
@@ -292,89 +330,111 @@ test('supports tap-to-move on ferry/crowd/dock, mid-slide retargeting, drag canc
   expect(await state(page)).toMatchObject({ connected: 0, sliding: false });
 });
 
-test('keeps AFK earnings at 0 and preserves 0.2.0 saves (stamps, shifts, unlocks, hint, and best)', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 720 });
+test('keeps AFK at zero and migrates legacy scores without attributing an unknown wharf', async ({ page }) => {
+  await page.setViewportSize(viewports[0]!);
   await boot(page);
-  await advance(page, 100_000);
   const results = page.getByRole('dialog', { name: 'Shift complete' });
+  await advanceTo(page, TUNING.runMs);
   await expect(results).toBeVisible();
   expect(await state(page)).toMatchObject({ delivered: 0, score: 0, fullFerries: 0, stamps: 0, medal: 'none' });
-  await expect(results.getByText('No medal')).toBeVisible();
 
-  // Seed a 0.2.0 save and check that the existing numbers and flags carry over.
-  await page.evaluate(() => {
-    const save = JSON.stringify({ stamps: 76, shifts: 3, fastSlide: true, expressWharf: true, introSeen: true });
-    localStorage.setItem('gk:harbor-handoff:v1:harbor-progress', save);
-    localStorage.setItem('gk:harbor-handoff:harbor-progress', save);
-    localStorage.setItem('gk:harbor-handoff:v1:best', '98');
-    localStorage.setItem('gk:harbor-handoff:best', '98');
-  });
-  await boot(page);
-  expect(await state(page)).toMatchObject({
-    wharf: 'express',
-    stamps: 76,
-    shifts: 3,
-    fastSlide: true,
-    hint: false,
-    best: 98,
-  });
-  await advance(page, 100_000);
-  await expect(results).toBeVisible();
-  await expect(results.getByText(/Best 98/)).toBeVisible();
-  await expect(results.getByText(/76 to spend/)).toBeVisible();
+  // Gold under the 0.3.x targets, below the 0.4.0 one: the migrated medal must stay gold.
+  const oldBest = 140;
+  for (const expressWharf of [false, true]) {
+    await page.evaluate(({ progressKey, oldBestKey, oldBest, expressWharf }) => {
+      localStorage.setItem(progressKey, JSON.stringify({ stamps: 76, shifts: 3, fastSlide: true, expressWharf, introSeen: true }));
+      localStorage.setItem(oldBestKey, String(oldBest));
+    }, { progressKey, oldBestKey, oldBest, expressWharf });
+    await boot(page);
+    expect(await state(page)).toMatchObject({
+      wharf: expressWharf ? 'express' : 'market', stamps: 76, shifts: 3, levels: { gangway: 2 }, hint: false,
+      allTimeBest: expressWharf ? oldBest : 0,
+      records: { market: expressWharf ? { score: 0, medal: 'none' } : { score: oldBest, medal: 'gold' }, express: { score: 0, medal: 'none' } },
+    });
+    await advanceTo(page, TUNING.runMs);
+    await expect(results).toBeVisible();
+    await expect(results.getByText(/76 to spend/)).toBeVisible();
+    if (expressWharf) await expect(results.getByText(`All-time best ${oldBest}`)).toBeVisible();
+    else await expect(results.getByText(`Gold medal · Best ${oldBest}`)).toBeVisible();
+    expect(await page.evaluate((key) => localStorage.getItem(key), oldBestKey)).toBe(String(oldBest));
+  }
 });
 
-test('results fit phones whose fallback font is wide', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 720 });
-  await boot(page);
-  await page.evaluate(() => localStorage.setItem('gk:harbor-handoff:v1:harbor-progress',
-    JSON.stringify({ stamps: 7, shifts: 3, fastSlide: false, expressWharf: true, introSeen: true })));
-  await boot(page);
-  // Verdana matches the metrics of DejaVu Sans, the Linux fallback; the spacing adds a margin on top.
-  await page.addStyleTag({
-    content: '.harbor-dialog, .harbor-dialog * { font-family: Verdana, "DejaVu Sans", sans-serif !important; letter-spacing: 0.01em; }',
-  });
-  await advance(page, 100_000);
-  for (const viewport of [
-    { width: 1280, height: 720 }, { width: 390, height: 844 }, { width: 844, height: 390 },
-  ]) await assertResultsFitWithoutScroll(page, viewport);
-});
+for (const [profile, level, stamps] of [['new', 0, 0], ['mid', 2, 265], ['max', 3, 650]] as const) {
+  for (const expressWharf of [false, true]) {
+    test(`fits ${profile} results with Express ${expressWharf ? 'open' : 'locked'} in both fonts`, async ({ page }) => {
+      await page.addInitScript(({ key, level, stamps, expressWharf }) => {
+        localStorage.setItem(key, JSON.stringify({
+          stamps, expressWharf, levels: { gangway: level, boarding: level, shelter: level },
+          records: { market: { score: 145, medal: 'gold' }, express: { score: 99, medal: 'silver' } },
+          allTimeBest: expressWharf ? 155 : 0,
+        }));
+      }, { key: progressKey, level, stamps, expressWharf });
+      await boot(page);
+      await advanceTo(page, TUNING.runMs);
+      const results = page.getByRole('dialog', { name: 'Shift complete' });
+      await expect(results.locator('.upgrade-card')).toHaveCount(expressWharf ? 3 : 4);
+      if (profile === 'max') await expect(results.getByText('Max', { exact: true })).toHaveCount(3);
+      for (const viewport of viewports) await assertResultsFitWithoutScroll(page, viewport);
+      await page.addStyleTag({
+        content: '.harbor-dialog, .harbor-dialog * { font-family: Verdana, "DejaVu Sans", sans-serif !important; letter-spacing: 0.01em; }',
+      });
+      for (const viewport of viewports) await assertResultsFitWithoutScroll(page, viewport);
+    });
+  }
+}
 
-test('shows dock forecasts, fill cues, departure stamps and the rush warning', async ({ page }) => {
+test('shows exact cue states, full departures, shelter overflow and the rush warning', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await boot(page);
+  await forceSeed(page, 0);
 
   const opening = await state(page);
+  const first = opening.sailings[0]!;
+  const liner = opening.sailings.find((s) => s.seats >= 10 && s.leave - s.at >= s.seats * TUNING.upgrades.boarding.values[0])!;
   expect(opening.reducedMotion).toBe(true);
-  expect(opening.forecasts[0]).toMatch(/^Next ▲ · 12 seats · \d+s$/);
-  expect(opening.fillCues[0]).toBe('✓ CAN FILL 0/7');
-  await page.keyboard.press('1');
-  await advanceTo(page, 15_100);
+  expect(opening.cueSize).toBeGreaterThanOrEqual(17);
+  expect(opening.forecasts[first.dock]).toMatch(/^Next [▲●■] · \d+ seats · \d+s$/);
+  expect(opening.fillCues[first.dock]).toBe(`✓ CAN FILL 0/${first.seats}`);
+  await advanceTo(page, first.leave - 240);
+  expect((await state(page)).fillCues[first.dock]).toBe(`× TOO LATE 0/${first.seats}`);
+  await forceSeed(page, 0);
+  await page.keyboard.press(String(first.dock + 1));
+  await advanceTo(page, first.leave + 100);
   const full = await state(page);
-  expect(full).toMatchObject({ delivered: 7, score: 12, fullFerries: 1 });
-  expect(full.departureStamps[0]).toBe('FULL! +5');
-  expect(full.dockClocks[0]).toBe('');
-  expect(full.forecasts[0]).toBe('Next ▲ · 12 seats · 5s');
-  expect(full.pointsLabel).toBe('12 / 85 pts');
+  expect(full).toMatchObject({ delivered: first.seats, score: first.seats + 5, fullFerries: 1 });
+  expect(full.departureStamps[first.dock]).toBe('FULL! +5');
+  expect(full.dockClocks[first.dock]).toBe('');
+  expect(full.pointsLabel).toBe(`${first.seats + 5} / ${TUNING.targets.market.bronze} pts`);
 
-  await advanceTo(page, 16_200);
-  expect((await state(page)).departureStamps[0]).toBe('');
-  await advanceTo(page, 18_100);
-  expect((await state(page)).departureStamps[1]).toBe('Missed');
-
-  await advanceTo(page, 20_800);
-  const conflict = await state(page);
-  expect(conflict.fillCues[0]).toMatch(/^× TOO LATE \d+\/12$/);
-  expect(conflict.fillCues[1]).toBe('');
-  expect(conflict.fillCues[2]).toBe('✓ CAN FILL 0/8');
-  expect(conflict.dockClocks[0]).toMatch(/^\d+s$/);
-  await advanceTo(page, 23_500);
-  expect((await state(page)).departureStamps[0]).toBe('8 short');
-
+  await advanceTo(page, liner.at + 20);
+  expect((await state(page)).fillCues[liner.dock]).toBe(`× TOO FEW 0/${liner.seats}`);
   await advanceTo(page, 75_040);
   expect(await state(page)).toMatchObject({ rushLabel: 'Rush in 5', musicMode: 'normal' });
   await advanceTo(page, 80_040);
   expect(await state(page)).toMatchObject({ rushLabel: 'DEPARTURE RUSH', musicMode: 'rush' });
+
+  await page.evaluate((key) => localStorage.setItem(key, JSON.stringify({ stamps: 260 })), progressKey);
+  await boot(page);
+  await advanceTo(page, TUNING.runMs);
+  const results = page.getByRole('dialog', { name: 'Shift complete' });
+  await expect(results).toBeVisible();
+  await forceSeed(page, 0);
+  const before = (await state(page)).preview!;
+  await results.getByRole('button', { name: /Bigger shelter/ }).click();
+  expect((await state(page)).preview).toEqual(before);
+  await results.getByRole('button', { name: /Two-lane boarding/ }).click();
+  const preview = (await state(page)).preview!;
+  expect(preview.seed).toBe(before.seed);
+  expect(preview.sailings).not.toEqual(before.sailings);
+  await results.getByRole('button', { name: 'Next shift' }).click();
+  expect(await state(page)).toMatchObject({ lanes: 2, levels: { shelter: 1, boarding: 1 } });
+  const incoming = preview.sailings.find((s) =>
+    s.seats >= 10 && s.leave - s.at >= s.seats * TUNING.upgrades.boarding.values[1])!;
+  await advanceTo(page, incoming.at + 20);
+  const arrival = await state(page);
+  expect(arrival.waiting[incoming.dock]).toBe(10);
+  expect(arrival.crowdOverflow[incoming.dock]).toBe('+2 more');
 });
 
 test('pauses on Escape without native dialog cancel immediately resuming', async ({ page }) => {
@@ -428,6 +488,7 @@ test.describe('Harbor touch controls', () => {
     await page.getByRole('button', { name: 'Pause', exact: true }).tap();
     await pause.getByRole('button', { name: 'Restart shift' }).tap();
     expect((await state(page)).elapsed).toBeLessThan(elapsed);
+    expect((await state(page)).seed).toBe(harbor.seed);
     expect((await state(page)).hint).toBe(false);
     await page.route('https://games.kymistudio.tw/', (route) => route.fulfill({ body: 'Lobby' }));
     await page.getByRole('button', { name: 'Pause', exact: true }).tap();

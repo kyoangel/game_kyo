@@ -6,6 +6,7 @@ import { HarborPanels } from './panels.ts';
 import { awardShift, buyUpgrade, buyWharf, readProgress, type Progress } from './progress.ts';
 import { medalFor, Shift, WHARVES, type Wharf } from './shift.ts';
 import { TUNING } from './tuning.ts';
+import { firstTimetable, generateTimetable, type Timetable } from './timetable.ts';
 
 const PROGRESS_KEY = 'harbor-progress';
 
@@ -18,7 +19,8 @@ export class PlayScene extends Phaser.Scene {
   private progress = readProgress(null);
   private wharf: Wharf = 'market';
   private selectedWharf: Wharf = 'market';
-  private lastBest = 0;
+  private timetable!: Timetable;
+  private preview?: Timetable;
   private mode: 'loading' | 'play' | 'pause' | 'finishing' | 'results' = 'loading';
   private finishAge = 0;
   private finishedAt = 0;
@@ -31,18 +33,17 @@ export class PlayScene extends Phaser.Scene {
   create(): void {
     this.mode = 'loading';
     this.kit = getKit(this);
-    this.lastBest = this.kit.session.best;
     this.view = new HarborView(this);
     this.panels = new HarborPanels({
       pause: () => this.pause(),
       resume: () => this.resume(),
-      restart: () => this.startShift(this.wharf),
+      restart: () => this.startShift(this.wharf, this.timetable),
       lobby: () => this.kit.backToLobby(),
       toggleSound: async () => {
         await this.kit.audio.toggleMute();
         return this.kit.audio.muted;
       },
-      next: () => this.startShift(this.nextWharf()),
+      next: () => this.startShift(this.nextWharf(), this.preview),
       selectWharf: (wharf) => this.selectWharf(wharf),
       buyUpgrade: (id) => this.purchase(buyUpgrade(this.progress, id)),
       buyWharf: () => {
@@ -79,8 +80,9 @@ export class PlayScene extends Phaser.Scene {
     });
     void this.saveQueue.then(() => this.kit.save.getJSON<unknown>(PROGRESS_KEY, null)).then((data) => {
       if (!alive) return;
-      this.progress = readProgress(data);
-      this.lastBest = Math.max(this.lastBest, this.kit.session.best);
+      const oldBest = this.kit.session.best;
+      this.progress = readProgress(data, oldBest);
+      if (data !== null || oldBest > 0) this.store(this.progress);
       this.selectedWharf = this.progress.expressWharf ? 'express' : 'market';
       this.startShift(this.selectedWharf);
       if (__GK_TEST_HOOKS__) this.installHooks();
@@ -104,11 +106,22 @@ export class PlayScene extends Phaser.Scene {
     }
   }
 
-  private startShift(wharf: Wharf): void {
+  private newTimetable(wharf: Wharf): Timetable {
+    return this.progress.introSeen ? generateTimetable(wharf, this.newSeed(), this.progress.levels) : firstTimetable();
+  }
+
+  private newSeed(): number {
+    const seed = crypto.getRandomValues(new Uint32Array(1))[0]!;
+    return seed === this.timetable?.seed ? (seed + 1) >>> 0 : seed;
+  }
+
+  private startShift(wharf: Wharf, timetable = this.newTimetable(wharf)): void {
     this.cancelPointer();
     this.wharf = wharf;
     const config = WHARVES[wharf];
-    this.shift = new Shift(config.sailings, this.progress.fastSlide, config.sharedPools);
+    this.timetable = timetable;
+    this.preview = undefined;
+    this.shift = new Shift(timetable.sailings, this.progress.levels, config.sharedPools);
     this.finishAge = 0;
     this.stamp = undefined;
     this.arrival = undefined;
@@ -166,7 +179,7 @@ export class PlayScene extends Phaser.Scene {
     }
     for (const { departing } of this.shift.docks) {
       if (departing && departing.at > before) {
-        this.kit.audio.sfx(departing.fullStreak > 0 ? 'pickup' : 'shield');
+        this.kit.audio.sfx(departing.boarded === departing.sailing.seats ? 'pickup' : 'shield');
       }
     }
     if (!wasRush && this.shift.rush) this.kit.audio.music.setMode('rush');
@@ -180,8 +193,7 @@ export class PlayScene extends Phaser.Scene {
     this.finishedAt = performance.now();
     this.kit.audio.music.stop();
     const { score } = this.shift;
-    this.lastBest = Math.max(this.lastBest, this.kit.session.best, score);
-    this.store(awardShift(this.progress, score));
+    this.store(awardShift(this.progress, this.wharf, score, medalFor(score, TUNING.targets[this.wharf])));
     void this.kit.session.gameOver(score);
   }
 
@@ -197,15 +209,17 @@ export class PlayScene extends Phaser.Scene {
     this.results();
   }
 
-  private results(): void {
+  private results(seed = this.preview?.seed ?? this.newSeed()): void {
+    const nextWharf = this.nextWharf();
+    this.preview = generateTimetable(nextWharf, seed, this.progress.levels);
     this.panels.showResults({
       wharf: this.wharf,
       delivered: this.shift.delivered,
       fullFerries: this.shift.fullFerries,
       score: this.shift.score,
-      best: Math.max(this.lastBest, this.kit.session.best),
       progress: this.progress,
-      nextWharf: this.nextWharf(),
+      nextWharf,
+      timetable: this.preview,
     });
   }
 
@@ -226,7 +240,6 @@ export class PlayScene extends Phaser.Scene {
     this.view.render(this.shift, this.wharf, this.progress.stamps, !this.progress.introSeen, {
       stamp: this.stamp,
       arrival: this.arrival,
-      fastSlide: this.progress.fastSlide,
       finishAge: this.finishAge,
     });
   }
@@ -345,9 +358,18 @@ export class PlayScene extends Phaser.Scene {
           musicMode: scene.kit.audio.music.mode,
           ...scene.view.feedbackState(),
           medal: medalFor(scene.shift.score, TUNING.targets[scene.wharf]),
-          best: Math.max(scene.lastBest, scene.kit.session.best),
+          best: scene.progress.records[scene.wharf].score,
+          records: scene.progress.records,
+          allTimeBest: scene.progress.allTimeBest,
+          seed: scene.timetable.seed,
+          attempts: scene.timetable.attempts,
+          fallback: scene.timetable.fallback,
+          sailings: scene.timetable.sailings,
+          preview: scene.preview,
+          levels: scene.progress.levels,
+          lanes: scene.shift.lanes,
+          waiting: scene.shift.docks.map(({ queue }) => queue.triangle + queue.circle + queue.square),
           boarded: scene.shift.docks.map((dock) => dock.ferry?.boarded ?? 0),
-          fastSlide: scene.progress.fastSlide,
           stamps: scene.progress.stamps,
           rail: scene.view.rail,
           shore: scene.view.metrics.shore,
@@ -359,6 +381,14 @@ export class PlayScene extends Phaser.Scene {
           width: scene.scale.width,
           height: scene.scale.height,
         };
+      },
+      forceSeed: (value: number) => {
+        if (!Number.isSafeInteger(value)) return;
+        const seed = value >>> 0;
+        if (scene.mode === 'results') scene.results(seed);
+        else if (scene.mode === 'play') {
+          scene.startShift(scene.wharf, generateTimetable(scene.wharf, seed, scene.progress.levels));
+        }
       },
       advance: (ms: number) => {
         if (scene.mode === 'play' && Number.isFinite(ms) && ms > 0) scene.step(ms);

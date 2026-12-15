@@ -62,7 +62,7 @@
 
 .panel-actions { display: grid; gap: 8px; margin-top: 12px; }
 
-.harbor-results { width: min(720px, calc(100% - 20px)); }
+.harbor-results { width: min(790px, calc(100% - 20px)); }
 
 .results-header {
   display: grid;
@@ -123,17 +123,38 @@
   min-width: 0;
 }
 
+.preview-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+.timetable-seed { color: #295250; font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+
 .wharf-selector {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
 .harbor-dialog .wharf-option {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
   font-size: 0.82rem;
   padding: 6px 8px;
   min-height: 44px;
   background: #f5e4bc;
 }
+.harbor-dialog .wharf-record {
+  grid-column: 1 / -1;
+  justify-items: start;
+  min-height: 0;
+  border: 1px solid #c9b58e;
+  border-radius: 8px;
+}
+.wharf-best { font-size: 0.75rem; font-weight: 400; }
 .harbor-dialog .wharf-option.is-active {
   background: #173f40;
   color: #fff4dc;
@@ -185,12 +206,6 @@
   display: grid;
   gap: 6px;
 }
-.coming-soon-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-
 .harbor-dialog .upgrade-card {
   display: grid;
   gap: 2px;
@@ -208,7 +223,7 @@
   border-color: #173f40;
   box-shadow: 0 2px 0 #173f4030;
 }
-.harbor-dialog .upgrade-card.is-installed {
+.harbor-dialog .upgrade-card.is-max {
   background: #dcecd9;
   border-color: #4f8572;
   opacity: 0.92;
@@ -217,14 +232,6 @@
   background: #f6ead0;
   border-color: #9e9378;
 }
-.upgrade-card.is-coming-soon {
-  border: 1px dashed #93a194;
-  background: #f5ebd4;
-  padding: 6px 8px;
-  min-height: 0;
-  cursor: default;
-}
-
 .upgrade-top,
 .upgrade-bottom {
   display: flex;
@@ -232,14 +239,13 @@
   justify-content: space-between;
   gap: 6px;
 }
+.upgrade-top { flex-wrap: wrap; }
+.level-pips { display: flex; gap: 3px; margin-right: auto; }
+.level-pip { width: 9px; height: 9px; border: 1px solid #346050; border-radius: 50%; }
+.level-pip.is-filled { background: #2c7a62; }
 .upgrade-name {
   font-weight: 700;
   font-size: 0.86rem;
-}
-.upgrade-benefit {
-  font-size: 0.77rem;
-  color: #295250;
-  line-height: 1.2;
 }
 .upgrade-metric {
   font-size: 0.76rem;
@@ -261,26 +267,15 @@
 }
 .state-affordable { background: #173f40; color: #ffcc54; }
 .state-locked { background: #e6d5b2; color: #544731; }
-.state-installed { background: #2c7a62; color: #fff4dc; }
-.state-coming-soon { background: #e3decb; color: #50685a; }
-
-.is-coming-soon .upgrade-name { font-size: 0.78rem; }
-.is-coming-soon .upgrade-benefit,
-.is-coming-soon .upgrade-metric { font-size: 0.75rem; color: #4e655c; }
-
-/* Portrait phone layout: Next shift stays immediately reachable without scrolling */
+.state-max { background: #2c7a62; color: #fff4dc; }
 @media (max-width: 560px) {
   .harbor-dialog { padding: 14px; }
   .result-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
 }
 
-/* Phones fall back to wider fonts than desktop, so cards that cannot be bought yet keep only name and state. */
 @media (max-width: 560px), (max-height: 440px) {
   .harbor-results { width: min(780px, calc(100% - 16px)); }
   .harbor-dialog .result-grid { gap: 8px 10px; }
-  .is-coming-soon .upgrade-benefit,
-  .is-coming-soon .upgrade-metric { display: none; }
-  .is-coming-soon .upgrade-top { flex-wrap: wrap; gap: 2px 6px; }
   .result-actions .lobby-button { padding: 4px 8px; }
   .challenge-stats { gap: 3px 4px; }
   .stat-chip { font-size: 0.75rem; padding: 1px 5px; }
@@ -318,7 +313,6 @@
   .challenge-rules { font-size: 0.75rem; }
   .harbor-dialog .upgrade-card { padding: 5px 8px; min-height: 40px; }
   .upgrade-name { font-size: 0.8rem; }
-  .upgrade-benefit,
   .upgrade-metric,
   .upgrade-cost { font-size: 0.75rem; }
   .is-coming-soon .upgrade-name { font-size: 0.75rem; }

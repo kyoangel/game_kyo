@@ -1,149 +1,161 @@
-import { ROUTE_SYMBOLS, WHARVES, type WharfConfig } from './shift.ts';
-import { TUNING } from './tuning.ts';
+import { medalFor, type Medal, type Wharf } from './shift.ts';
+import { TUNING, UPGRADE_LINES, type Level, type Loadout, type UpgradeLine } from './tuning.ts';
+
+export interface WharfRecord {
+  score: number;
+  medal: Medal;
+}
 
 export interface Progress {
   stamps: number;
   shifts: number;
-  fastSlide: boolean;
+  levels: Loadout;
   expressWharf: boolean;
   introSeen: boolean;
+  records: Record<Wharf, WharfRecord>;
+  allTimeBest: number;
 }
 
-const SLIDE_SAVINGS_PCT = Math.round((1 - TUNING.fastSlideMs / TUNING.baseSlideMs) * 100);
-
-export const UPGRADES = [
-  {
-    id: 'fastSlide',
-    title: 'Faster gangway',
-    description: `Spend ${SLIDE_SAVINGS_PCT}% less time sliding between docks.`,
-    cost: TUNING.fastSlideCost,
-    available: true,
-  },
-  { id: 'twoLanes', title: 'Two-lane boarding', description: 'Board two people at a time.', cost: null, available: false },
-  { id: 'shelter', title: 'Bigger shelter', description: 'Give waiting crowds more room.', cost: null, available: false },
-] as const;
-export type UpgradeId = typeof UPGRADES[number]['id'];
+export type UpgradeId = UpgradeLine;
 export const EXPRESS_COST = TUNING.expressWharfCost;
+/** Market targets of 0.3.x: a medal earned against them survives the 0.4.0 retuning. */
+const LEGACY_MARKET_TARGETS = { bronze: 85, silver: 105, gold: 140 };
+const MEDALS = ['none', 'bronze', 'silver', 'gold'] as const;
 
-export type UpgradeCardState = 'affordable' | 'locked' | 'installed' | 'coming-soon';
+function fields(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' ? value as Record<string, unknown> : {};
+}
+
+function count(value: unknown): number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+
+function level(value: unknown, fallback: Level = 0): Level {
+  return value === 0 || value === 1 || value === 2 || value === 3 ? value : fallback;
+}
+
+function readRecord(value: unknown): WharfRecord {
+  const data = fields(value);
+  return { score: count(data.score), medal: MEDALS.find((medal) => medal === data.medal) ?? 'none' };
+}
+
+export function readProgress(value: unknown, oldBest = 0): Progress {
+  const data = fields(value);
+  const levels = fields(data.levels);
+  const expressWharf = data.expressWharf === true;
+  const records = fields(data.records);
+  const market = readRecord(records.market);
+  const express = readRecord(records.express);
+  // A Round 4 save already accounted for the kit best when its records were initialized.
+  const legacy = 'records' in data || 'allTimeBest' in data ? 0 : count(oldBest);
+  if (!expressWharf && legacy > 0) {
+    market.score = legacy;
+    market.medal = medalFor(legacy, LEGACY_MARKET_TARGETS);
+  }
+  return {
+    stamps: count(data.stamps),
+    shifts: count(data.shifts),
+    levels: {
+      gangway: Math.max(level(levels.gangway), data.fastSlide === true ? 2 : 0) as Level,
+      boarding: level(levels.boarding),
+      shelter: level(levels.shelter),
+    },
+    expressWharf,
+    introSeen: data.introSeen === true,
+    records: { market, express },
+    allTimeBest: expressWharf && legacy > 0 ? legacy : count(data.allTimeBest),
+  };
+}
+
+export function awardShift(progress: Progress, wharf: Wharf, score: number, medal: Medal): Progress {
+  const current = progress.records[wharf];
+  return {
+    ...progress,
+    stamps: progress.stamps + score,
+    shifts: progress.shifts + 1,
+    allTimeBest: progress.allTimeBest > 0 ? Math.max(progress.allTimeBest, score) : 0,
+    records: {
+      ...progress.records,
+      [wharf]: {
+        score: Math.max(score, current.score),
+        medal: MEDALS.indexOf(medal) > MEDALS.indexOf(current.medal) ? medal : current.medal,
+      },
+    },
+  };
+}
+
+export function buyUpgrade(progress: Progress, id: UpgradeId): Progress {
+  const current = progress.levels[id];
+  if (current === 3) return progress;
+  const cost = TUNING.upgrades[id].costs[current];
+  if (progress.stamps < cost) return progress;
+  return {
+    ...progress,
+    stamps: progress.stamps - cost,
+    levels: { ...progress.levels, [id]: current + 1 },
+  };
+}
+
+export function buyWharf(progress: Progress): Progress {
+  if (progress.expressWharf || progress.stamps < EXPRESS_COST) return progress;
+  return { ...progress, stamps: progress.stamps - EXPRESS_COST, expressWharf: true };
+}
 
 export interface UpgradeCard {
   id: UpgradeId | 'expressWharf';
-  kind: 'upgrade' | 'wharf';
   name: string;
-  benefit: string;
   metric: string;
+  level?: Level;
   cost: number | null;
-  state: UpgradeCardState;
+  state: 'affordable' | 'locked' | 'max';
   stateLabel: string;
   canBuy: boolean;
-}
-
-export interface UpgradeTuningOverrides {
-  baseSlideMs?: number;
-  fastSlideMs?: number;
-  boardMs?: number;
-  fastSlideCost?: number;
-  expressWharfCost?: number;
-  expressWharf?: WharfConfig;
 }
 
 function seconds(ms: number): string {
   return `${(ms / 1000).toFixed(2)} s`;
 }
 
-function purchaseState(installed: boolean, stamps: number, cost: number, installedLabel = 'Installed'): {
-  state: UpgradeCardState;
-  stateLabel: string;
-  canBuy: boolean;
-} {
-  if (installed) return { state: 'installed', stateLabel: installedLabel, canBuy: false };
+function purchaseState(stamps: number, cost: number | null): Pick<UpgradeCard, 'state' | 'stateLabel' | 'canBuy'> {
+  if (cost === null) return { state: 'max', stateLabel: 'Max', canBuy: false };
   if (stamps >= cost) return { state: 'affordable', stateLabel: 'Affordable', canBuy: true };
   return { state: 'locked', stateLabel: `Need ${cost - stamps} more`, canBuy: false };
 }
 
-export function describeUpgradeCards(progress: Progress, overrides: UpgradeTuningOverrides = {}): UpgradeCard[] {
-  const baseSlideMs = overrides.baseSlideMs ?? TUNING.baseSlideMs;
-  const fastSlideMs = overrides.fastSlideMs ?? TUNING.fastSlideMs;
-  const boardMs = overrides.boardMs ?? TUNING.boardMs;
-  const fastSlideCost = overrides.fastSlideCost ?? TUNING.fastSlideCost;
-  const expressWharfCost = overrides.expressWharfCost ?? TUNING.expressWharfCost;
-  const expressConfig = overrides.expressWharf ?? WHARVES.express;
+const UPGRADE_NAMES = {
+  gangway: 'Faster gangway',
+  boarding: 'Two-lane boarding',
+  shelter: 'Bigger shelter',
+} satisfies Record<UpgradeLine, string>;
 
-  const sharedPool = expressConfig.sharedPools[0];
-  const sharedSymbol = sharedPool ? ROUTE_SYMBOLS[sharedPool.route] : ROUTE_SYMBOLS.triangle;
-  const expressSeats = expressConfig.sailings.reduce((min, s) => Math.min(min, s.seats), Number.POSITIVE_INFINITY);
-
-  const fastStatus = purchaseState(progress.fastSlide, progress.stamps, fastSlideCost, 'Installed');
-  const expressStatus = purchaseState(progress.expressWharf, progress.stamps, expressWharfCost, 'Unlocked');
-
-  return [
-    {
-      id: 'fastSlide',
-      kind: 'upgrade',
-      name: 'Faster gangway',
-      benefit: 'Reach the next ferry sooner and leave fewer people behind.',
-      metric: `Slide ${seconds(baseSlideMs)} → ${seconds(fastSlideMs)}`,
-      cost: fastSlideCost,
-      ...fastStatus,
-    },
-    {
-      id: 'expressWharf',
-      kind: 'wharf',
-      name: expressConfig.name,
-      benefit: 'A new, faster-paced wharf with its own medals.',
-      metric: `Shared ${sharedSymbol} queue · ${expressSeats}-seat express ferries`,
-      cost: expressWharfCost,
-      ...expressStatus,
-    },
-    {
-      id: 'twoLanes',
-      kind: 'upgrade',
-      name: 'Two-lane boarding',
-      benefit: 'Board two passengers at once.',
-      metric: `1 → 2 lanes (${seconds(boardMs)}/person)`,
-      cost: null,
-      state: 'coming-soon',
-      stateLabel: 'Coming soon',
-      canBuy: false,
-    },
-    {
-      id: 'shelter',
-      kind: 'upgrade',
-      name: 'Bigger shelter',
-      benefit: 'Give waiting crowds more room.',
-      metric: 'Standard → Expanded shelter',
-      cost: null,
-      state: 'coming-soon',
-      stateLabel: 'Coming soon',
-      canBuy: false,
-    },
-  ];
+function effect(id: UpgradeLine, level: Level): string {
+  const current = TUNING.upgrades[id].values[level];
+  if (level === 3) {
+    if (id === 'gangway') return `Slide ${seconds(current)}`;
+    if (id === 'boarding') return `${TUNING.upgrades.boarding.lanes[level]} lanes, ${seconds(current)}/person`;
+    return `Holds ${current} per dock · fills ${current}-seat ferries`;
+  }
+  const next = TUNING.upgrades[id].values[level + 1]!;
+  if (id === 'gangway') return `Slide ${seconds(current)} → ${seconds(next)}`;
+  if (id === 'boarding') {
+    const lanes = TUNING.upgrades.boarding.lanes;
+    const laneText = level === 0 ? `${lanes[0]} → ${lanes[1]} lanes` : `${lanes[level]} lanes`;
+    return `${laneText}, ${seconds(current)} → ${seconds(next)}`;
+  }
+  return `Holds ${current} → ${next} per dock · fills ${next}-seat ferries`;
 }
 
-export function readProgress(value: unknown): Progress {
-  const data = value && typeof value === 'object' ? value as Partial<Progress> : {};
-  const count = (n: unknown): number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : 0;
-  return {
-    stamps: count(data.stamps),
-    shifts: count(data.shifts),
-    fastSlide: data.fastSlide === true,
-    expressWharf: data.expressWharf === true,
-    introSeen: data.introSeen === true,
-  };
-}
-
-export function awardShift(progress: Progress, score: number): Progress {
-  return { ...progress, stamps: progress.stamps + score, shifts: progress.shifts + 1 };
-}
-
-export function buyUpgrade(progress: Progress, id: UpgradeId): Progress {
-  const upgrade = UPGRADES.find((item) => item.id === id);
-  if (!upgrade?.available || progress.fastSlide || progress.stamps < upgrade.cost) return progress;
-  return { ...progress, stamps: progress.stamps - upgrade.cost, fastSlide: true };
-}
-
-export function buyWharf(progress: Progress): Progress {
-  if (progress.expressWharf || progress.stamps < EXPRESS_COST) return progress;
-  return { ...progress, stamps: progress.stamps - EXPRESS_COST, expressWharf: true };
+export function describeUpgradeCards(progress: Progress): UpgradeCard[] {
+  const cards: UpgradeCard[] = UPGRADE_LINES.map((id) => {
+    const level = progress.levels[id];
+    const cost = level === 3 ? null : TUNING.upgrades[id].costs[level];
+    return { id, name: UPGRADE_NAMES[id], metric: effect(id, level), level, cost, ...purchaseState(progress.stamps, cost) };
+  });
+  if (!progress.expressWharf) {
+    cards.push({
+      id: 'expressWharf', name: 'Express Wharf', metric: 'Shared ▲ queue · 4-seat express ferries',
+      cost: EXPRESS_COST, ...purchaseState(progress.stamps, EXPRESS_COST),
+    });
+  }
+  return cards;
 }

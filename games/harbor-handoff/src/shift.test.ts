@@ -12,7 +12,7 @@ import {
   type Sailing,
   type Wharf,
 } from './shift.ts';
-import { TUNING } from './tuning.ts';
+import { BASE_LOADOUT, TUNING } from './tuning.ts';
 
 const boat: Sailing = { dock: 0, route: 'triangle', at: 0, leave: 4000, seats: 2, crowd: 4 };
 
@@ -20,7 +20,7 @@ describe('harbor shift', () => {
   it('starts parked off-dock so an idle 100 s shift earns 0 on every wharf', () => {
     for (const wharf of Object.keys(WHARVES) as Wharf[]) {
       const config = WHARVES[wharf];
-      const shift = new Shift(config.sailings, false, config.sharedPools);
+      const shift = new Shift(config.sailings, BASE_LOADOUT, config.sharedPools);
       expect(shift.connectedDock).toBeNull();
       expect(shift.position).toBe(TUNING.parkedPosition);
       shift.advance(RUN_MS);
@@ -32,7 +32,7 @@ describe('harbor shift', () => {
   });
 
   it('boards a visible stream only while the gangway is snapped in place, and counts delivery at departure', () => {
-    const shift = new Shift([boat], false);
+    const shift = new Shift([boat], BASE_LOADOUT);
     expect(shift.docks[0]!.ferry?.sailing).toEqual(boat);
     shift.advance(600);
     expect(shift.docks[0]!.ferry?.boarded).toBe(0);
@@ -40,12 +40,12 @@ describe('harbor shift', () => {
     expect(shift.advance(100)).toEqual([]);
     expect(shift.connectedDock).toBeNull();
     // Slides 0.5 docks (280 ms) then boards 1 person (boardMs)
-    const firstBoardWindow = Math.ceil(TUNING.parkedPosition * TUNING.baseSlideMs) + TUNING.boardMs;
+    const firstBoardWindow = Math.ceil(TUNING.parkedPosition * TUNING.upgrades.gangway.values[0]) + TUNING.upgrades.boarding.values[0];
     expect(shift.advance(firstBoardWindow - 100)).toEqual([0]);
     expect(shift.docks[0]!.ferry?.boarded).toBe(1);
     expect(shift.docks[0]!.queue).toEqual({ triangle: 3, circle: 0, square: 0 });
     expect(shift.delivered).toBe(0);
-    shift.advance(TUNING.boardMs + 40);
+    shift.advance(TUNING.upgrades.boarding.values[0] + 40);
     expect(shift.docks[0]!.ferry?.boarded).toBe(2);
     shift.advance(4000);
     expect(shift.docks[0]!.ferry).toBeNull();
@@ -57,7 +57,7 @@ describe('harbor shift', () => {
       boat,
       { ...boat, at: 5000, leave: 8000 },
       { ...boat, at: 9000, leave: 10_000, seats: 4 },
-    ], false);
+    ], BASE_LOADOUT);
     shift.moveTo(0);
     shift.advance(3000);
     expect(shift.score).toBe(0);
@@ -70,12 +70,12 @@ describe('harbor shift', () => {
     shift.advance(RUN_MS);
     expect(shift.delivered).toBe(5);
     expect(shift.score).toBe(5 + 2 * TUNING.fullBonus);
-    expect(shift.fullStreak).toBe(0);
+    expect(shift.fullStreak).toBe(2);
   });
 
   it('forecasts the next sailing both while docked and during the gap', () => {
     const next = { ...boat, at: 6000, leave: 9000 };
-    const shift = new Shift([boat, next], false);
+    const shift = new Shift([boat, next], BASE_LOADOUT);
     expect(shift.nextSailing(0)).toBe(next);
     expect(shift.nextSailing(1)).toBeUndefined();
     shift.advance(5000);
@@ -95,7 +95,7 @@ describe('harbor shift', () => {
 
   it.each([false, true])('agrees with simulation at the last boarding tick (Faster gangway: %s)', (fast) => {
     const check = (leave: number) => {
-      const shift = new Shift([{ ...boat, dock: 2, leave }], fast);
+      const shift = new Shift([{ ...boat, dock: 2, leave }], { ...BASE_LOADOUT, gangway: fast ? 2 : 0 });
       shift.moveTo(0);
       shift.advance(400);
       const expected = shift.fillAt(2)?.canFill;
@@ -104,8 +104,8 @@ describe('harbor shift', () => {
       expect(shift.fullFerries === 1).toBe(expected);
       return expected;
     };
-    const boundary = 400 + 2 * (fast ? TUNING.fastSlideMs : TUNING.baseSlideMs) +
-      2 * TUNING.boardMs - TUNING.tickMs;
+    const boundary = 400 + 2 * (fast ? TUNING.upgrades.gangway.values[2] : TUNING.upgrades.gangway.values[0]) +
+      2 * TUNING.upgrades.boarding.values[0] - TUNING.tickMs;
     expect(check(boundary)).toBe(true);
     expect(check(boundary - TUNING.tickMs)).toBe(false);
   });
@@ -114,7 +114,7 @@ describe('harbor shift', () => {
     const shift = new Shift([
       { ...boat, dock: 1, seats: 1, crowd: 0, leave: 1020 },
       { ...boat, dock: 0, crowd: 1 },
-    ], false, WHARVES.express.sharedPools);
+    ], BASE_LOADOUT, WHARVES.express.sharedPools);
     expect(shift.fillAt(1)?.canFill).toBe(true);
     shift.moveTo(1);
     shift.advance(800);
@@ -128,7 +128,7 @@ describe('harbor shift', () => {
   });
 
   it('warns five seconds before the rush and starts it at 80 seconds', () => {
-    const shift = new Shift([], false);
+    const shift = new Shift([], BASE_LOADOUT);
     shift.advance(RUSH_MS - 5020);
     expect(shift.rushIn).toBeNull();
     shift.advance(20);
@@ -148,7 +148,7 @@ describe('harbor shift', () => {
         sailings.slice(1).forEach((sailing, i) => expect(sailing.at - sailings[i]!.leave).toBeGreaterThanOrEqual(1000));
       }
       const opening = timetable[0]!;
-      const shift = new Shift(timetable, false);
+      const shift = new Shift(timetable, BASE_LOADOUT);
       shift.advance(6000);
       shift.moveTo(opening.dock);
       shift.advance(2000);
@@ -161,7 +161,7 @@ describe('harbor shift', () => {
       { ...boat, leave: 400 },
       { ...boat, route: 'circle', at: 800, leave: 2600, crowd: 1 },
       { ...boat, at: 3000, leave: 6200, seats: 3, crowd: 0 },
-    ], false);
+    ], BASE_LOADOUT);
     shift.advance(500);
     expect(shift.delivered).toBe(0);
     expect(shift.docks[0]!.queue.triangle).toBe(4);
@@ -175,9 +175,9 @@ describe('harbor shift', () => {
   });
 
   it('stops boarding immediately when lifting the gangway and cancels partial boarding', () => {
-    const shift = new Shift([boat], false);
+    const shift = new Shift([boat], BASE_LOADOUT);
     shift.moveTo(0);
-    shift.advance(Math.ceil(TUNING.parkedPosition * TUNING.baseSlideMs) + 200);
+    shift.advance(Math.ceil(TUNING.parkedPosition * TUNING.upgrades.gangway.values[0]) + 200);
     expect(shift.boardingProgress).toBeGreaterThan(0);
     shift.lift();
     shift.advance(400);
@@ -187,28 +187,28 @@ describe('harbor shift', () => {
   });
 
   it('connects substantially earlier with the slide upgrade across full dock hops', () => {
-    const regular = new Shift([boat], false);
-    const fast = new Shift([boat], true);
+    const regular = new Shift([boat], BASE_LOADOUT);
+    const fast = new Shift([boat], { ...BASE_LOADOUT, gangway: 2 });
     for (const shift of [regular, fast]) {
       shift.moveTo(0);
       shift.advance(1000);
       shift.moveTo(1);
     }
-    regular.advance(TUNING.fastSlideMs + 40);
-    fast.advance(TUNING.fastSlideMs + 40);
+    regular.advance(TUNING.upgrades.gangway.values[2] + 40);
+    fast.advance(TUNING.upgrades.gangway.values[2] + 40);
     expect(regular.connectedDock).toBeNull();
     expect(fast.connectedDock).toBe(1);
   });
 
   it('uses slower triage-paced boarding within 650-850 ms per passenger', () => {
-    expect(TUNING.boardMs).toBeGreaterThanOrEqual(650);
-    expect(TUNING.boardMs).toBeLessThanOrEqual(850);
+    expect(TUNING.upgrades.boarding.values[0]).toBeGreaterThanOrEqual(650);
+    expect(TUNING.upgrades.boarding.values[0]).toBeLessThanOrEqual(850);
   });
 
   it('runs each timetable for exactly 100 seconds, stages a first conflict by 18-25 s, and a three-dock rush', () => {
     for (const wharf of Object.keys(WHARVES) as Wharf[]) {
       const config = WHARVES[wharf];
-      const shift = new Shift(config.sailings, false, config.sharedPools);
+      const shift = new Shift(config.sailings, BASE_LOADOUT, config.sharedPools);
       // Calm first 3 seconds: exactly 1 ferry docked
       shift.advance(2000);
       expect(shift.docks.filter((d) => d.ferry !== null).length).toBe(1);
@@ -250,7 +250,7 @@ describe('harbor shift', () => {
         { dock: 0, route: 'triangle', at: 0, leave: 5000, seats: 1, crowd: 3 },
         { dock: 1, route: 'triangle', at: 0, leave: 5000, seats: 4, crowd: 0 },
       ],
-      false,
+      BASE_LOADOUT,
       WHARVES.express.sharedPools,
     );
     expect(expressShift.availableCrowd(1, 'triangle')).toBe(3);
@@ -265,7 +265,7 @@ describe('harbor shift', () => {
         { dock: 0, route: 'triangle', at: 0, leave: 5000, seats: 1, crowd: 3 },
         { dock: 1, route: 'triangle', at: 0, leave: 5000, seats: 4, crowd: 0 },
       ],
-      false,
+      BASE_LOADOUT,
       WHARVES.market.sharedPools,
     );
     expect(marketShift.availableCrowd(1, 'triangle')).toBe(0);
@@ -281,10 +281,10 @@ describe('harbor shift', () => {
       { dock: 1, route: 'circle', at: 0, leave: 8000, seats: 6, crowd: 6 },
       { dock: 2, route: 'square', at: 0, leave: 8000, seats: 6, crowd: 6 },
     ];
-    const shift = new Shift(sailings, false);
+    const shift = new Shift(sailings, BASE_LOADOUT);
     // Snap to Dock 0 first
     shift.moveTo(0);
-    shift.advance(Math.ceil(TUNING.parkedPosition * TUNING.baseSlideMs));
+    shift.advance(Math.ceil(TUNING.parkedPosition * TUNING.upgrades.gangway.values[0]));
     expect(shift.connectedDock).toBe(0);
     expect(shift.sliding).toBe(false);
 
@@ -315,19 +315,19 @@ describe('harbor shift', () => {
     expect(shift.visualPosition).toBe(1);
 
     // Boarding resumes only after docking
-    expect(shift.advance(TUNING.boardMs)).toEqual([1]);
+    expect(shift.advance(TUNING.upgrades.boarding.values[0])).toEqual([1]);
     expect(shift.docks[1]!.ferry?.boarded).toBe(1);
 
-    // Verify exact total slide time for a full 1-dock hop matches TUNING.baseSlideMs
+    // Verify exact total slide time for a full 1-dock hop matches TUNING.upgrades.gangway.values[0]
     shift.moveTo(2);
-    shift.advance(TUNING.baseSlideMs - TUNING.tickMs);
+    shift.advance(TUNING.upgrades.gangway.values[0] - TUNING.tickMs);
     expect(shift.connectedDock).toBeNull();
     shift.advance(TUNING.tickMs);
     expect(shift.connectedDock).toBe(2);
   });
 
   it('cancels an active tap-slide immediately when a drag starts via lift()', () => {
-    const shift = new Shift([boat], false);
+    const shift = new Shift([boat], BASE_LOADOUT);
     shift.moveTo(2);
     shift.advance(200);
     expect(shift.sliding).toBe(true);
@@ -379,4 +379,64 @@ describe('harbor shift', () => {
     expect(custom.rules.some((rule) => /3-seat express/i.test(rule))).toBe(true);
     expect(custom.rules.some((rule) => /mixed routes/i.test(rule))).toBe(true);
   });
+});
+
+it('gives arriving routes priority without exceeding shelter capacity', () => {
+  const shift = new Shift([
+    { ...boat, crowd: 10 },
+    { ...boat, route: 'square', at: 5000, leave: 9000, crowd: 5 },
+  ], { gangway: 0, boarding: 0, shelter: 1 });
+  shift.advance(5000);
+  expect(shift.docks[0]!.queue).toEqual({ triangle: 5, circle: 0, square: 5 });
+});
+
+it.each([0, 1, 2, 3] as const)('fills the liner unlocked by shelter level %i', (shelter) => {
+  for (const seats of [10, 12, 14]) {
+    const shift = new Shift([{ ...boat, seats, crowd: seats, leave: 20_000 }], { gangway: 0, boarding: 0, shelter });
+    expect(shift.fillAt(0)?.tooFew).toBe(seats > 8 + shelter * 2);
+    shift.moveTo(0);
+    shift.advance(20_000);
+    expect(shift.fullFerries).toBe(Number(seats <= 8 + shelter * 2));
+  }
+});
+
+it('preserves a streak through impossible ferries and resets it for a fillable miss', () => {
+  const shift = new Shift([
+    boat,
+    { ...boat, dock: 1, at: 5000, leave: 9000, seats: 10, crowd: 10 },
+    { ...boat, dock: 1, at: 10_000, leave: 11_000, seats: 8, crowd: 8 },
+    { ...boat, dock: 2, at: 12_000, leave: 15_000 },
+  ], BASE_LOADOUT);
+  shift.moveTo(0);
+  shift.advance(11_000);
+  expect(shift.fullStreak).toBe(1);
+  shift.advance(4000);
+  expect(shift.fullStreak).toBe(0);
+});
+
+it.each([0, 1, 2, 3] as const)('boards one passenger per interval at boarding level %i', (boarding) => {
+  const shift = new Shift([boat], { ...BASE_LOADOUT, boarding });
+  shift.moveTo(0);
+  const travelBeforeSnap = TUNING.upgrades.gangway.values[0] / 2 - TUNING.tickMs;
+  shift.advance(travelBeforeSnap);
+  for (let passenger = 1; passenger <= boat.seats; passenger++) {
+    shift.advance(shift.boardMs - TUNING.tickMs);
+    expect(shift.docks[0]!.ferry?.boarded).toBe(passenger - 1);
+    shift.advance(TUNING.tickMs);
+    expect(shift.docks[0]!.ferry?.boarded).toBe(passenger);
+    expect(shift.docks[0]!.ferry?.lastBoardedAt).toBe(shift.elapsed);
+  }
+});
+
+it('awards a shared-queue rescue the full bonus without extending the arrival-based streak', () => {
+  const shift = new Shift([
+    boat,
+    { ...boat, at: 5000, leave: 9500, seats: 4, crowd: 0 },
+    { ...boat, dock: 1, at: 5500, leave: 6300, seats: 4, crowd: 4 },
+  ], BASE_LOADOUT, WHARVES.express.sharedPools);
+  shift.moveTo(0);
+  shift.advance(9500);
+  expect(shift.fullFerries).toBe(2);
+  expect(shift.fullStreak).toBe(1);
+  expect(shift.score).toBe(6 + 2 * TUNING.fullBonus);
 });
