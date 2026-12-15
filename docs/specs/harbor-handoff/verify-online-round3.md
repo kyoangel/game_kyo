@@ -91,3 +91,44 @@ Measured across 3 fresh browser contexts with CDP HTTP cache disabled (`1280×72
 - Main game JS bundle (`harbor-handoff/game/assets/index-v-s9fFm-.js`): `380,746 B` transferred / `1,568,724 B` decoded.
 - Third-party overhead in total wire transfer is Google Fonts CSS/fonts (`208,141 B` CSS + font payloads), GA4 `gtag.js`, and Cloudflare Web Analytics `beacon.min.js`.
 - Across all checks, `0` console errors, `0` page errors, and `0` HTTP `>=400` responses occurred. (During check 1's click navigation from lobby to `/harbor-handoff/`, one in-flight `cloudflareinsights.com/cdn-cgi/rum` ping reported `net::ERR_ABORTED` on page unload, which is expected beacon teardown behavior.)
+
+---
+
+## 0.3.1 re-check
+
+Date: 2026-12-16 (live check against `https://games.kymistudio.tw/` and `https://games.kymistudio.tw/harbor-handoff/?lang=en`; iframe confirmed `./game/index.html?v=0.3.1` / `https://games.kymistudio.tw/harbor-handoff/game/?v=0.3.1` on every run)  
+Scope: Independent Playwright Chromium headless re-check after results dialog CSS-only update (coming-soon card details hidden on phones, columns shrink cleanly). Scratch scripts, JSON outputs, and screenshots: `/private/tmp/claude-501/s/522677991282/scratchpad/v31/`.
+
+### 1. Results Dialog Matrix (`1280×720`, `390×844`, `844×390` × Without/With Express Wharf × Default/Verdana) — **PASS**
+Every combination was tested live on `v=0.3.1` after completing real-time shifts, with both the default font stack and forced `Verdana, sans-serif` on `.harbor-dialog` and all descendants. All screenshots were visually inspected.
+
+| Viewport | Express Wharf | Font | Dialog `scrollW×scrollH` (`clientW×clientH`) | H/V Scroll | Min Text | Coming-Soon Details | Screenshot |
+| --- | --- | --- | --- | --- | ---: | --- | --- |
+| `1280×720` (desktop `900×675` iframe) | Locked | Default | `716×400` (`716×400`) | None | `12 px` | Visible (`block`) | `desktop-no-express-1280x720-default.png` |
+| `1280×720` (desktop `900×675` iframe) | Locked | Verdana | `716×453` (`716×453`) | None | `12 px` | Visible (`block`) | `desktop-no-express-1280x720-verdana.png` |
+| `390×844` (touch phone) | Locked | Default | `348×560` (`348×560`) | None | `12 px` | Hidden (`none`) | `no-express-390x844-default.png` |
+| `390×844` (touch phone) | Locked | Verdana | `348×620` (`348×620`) | None | `12 px` | Hidden (`none`) | `no-express-390x844-verdana.png` |
+| `844×390` (touch phone) | Locked | Default | `776×281` (`776×281`) | None | `12 px` | Hidden (`none`) | `no-express-844x390-default.png` |
+| `844×390` (touch phone) | Locked | Verdana | `776×283` (`776×283`) | None | `12 px` | Hidden (`none`) | `no-express-844x390-verdana.png` |
+| `1280×720` (desktop `900×675` iframe) | Unlocked | Default | `716×404` (`716×404`) | None | `12 px` | Visible (`block`) | `with-express-1280x720-default.png` |
+| `1280×720` (desktop `900×675` iframe) | Unlocked | Verdana | `716×458` (`716×458`) | None | `12 px` | Visible (`block`) | `with-express-1280x720-verdana.png` |
+| `390×844` (touch phone) | Unlocked | Default | `348×646` (`348×646`) | None | `12 px` | Hidden (`none`) | `with-express-390x844-default.png` |
+| `390×844` (touch phone) | Unlocked | Verdana | `348×658` (`348×658`) | None | `12 px` | Hidden (`none`) | `with-express-390x844-verdana.png` |
+| `844×390` (touch phone) | Unlocked | Default | `776×315` (`776×315`) | None | `12 px` | Hidden (`none`) | `mobile-with-express-844x390-default.png` |
+| `844×390` (touch phone) | Unlocked | Verdana | `776×320` (`776×320`) | None | `12 px` | Hidden (`none`) | `mobile-with-express-844x390-verdana.png` |
+
+- Also checked switching the wharf selector to `Market Pier` while Express Wharf is unlocked under forced Verdana: `390×844` (`348×622`, no scroll, `12 px`) and `844×390` (`776×286`, no scroll, `12 px`, `mobile-with-express-market-844x390-verdana.png`).
+- **Actions verified:** `Next shift` closed the dialog and launched a new shift cleanly both with Express Wharf unlocked (`with-express-after-next-shift.png`) and locked; `Back to lobby` navigated top-level to `https://games.kymistudio.tw/` (`phone-03-lobby-best.png`).
+- Zero console errors and zero page errors across all runs.
+
+### 2. Full Real-Time Shift on `390×844` Touch Phone — **PASS**
+- Clean `390×844` touch context (`hasTouch: true, isMobile: true`) on `v=0.3.1`; played a full real-time shift (`102,194 ms`) using 12 touch taps (`phone-01-before-tap.png` → `phone-02-after-tap.png` confirmed `TICKET STAMPED`, `✓ CAN FILL 1/7`).
+- **Points breakdown:** `83 passengers + 9 full ferries × 5 = 128 points` (`83 + 9 × 5 = 128`, `Silver medal`); meta line `+128 stamps · 128 to spend · Best 128`.
+- **Stamps awarded once:** `localStorage` checked immediately on results open and re-checked 2.5 s later; both reads identically returned `{"stamps":128,"shifts":1,"fastSlide":false,"expressWharf":false,"introSeen":true}` and `best = "128"`.
+- **Lobby best:** Tapping `Back to lobby` returned to `https://games.kymistudio.tw/` where the Harbor Handoff card displayed `Best · 128`.
+- `0` console errors, `0` page errors.
+
+### 3. Lobby & 8 Other Games Boot — **PASS**
+- Lobby `https://games.kymistudio.tw/?lang=en` returned HTTP `200` with `0` console/page errors (`lobby-1280x720.png`); clicking Harbor Handoff opened `./game/index.html?v=0.3.1` with `0` errors.
+- All 8 other lobby games returned HTTP `200`, booted cleanly, and produced `0` console errors and `0` page errors:
+  - `neon-rush` (`v=3.11.3`, iframe canvas `900×506`), `chrono-blade` (`v=1.0.0`, iframe canvas `1100×619`), `chrono-rush` (`v=1.1.0`, iframe canvas `1100×619`), `neon-rush-stages` (`v=0.1.0`, iframe canvas `900×506`), `puffback` (`v=0.1.1`, iframe canvas `900×506`), `merge10` (DOM menu rendered cleanly), `merge10x` (canvas `480×480`), `pixel-squad` (canvas `405×720`).
