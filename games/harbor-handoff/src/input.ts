@@ -56,8 +56,8 @@ export type InputAction =
   | { type: 'dragCancel' }
   | { type: 'tap'; dock: number };
 
-const HANDLE_HIT_X = 38;
-const HANDLE_HIT_Y = 36;
+const HANDLE_HIT_X = 44;
+const HANDLE_HIT_Y = 38;
 const TAP_SLOP = 20;
 
 type ActivePointer =
