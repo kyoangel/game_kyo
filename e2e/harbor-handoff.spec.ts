@@ -324,6 +324,22 @@ test('keeps AFK earnings at 0 and preserves 0.2.0 saves (stamps, shifts, unlocks
   await expect(results.getByText(/76 to spend/)).toBeVisible();
 });
 
+test('results fit phones whose fallback font is wide', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await boot(page);
+  await page.evaluate(() => localStorage.setItem('gk:harbor-handoff:v1:harbor-progress',
+    JSON.stringify({ stamps: 7, shifts: 3, fastSlide: false, expressWharf: true, introSeen: true })));
+  await boot(page);
+  // Verdana matches the metrics of DejaVu Sans, the Linux fallback; the spacing adds a margin on top.
+  await page.addStyleTag({
+    content: '.harbor-dialog, .harbor-dialog * { font-family: Verdana, "DejaVu Sans", sans-serif !important; letter-spacing: 0.01em; }',
+  });
+  await advance(page, 100_000);
+  for (const viewport of [
+    { width: 1280, height: 720 }, { width: 390, height: 844 }, { width: 844, height: 390 },
+  ]) await assertResultsFitWithoutScroll(page, viewport);
+});
+
 test('shows dock forecasts, fill cues, departure stamps and the rush warning', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await boot(page);

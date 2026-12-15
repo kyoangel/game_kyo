@@ -170,3 +170,7 @@ At 400 ms, planner delivers 19.2–20.8% more passengers than the stronger blind
 
 - The closing one-second beat uses wall-clock time. With Phaser's delta it stalled under load and two browser tests failed.
 - The fill cue and seat count share one 17-unit chip under the ferry (about 12 CSS px on a phone, was about 9), the countdown is larger, and the departure result is stamped on the leaving ferry.
+
+### 0.3.1: results layout with wide fallback fonts
+
+CI on Linux found 34 px of horizontal overflow in the results dialog at 390x844; macOS fonts hid it locally. Columns can now shrink, and on phones the two "Coming soon" cards keep only name and state. A browser test repeats the fit check with Verdana at the three required sizes. With Trebuchet or Arial metrics 360x740 and 740x360 also fit; with a Verdana-wide font they still scroll vertically (70 px and 11 px), with "Next shift" above the fold.

@@ -112,7 +112,7 @@
 
 .result-grid {
   display: grid;
-  grid-template-columns: 0.92fr 1.18fr;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.18fr);
   gap: 12px;
   align-items: start;
 }
@@ -187,7 +187,7 @@
 }
 .coming-soon-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
 
@@ -271,8 +271,19 @@
 /* Portrait phone layout: Next shift stays immediately reachable without scrolling */
 @media (max-width: 560px) {
   .harbor-dialog { padding: 14px; }
-  .result-grid { grid-template-columns: 1fr; gap: 10px; }
-  .coming-soon-grid { grid-template-columns: 1fr 1fr; }
+  .result-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+}
+
+/* Phones fall back to wider fonts than desktop, so cards that cannot be bought yet keep only name and state. */
+@media (max-width: 560px), (max-height: 440px) {
+  .harbor-results { width: min(780px, calc(100% - 16px)); }
+  .harbor-dialog .result-grid { gap: 8px 10px; }
+  .is-coming-soon .upgrade-benefit,
+  .is-coming-soon .upgrade-bottom { display: none; }
+  .is-coming-soon .upgrade-top { flex-wrap: wrap; gap: 2px 6px; }
+  .result-actions .lobby-button { padding: 4px 8px; }
+  .challenge-stats { gap: 3px 4px; }
+  .stat-chip { font-size: 0.75rem; padding: 1px 5px; }
 }
 
 /* Compact landscape phone layout (e.g. 844x390): zero internal scrolling */
