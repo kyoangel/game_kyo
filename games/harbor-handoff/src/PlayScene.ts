@@ -107,7 +107,8 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private newTimetable(wharf: Wharf): Timetable {
-    return this.progress.introSeen ? generateTimetable(wharf, this.newSeed(), this.progress.levels) : firstTimetable();
+    const tutorial = wharf === 'market' && !this.progress.introSeen;
+    return tutorial ? firstTimetable() : generateTimetable(wharf, this.newSeed(), this.progress.levels);
   }
 
   private newSeed(): number {
