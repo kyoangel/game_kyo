@@ -279,7 +279,7 @@
   .harbor-results { width: min(780px, calc(100% - 16px)); }
   .harbor-dialog .result-grid { gap: 8px 10px; }
   .is-coming-soon .upgrade-benefit,
-  .is-coming-soon .upgrade-bottom { display: none; }
+  .is-coming-soon .upgrade-metric { display: none; }
   .is-coming-soon .upgrade-top { flex-wrap: wrap; gap: 2px 6px; }
   .result-actions .lobby-button { padding: 4px 8px; }
   .challenge-stats { gap: 3px 4px; }

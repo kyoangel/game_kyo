@@ -173,4 +173,4 @@ At 400 ms, planner delivers 19.2–20.8% more passengers than the stronger blind
 
 ### 0.3.1: results layout with wide fallback fonts
 
-CI on Linux found 34 px of horizontal overflow in the results dialog at 390x844; macOS fonts hid it locally. Columns can now shrink, and on phones the two "Coming soon" cards keep only name and state. A browser test repeats the fit check with Verdana at the three required sizes. With Trebuchet or Arial metrics 360x740 and 740x360 also fit; with a Verdana-wide font they still scroll vertically (70 px and 11 px), with "Next shift" above the fold.
+CI on Linux found 34 px of horizontal overflow in the results dialog at 390x844; macOS fonts hid it locally. Columns can now shrink, and on phones the two "Coming soon" cards keep only name and state. A browser test repeats the fit check with Verdana at the three required sizes. With Trebuchet or Arial metrics 360x740 and 740x360 also fit; with a Verdana-wide font the smallest sizes can still scroll vertically, with "Next shift" above the fold.
