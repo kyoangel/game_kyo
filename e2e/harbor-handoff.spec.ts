@@ -185,7 +185,7 @@ async function assertResultsFitWithoutScroll(page: Page, viewport: { width: numb
 }
 
 test('earns stamps, buys upgrades, starts the previewed timetable and keeps wharf records', async ({ page }) => {
-  test.setTimeout(60_000);
+  if (!process.env.CI) test.setTimeout(60_000); // CI keeps the longer budget from playwright.config.ts
   await page.setViewportSize(viewports[0]!);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
