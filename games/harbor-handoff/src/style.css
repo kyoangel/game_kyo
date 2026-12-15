@@ -77,6 +77,26 @@
 .result-grid section { min-width: 0; }
 .result-grid .coming-soon { color: #50685a; font-size: 0.8rem; margin: 0; }
 
+.wharf-selector {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 2px 0;
+}
+.harbor-dialog .wharf-option {
+  font-size: 0.85rem;
+  padding: 6px 8px;
+  background: #f5e4bc;
+}
+.harbor-dialog .wharf-option.is-active {
+  background: #173f40;
+  color: #fff4dc;
+  border-color: #173f40;
+}
+.harbor-dialog .wharf-option.is-active:hover {
+  background: #1e5253;
+}
+
 @media (max-width: 490px) {
   .result-grid { grid-template-columns: 1fr; }
 }

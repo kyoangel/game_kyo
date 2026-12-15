@@ -8,6 +8,7 @@ interface Actions {
   lobby(): void;
   toggleSound(): Promise<boolean>;
   next(): void;
+  selectWharf(wharf: Wharf): void;
   buyUpgrade(id: UpgradeId): void;
   buyWharf(): void;
 }
@@ -92,7 +93,25 @@ export class HarborPanels {
     grid.className = 'result-grid';
     const next = document.createElement('section');
     const nextButton = button('Next shift', () => this.actions.next(), 'main-button');
-    next.append(text('h3', `Next: ${WHARF_NAMES[nextWharf]}`), text('p', WHARF_PREVIEWS[nextWharf]), nextButton);
+    next.append(text('h3', `Next: ${WHARF_NAMES[nextWharf]}`), text('p', WHARF_PREVIEWS[nextWharf]));
+    if (progress.expressWharf) {
+      const switcher = document.createElement('div');
+      switcher.className = 'wharf-selector';
+      switcher.setAttribute('role', 'group');
+      switcher.setAttribute('aria-label', 'Choose wharf');
+      for (const wharf of ['market', 'express'] as const) {
+        const active = wharf === nextWharf;
+        const choice = button(
+          WHARF_NAMES[wharf],
+          () => this.actions.selectWharf(wharf),
+          active ? 'wharf-option is-active' : 'wharf-option',
+        );
+        choice.setAttribute('aria-pressed', String(active));
+        switcher.append(choice);
+      }
+      next.append(switcher);
+    }
+    next.append(nextButton);
     if (this.hasLobby) next.append(button('Back to lobby', () => this.actions.lobby(), 'lobby-button'));
 
     const shop = document.createElement('section');

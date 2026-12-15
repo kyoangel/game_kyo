@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { ROUTES, RUN_MS, type Ferry, type Route, type Shift, type Wharf, WHARF_NAMES } from './shift.ts';
+import { TUNING } from './tuning.ts';
 
 const INK = 0x173f40;
 const PAPER = 0xfff1d2;
@@ -31,7 +32,7 @@ function layout(width: number, height: number) {
 
 function badge(g: Phaser.GameObjects.Graphics, x: number, y: number, route: Route, r: number): void {
   g.fillStyle(INK);
-  g.fillCircle(x, y, r + 4);
+  g.fillCircle(x, y, r + 3.5);
   g.fillStyle(ROUTE_COLORS[route]);
   g.fillCircle(x, y, r);
   g.fillStyle(INK);
@@ -56,6 +57,39 @@ function person(g: Phaser.GameObjects.Graphics, x: number, y: number, route: Rou
   g.fillRoundedRect(x - 7 * scale, y - 13 * scale, 14 * scale, 5 * scale, 2 * scale);
 }
 
+function crowdSlots(queue: Record<Route, number>, activeRoute: Route | null, crossingRoute: Route | null, max = 8): Route[] {
+  const remaining: Record<Route, number> = {
+    triangle: Math.max(0, queue.triangle - Number(crossingRoute === 'triangle')),
+    circle: Math.max(0, queue.circle - Number(crossingRoute === 'circle')),
+    square: Math.max(0, queue.square - Number(crossingRoute === 'square')),
+  };
+  const order: Route[] = activeRoute
+    ? [activeRoute, ...ROUTES.filter((r) => r !== activeRoute)]
+    : [...ROUTES];
+  const present = order.filter((route) => remaining[route] > 0);
+  const picked: Route[] = [];
+  // Interleave routes so mismatched crowds remain clearly visible even when queues are large.
+  while (picked.length < max && present.length > 0) {
+    for (let i = 0; i < present.length && picked.length < max; i++) {
+      const route = present[i]!;
+      if (remaining[route] > 0) {
+        picked.push(route);
+        remaining[route]--;
+      }
+    }
+    for (let i = present.length - 1; i >= 0; i--) {
+      if (remaining[present[i]!] <= 0) present.splice(i, 1);
+    }
+  }
+  // Place mismatched routes on the back row and matching route on the front row near the gangway.
+  if (activeRoute) {
+    const mismatched = picked.filter((r) => r !== activeRoute);
+    const matching = picked.filter((r) => r === activeRoute);
+    return [...mismatched, ...matching];
+  }
+  return picked;
+}
+
 export class HarborView {
   private readonly backdrop: Phaser.GameObjects.Graphics;
   private readonly props: Phaser.GameObjects.Graphics;
@@ -63,7 +97,9 @@ export class HarborView {
   private readonly tagline: Phaser.GameObjects.Text;
   private readonly dockLabels: Phaser.GameObjects.Text[];
   private readonly queueLabels: Phaser.GameObjects.Text[];
+  private readonly sharedLabel: Phaser.GameObjects.Text;
   private readonly departureLabels: Phaser.GameObjects.Text[];
+  private readonly fullBadges: Phaser.GameObjects.Text[];
   private readonly boatClocks: Phaser.GameObjects.Text[];
   private readonly seatsLabels: Phaser.GameObjects.Text[];
   private readonly hint: Phaser.GameObjects.Text;
@@ -83,8 +119,10 @@ export class HarborView {
     this.title = this.text('Harbor Handoff', 44, '#173f40', SERIF).setOrigin(0, 0);
     this.tagline = this.text('ONE GANGWAY  /  TIMED DEPARTURES', 16, '#285654').setOrigin(0, 0);
     this.dockLabels = ROUTES.map((_, i) => this.text(`DOCK 0${i + 1}`, 15, '#ffedc9'));
-    this.queueLabels = ROUTES.map(() => this.text('', 17, '#173f40'));
+    this.queueLabels = ROUTES.map(() => this.text('', 16, '#173f40'));
+    this.sharedLabel = this.text('SHARED ▲', 11, '#173f40').setVisible(false);
     this.departureLabels = ROUTES.map(() => this.text('DEPARTS IN', 11, '#173f40'));
+    this.fullBadges = ROUTES.map(() => this.text('FULL', 13, '#ffcc54').setVisible(false));
     this.boatClocks = ROUTES.map(() => this.text('', 27, '#173f40'));
     this.seatsLabels = ROUTES.map(() => this.text('', 15, '#ffedc9'));
     this.hint = this.text('Drag to board', 22, '#173f40')
@@ -116,10 +154,12 @@ export class HarborView {
     this.shiftClock.setPosition(width / 2, foot + 2);
     this.delivered.setPosition(width * (portrait ? 0.20 : 0.25), foot + 3);
     this.stamps.setPosition(width * (portrait ? 0.80 : 0.75), foot + 3);
-    this.dockLabels.forEach((label, i) => label.setPosition(docks[i]!, shore - (portrait ? 131 : 101)));
-    this.queueLabels.forEach((label, i) => label.setPosition(docks[i]!, shore - (portrait ? 107 : 80)));
+    this.dockLabels.forEach((label, i) => label.setPosition(docks[i]!, shore - (portrait ? 131 : 104)));
+    this.queueLabels.forEach((label, i) => label.setPosition(docks[i]!, shore - (portrait ? 107 : 83)));
+    this.sharedLabel.setPosition((docks[0]! + docks[1]!) / 2, shore - (portrait ? 131 : 104));
     this.departureLabels.forEach((label, i) => label.setPosition(docks[i]! + 22, fleetY - 22));
-    this.boatClocks.forEach((label, i) => label.setPosition(docks[i]! + 22, fleetY + 1));
+    this.fullBadges.forEach((label, i) => label.setPosition(docks[i]! + 22, fleetY - 21));
+    this.boatClocks.forEach((label, i) => label.setPosition(docks[i]! + 22, fleetY + 2));
     this.seatsLabels.forEach((label, i) => label.setPosition(docks[i]!, fleetY + (portrait ? 58 : 51)));
     this.drawBackdrop();
   }
@@ -128,6 +168,7 @@ export class HarborView {
     const { shore, fleetY, docks, rail, portrait } = this.frame;
     const g = this.props;
     g.clear();
+    const pulse = 0.5 + 0.5 * Math.sin(this.scene.time.now / 210);
     const shiftSeconds = Math.ceil((RUN_MS - shift.elapsed) / 1000);
     const clock = `${Math.floor(shiftSeconds / 60)}:${String(shiftSeconds % 60).padStart(2, '0')}`;
     this.shiftLabel.setText(shift.rush ? 'DEPARTURE RUSH' : WHARF_NAMES[wharf].toUpperCase())
@@ -136,60 +177,106 @@ export class HarborView {
     this.delivered.setText(`${shift.delivered} delivered`);
     this.stamps.setText(`${balance} stamps`);
 
+    const isExpress = wharf === 'express';
+    this.sharedLabel.setVisible(isExpress);
+    if (isExpress) {
+      const midX = (docks[0]! + docks[1]!) / 2;
+      const laneY = shore - (portrait ? 131 : 104);
+      g.lineStyle(4, ROUTE_COLORS.triangle, 0.85);
+      g.lineBetween(docks[0]! + 42, laneY, docks[1]! - 42, laneY);
+      g.fillStyle(ROUTE_COLORS.triangle);
+      g.fillRoundedRect(midX - 36, laneY - 10, 72, 20, 8);
+      g.lineStyle(2, INK);
+      g.strokeRoundedRect(midX - 36, laneY - 10, 72, 20, 8);
+    }
+
+    const sourceDock = shift.boardingSourceDock();
     for (const [i, dock] of shift.docks.entries()) {
       const x = docks[i]!;
       const crowd = ROUTES.reduce((sum, route) => sum + dock.queue[route], 0);
-      this.dockLabels[i]!.setText(wharf === 'express' && i === 1 ? 'EXPRESS' : `DOCK 0${i + 1}`);
+      this.dockLabels[i]!.setText(isExpress && i === 1 ? 'EXPRESS' : `DOCK 0${i + 1}`);
+      const presentRoutes = ROUTES.filter((route) => dock.queue[route] > 0);
       const queueLabel = this.queueLabels[i]!;
-      queueLabel.setText(`${crowd} waiting`).setX(x + (crowd ? 12 : 0));
-      const waitingRoute = ROUTES.find((route) => dock.queue[route] > 0);
-      if (waitingRoute) badge(g, x - 42, queueLabel.y, waitingRoute, 9);
-      let shown = 0;
-      for (const route of ROUTES) {
-        const crossing = shift.connectedDock === i && shift.boardingProgress > 0 && dock.ferry?.sailing.route === route;
-        for (let j = Number(crossing); j < dock.queue[route] && shown < 8; j++, shown++) {
-          const dx = x + (shown % 4 - 1.5) * 23;
-          const dy = shore - (portrait ? 72 : 50) + Math.floor(shown / 4) * 25;
-          person(g, dx, dy, route, shown);
-        }
-      }
+      const badgeOffset = presentRoutes.length * 10;
+      queueLabel.setText(`${crowd} waiting`).setX(x + (crowd ? badgeOffset + 2 : 0));
+      presentRoutes.forEach((route, idx) => {
+        badge(g, x - 38 - (presentRoutes.length - 1 - idx) * 18 + (badgeOffset - 10), queueLabel.y, route, 7.5);
+      });
+
+      const activeRoute = dock.ferry?.sailing.route ?? null;
+      const crossingRoute = sourceDock === i && shift.connectedDock !== null
+        ? shift.docks[shift.connectedDock]?.ferry?.sailing.route ?? null
+        : null;
+      const visibleCrowd = crowdSlots(dock.queue, activeRoute, crossingRoute);
+      const personScale = portrait ? 1 : 0.86;
+      const rowStart = shore - (portrait ? 78 : 57);
+      const rowStep = portrait ? 24 : 19;
+      visibleCrowd.forEach((route, shown) => {
+        const dx = x + (shown % 4 - 1.5) * (portrait ? 23 : 21);
+        const dy = rowStart + Math.floor(shown / 4) * rowStep;
+        person(g, dx, dy, route, shown, personScale);
+      });
+
       if (dock.ferry) this.drawFerry(dock.ferry, x, fleetY);
       const leaving = dock.departing;
       if (!dock.ferry && leaving) {
         const time = (shift.elapsed - leaving.sailing.leave) / 940;
         if (time < 1) this.drawFerry(leaving, x + time * 90, fleetY + time * 95, 1 - time);
       }
+      const isFull = dock.ferry !== null && dock.ferry.boarded >= dock.ferry.sailing.seats;
       const seconds = Math.ceil(((dock.ferry?.sailing.leave ?? shift.elapsed) - shift.elapsed) / 1000);
-      this.departureLabels[i]!.setVisible(dock.ferry !== null);
+      this.departureLabels[i]!.setVisible(dock.ferry !== null && !isFull);
+      this.fullBadges[i]!.setVisible(isFull);
       this.boatClocks[i]!.setVisible(dock.ferry !== null).setText(`${seconds}s`)
-        .setColor(seconds <= 5 ? '#9d3027' : '#173f40');
-      this.seatsLabels[i]!.setVisible(dock.ferry !== null).setText(dock.ferry ? `${dock.ferry.boarded} / ${dock.ferry.sailing.seats} aboard` : '');
+        .setColor(isFull ? '#50685a' : seconds <= TUNING.urgentSeconds ? '#9d3027' : '#173f40');
+      this.seatsLabels[i]!.setVisible(dock.ferry !== null).setText(
+        dock.ferry
+          ? isFull
+            ? `FULL · ${dock.ferry.boarded} / ${dock.ferry.sailing.seats}`
+            : `${dock.ferry.boarded} / ${dock.ferry.sailing.seats} aboard`
+          : '',
+      );
     }
 
     const x = this.railX(shift.position);
-    this.drawGangway(x, rail, shift.connectedDock !== null, showHint);
+    this.drawGangway(x, rail, shift.connectedDock !== null, showHint, pulse);
     if (shift.connectedDock !== null && shift.boardingProgress > 0) {
       const ferry = shift.docks[shift.connectedDock]?.ferry;
       if (ferry) {
         const t = shift.boardingProgress;
-        person(g, x, rail + 3 + t * 92 + Math.sin(t * 30) * 2, ferry.sailing.route, ferry.boarded);
+        const walkSpan = Math.max(36, (fleetY - 42) - (rail + 10));
+        person(g, x, rail + 10 + t * walkSpan + Math.sin(t * 30) * 2, ferry.sailing.route, ferry.boarded);
       }
     }
 
-    this.hint.setPosition(x, rail - (portrait ? 64 : 41)).setVisible(showHint);
+    this.hint.setPosition(x, rail - (portrait ? 66 : 48)).setVisible(showHint);
     if (showHint) {
-      if (shift.docks[0]?.ferry) {
-        g.lineStyle(3, 0xffe28a);
-        g.strokeCircle(docks[0]!, rail, 16);
-      }
       g.fillStyle(0xffe28a);
-      g.fillTriangle(x - 8, rail - 28, x + 8, rail - 28, x, rail - 19);
+      g.fillTriangle(x - 8, rail - (portrait ? 34 : 26), x + 8, rail - (portrait ? 34 : 26), x, rail - 19);
+      const targetDock = shift.docks.findIndex((dock) => dock.ferry !== null);
+      if (targetDock >= 0) {
+        const targetX = docks[targetDock]!;
+        g.lineStyle(3, 0xffe28a, 0.55 + pulse * 0.45);
+        g.strokeCircle(targetX, rail, 15 + pulse * 5);
+        const delta = targetX - x;
+        if (Math.abs(delta) > 48) {
+          const dir = Math.sign(delta);
+          const startX = x + dir * 36;
+          const endX = targetX - dir * 23;
+          const nudge = dir * (pulse * 4);
+          g.lineStyle(4, 0xffe28a, 0.65 + pulse * 0.35);
+          g.lineBetween(startX, rail, endX + nudge, rail);
+          g.fillStyle(0xffe28a, 0.75 + pulse * 0.25);
+          const tipX = endX + nudge + dir * 5;
+          g.fillTriangle(tipX, rail, tipX - dir * 10, rail - 7, tipX - dir * 10, rail + 7);
+        }
+      }
     }
     const stampAge = stamp ? (shift.elapsed - stamp.at) / 1050 : 1;
     this.feedback.setVisible(stampAge < 1);
     if (stamp && stampAge < 1) {
       this.feedback.setText(stamp.first ? 'TICKET STAMPED' : '+1 BOARDED')
-        .setPosition(docks[stamp.dock]!, shore + 40 - stampAge * 14)
+        .setPosition(docks[stamp.dock]!, shore + 36 - stampAge * 14)
         .setAngle(-7);
     }
   }
@@ -223,7 +310,7 @@ export class HarborView {
     }
     for (const [i, x] of docks.entries()) {
       const scale = portrait ? 1.25 : 0.83;
-      const houseY = shore - (portrait ? 153 : 117);
+      const houseY = shore - (portrait ? 153 : 120);
       this.house(g, x - 27 * scale, houseY, scale, i === 1 ? 0xc45342 : CORAL);
       this.house(g, x + 24 * scale, houseY + 2, scale * 0.7, i === 2 ? 0x9b4b41 : 0xb45b42);
       g.fillStyle(INK, 0.21);
@@ -233,13 +320,17 @@ export class HarborView {
       g.lineStyle(2, 0xaa774d);
       for (let post = -27; post <= 27; post += 18) g.lineBetween(x + post, shore - 15, x + post, shore + 30);
       g.fillStyle(INK);
-      g.fillRoundedRect(x - 42, shore - (portrait ? 143 : 113), 84, 24, 7);
+      g.fillRoundedRect(x - 42, shore - (portrait ? 143 : 116), 84, 24, 7);
     }
 
     g.lineStyle(8, 0xac814f);
     g.lineBetween(docks[0]! - 17, rail, docks[2]! + 17, rail);
     g.lineStyle(2, 0xffedc9);
     g.lineBetween(docks[0]! - 17, rail - 3, docks[2]! + 17, rail - 3);
+    // Subtle off-dock rest bumper where the gangway starts parked.
+    const parkX = this.railX(TUNING.parkedPosition);
+    g.fillStyle(0x7c5a34);
+    g.fillRoundedRect(parkX - 6, rail - 8, 12, 16, 4);
     for (const x of docks) {
       g.fillStyle(INK);
       g.fillCircle(x, rail, 12);
@@ -272,6 +363,7 @@ export class HarborView {
     const g = this.props;
     const width = this.frame.dockWidth;
     const route = ferry.sailing.route;
+    const isFull = ferry.boarded >= ferry.sailing.seats;
     g.fillStyle(INK, 0.18 * alpha);
     g.fillRoundedRect(x - width / 2 + 4, y - 30, width, 80, 36);
     g.fillStyle(INK, alpha);
@@ -280,6 +372,12 @@ export class HarborView {
     g.fillRoundedRect(x - width / 2 + 4, y - 38, width - 8, 72, 33);
     g.fillStyle(PAPER, alpha);
     g.fillRoundedRect(x - 9, y - 32, 63, 54, 12);
+    if (alpha === 1 && isFull) {
+      g.fillStyle(INK);
+      g.fillRoundedRect(x - 3, y - 30, 51, 18, 8);
+      g.lineStyle(2, GOLD);
+      g.strokeRoundedRect(x - 3, y - 30, 51, 18, 8);
+    }
     g.fillStyle(INK, alpha);
     for (let seat = 0; seat < ferry.sailing.seats; seat++) {
       const sx = x + (seat - (ferry.sailing.seats - 1) / 2) * 8;
@@ -289,24 +387,28 @@ export class HarborView {
     if (alpha === 1) badge(g, x - 35, y - 5, route, 19);
   }
 
-  private drawGangway(x: number, y: number, secured: boolean, hint: boolean): void {
+  private drawGangway(x: number, y: number, secured: boolean, hint: boolean, pulse: number): void {
     const g = this.props;
-    const length = this.frame.fleetY - y - 32;
+    // End just at the ferry's top gunwale (fleetY - 37) when secured so DEPARTS IN stays completely clear,
+    // and retract above the waterline (fleetY - 50) while parked or sliding.
+    const plankBottom = secured ? this.frame.fleetY - 37 : this.frame.fleetY - 50;
+    const plankTop = y - 10;
+    const plankHeight = Math.max(26, plankBottom - plankTop);
     g.fillStyle(INK, 0.24);
-    g.fillRoundedRect(x - 26, y - 8, 60, length + 25, 12);
+    g.fillRoundedRect(x - 24, plankTop + 4, 52, plankHeight + 4, 10);
     g.fillStyle(INK);
-    g.fillRoundedRect(x - 27, y - 14, 54, length + 25, 12);
+    g.fillRoundedRect(x - 26, plankTop, 52, plankHeight, 10);
     g.fillStyle(secured ? GOLD : 0xffdf91);
-    g.fillRoundedRect(x - 22, y - 10, 44, length + 15, 9);
+    g.fillRoundedRect(x - 21, plankTop + 4, 42, plankHeight - 8, 8);
     g.lineStyle(2, 0xb78236);
-    for (let yy = y + 18; yy < y + length + 1; yy += 12) g.lineBetween(x - 18, yy, x + 18, yy);
+    for (let yy = y + 20; yy < plankBottom - 8; yy += 11) g.lineBetween(x - 17, yy, x + 17, yy);
     g.fillStyle(INK);
-    g.fillRoundedRect(x - 32, y - 19, 64, 36, 12);
+    g.fillRoundedRect(x - 32, y - 18, 64, 34, 12);
     g.fillStyle(GOLD);
-    g.fillRoundedRect(x - 28, y - 15, 56, 28, 9);
+    g.fillRoundedRect(x - 28, y - 14, 56, 26, 9);
     if (hint) {
-      g.lineStyle(3, 0xfff1bf);
-      g.strokeRoundedRect(x - 33, y - 20, 66, 39, 13);
+      g.lineStyle(3, 0xfff1bf, 0.55 + pulse * 0.45);
+      g.strokeRoundedRect(x - 33 - pulse * 2, y - 19 - pulse * 2, 66 + pulse * 4, 37 + pulse * 4, 13);
     }
     g.fillStyle(INK);
     g.fillTriangle(x - 19, y, x - 11, y - 6, x - 11, y + 6);
