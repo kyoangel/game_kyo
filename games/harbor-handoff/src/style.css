@@ -1,0 +1,87 @@
+:root {
+  font: 16px "Trebuchet MS", system-ui, sans-serif;
+  color-scheme: light;
+}
+
+#game canvas {
+  touch-action: none;
+}
+
+.harbor-tools {
+  position: fixed;
+  display: flex;
+  gap: 6px;
+}
+
+.harbor-tools button,
+.harbor-dialog button {
+  appearance: none;
+  border: 1px solid #1e5d55;
+  border-radius: 10px;
+  background: #fdf0d2;
+  color: #173f40;
+  font: 700 0.92rem "Trebuchet MS", system-ui, sans-serif;
+  line-height: 1.2;
+  min-height: 44px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+.harbor-tools button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 1.1rem;
+}
+
+.harbor-dialog {
+  box-sizing: border-box;
+  width: min(320px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 2px solid #1e5d55;
+  border-radius: 18px;
+  background: #fff4dc;
+  color: #173f40;
+  box-shadow: 0 9px 0 #10393965;
+  padding: 18px;
+}
+
+.harbor-dialog::backdrop { background: #082e32b0; }
+.harbor-dialog h2 { margin: 0 0 10px; font: bold clamp(1.55rem, 5vw, 2.05rem) Georgia, serif; }
+.harbor-dialog h3 { margin: 0 0 5px; font-size: 1rem; }
+.harbor-dialog p { margin: 0 0 6px; line-height: 1.3; }
+.harbor-dialog button:focus-visible,
+.harbor-tools button:focus-visible { outline: 3px solid #bd502b; outline-offset: 2px; }
+.harbor-dialog button:disabled { opacity: 0.64; cursor: default; }
+.harbor-dialog .main-button { background: #ffcc54; color: #173f40; }
+.harbor-dialog button:not(:disabled):hover,
+.harbor-tools button:not(:disabled):hover { background: #ffe092; }
+.harbor-dialog .lobby-button { background: transparent; }
+
+.panel-actions,
+.result-grid section { display: grid; gap: 6px; align-content: start; }
+
+.harbor-results { width: min(560px, calc(100% - 24px)); }
+.shift-summary {
+  border-radius: 10px;
+  padding: 9px 12px;
+  background: #d5e9d5;
+  margin-bottom: 12px;
+}
+.shift-summary p { margin: 3px 0 0; }
+.shift-summary strong { font-size: 1.25rem; }
+
+.result-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.result-grid section { min-width: 0; }
+.result-grid .coming-soon { color: #50685a; font-size: 0.8rem; margin: 0; }
+
+@media (max-width: 490px) {
+  .result-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-height: 380px) {
+  .harbor-dialog { padding: 12px; }
+  .harbor-dialog h2 { font-size: 1.4rem; }
+}
