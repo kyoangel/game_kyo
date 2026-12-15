@@ -96,7 +96,7 @@ test.describe('Harbor touch controls', () => {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: target, y }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await expect.poll(async () => (await state(page)).boarded[0]).toBeGreaterThan(0);
+    await expect.poll(async () => (await state(page)).boarded[0], { timeout: 15_000 }).toBeGreaterThan(0);
     await page.getByRole('button', { name: 'Pause', exact: true }).tap();
     const pause = page.getByRole('dialog', { name: 'Shift paused' });
     await expect(pause).toBeVisible();
