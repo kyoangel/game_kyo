@@ -12,7 +12,7 @@ One gangway, three docks, and every ferry is on the clock. Slide the gangway to 
 
 ## Long description
 
-Three ferries are waiting and you have only one gangway. Slide it to a dock and passengers with the matching symbol walk aboard by themselves. Then look at the clocks: which ferry can you still fill, and which one do you let go?
+Up to three ferries wait at once, and you have only one gangway. Slide it to a dock and passengers with the matching symbol walk aboard by themselves. Then look at the clocks: which ferry can you still fill, and which one do you let go?
 
 The ferry that leaves first is not always the right choice. A small boat may be worth a quick stop, while a big one needs time and a long queue. Every full ferry earns bonus points.
 
