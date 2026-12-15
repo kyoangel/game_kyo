@@ -1,10 +1,24 @@
-import { TUNING } from './tuning.ts';
+import { TUNING, type MedalTargets } from './tuning.ts';
 
 export const RUN_MS = TUNING.runMs;
 export const RUSH_MS = TUNING.rushMs;
 
 export const ROUTES = ['triangle', 'circle', 'square'] as const;
 export type Route = typeof ROUTES[number];
+export const ROUTE_SYMBOLS: Record<Route, string> = {
+  triangle: '▲',
+  circle: '●',
+  square: '■',
+};
+
+export type Medal = 'none' | 'bronze' | 'silver' | 'gold';
+
+export function medalFor(delivered: number, targets: MedalTargets): Medal {
+  if (delivered >= targets.gold) return 'gold';
+  if (delivered >= targets.silver) return 'silver';
+  if (delivered >= targets.bronze) return 'bronze';
+  return 'none';
+}
 
 export interface Sailing {
   dock: number;
@@ -120,6 +134,72 @@ export const WHARF_PREVIEWS: Record<Wharf, string> = {
   express: WHARVES.express.preview,
 };
 
+export interface ChallengePreview {
+  wharf: Wharf;
+  name: string;
+  targets: MedalTargets;
+  ferryCount: number;
+  totalSeats: number;
+  durationSeconds: number;
+  rushStartSeconds: number;
+  rushFerryCount: number;
+  rules: string[];
+}
+
+export interface ChallengeOverrides {
+  config?: WharfConfig;
+  targets?: MedalTargets;
+  runMs?: number;
+  rushMs?: number;
+}
+
+export function describeChallenge(wharf: Wharf, overrides: ChallengeOverrides = {}): ChallengePreview {
+  const config = overrides.config ?? WHARVES[wharf];
+  const targets = overrides.targets ?? TUNING.targets[wharf];
+  const runMs = overrides.runMs ?? TUNING.runMs;
+  const rushMs = overrides.rushMs ?? TUNING.rushMs;
+  const sailings = config.sailings;
+  const ferryCount = sailings.length;
+  const totalSeats = sailings.reduce((sum, s) => sum + s.seats, 0);
+  const rushFerryCount = sailings.filter((s) => s.leave > rushMs).length;
+
+  const rules: string[] = [];
+  for (const pool of config.sharedPools) {
+    const docks = pool.docks.map((d) => d + 1).join('–');
+    rules.push(`Shared ${ROUTE_SYMBOLS[pool.route]} queue (Docks ${docks})`);
+  }
+
+  const expressSailings = sailings.filter((s) => s.seats <= 4);
+  if (expressSailings.length > 0) {
+    const maxExpressSeats = Math.max(...expressSailings.map((s) => s.seats));
+    rules.push(`${maxExpressSeats}-seat express ferries (${expressSailings.length} rapid)`);
+  }
+
+  const routesByDock = ROUTES.map(() => new Set<Route>());
+  for (const s of sailings) routesByDock[s.dock]?.add(s.route);
+  const mixedDocks = routesByDock.filter((set) => set.size >= 2).length;
+  if (mixedDocks > 0) {
+    rules.push(`Mixed routes on ${mixedDocks} ${mixedDocks === 1 ? 'dock' : 'docks'}`);
+  }
+
+  return {
+    wharf,
+    name: config.name,
+    targets,
+    ferryCount,
+    totalSeats,
+    durationSeconds: Math.round(runMs / 1000),
+    rushStartSeconds: Math.round(rushMs / 1000),
+    rushFerryCount,
+    rules,
+  };
+}
+
+function easeInOutQuad(t: number): number {
+  const clamped = Math.max(0, Math.min(1, t));
+  return clamped < 0.5 ? 2 * clamped * clamped : 1 - Math.pow(-2 * clamped + 2, 2) / 2;
+}
+
 export class Shift {
   readonly docks: Dock[] = ROUTES.map(() => ({
     queue: { triangle: 0, circle: 0, square: 0 },
@@ -130,6 +210,8 @@ export class Shift {
   delivered = 0;
   position: number = TUNING.parkedPosition;
   private target: number = TUNING.parkedPosition;
+  private slideOrigin: number = TUNING.parkedPosition;
+  private visualOrigin: number = TUNING.parkedPosition;
   private engaged = false;
   private dragging = false;
   private progress = 0;
@@ -151,6 +233,34 @@ export class Shift {
   get rush(): boolean { return this.elapsed >= RUSH_MS; }
   get finished(): boolean { return this.elapsed >= RUN_MS; }
   get boardingProgress(): number { return this.progress / TUNING.boardMs; }
+  get sliding(): boolean { return this.engaged && !this.dragging && this.position !== this.target; }
+
+  get targetDock(): number | null {
+    if (!this.engaged || this.dragging || !Number.isInteger(this.target)) return null;
+    return this.target;
+  }
+
+  get slideDirection(): -1 | 0 | 1 {
+    if (!this.sliding) return 0;
+    return this.target > this.position ? 1 : -1;
+  }
+
+  get visualPosition(): number {
+    if (!this.sliding) return this.position;
+    const span = this.target - this.slideOrigin;
+    if (Math.abs(span) < 1e-6) return this.position;
+    const t = (this.position - this.slideOrigin) / span;
+    return this.visualOrigin + (this.target - this.visualOrigin) * easeInOutQuad(t);
+  }
+
+  get slideSpeed(): number {
+    if (!this.sliding) return 0;
+    const span = this.target - this.slideOrigin;
+    if (Math.abs(span) < 1e-6) return 0;
+    const t = Math.max(0, Math.min(1, (this.position - this.slideOrigin) / span));
+    // Derivative of easeInOutQuad normalized to [0, 1] peaking at mid-slide (t = 0.5)
+    return 1 - Math.abs(2 * t - 1);
+  }
 
   get connectedDock(): number | null {
     if (!this.engaged || this.dragging || this.position !== this.target || !Number.isInteger(this.target)) {
@@ -174,9 +284,13 @@ export class Shift {
   }
 
   lift(): void {
+    const currentVisual = this.visualPosition;
     this.dragging = true;
     this.progress = 0;
-    this.target = this.position;
+    this.position = currentVisual;
+    this.target = currentVisual;
+    this.slideOrigin = currentVisual;
+    this.visualOrigin = currentVisual;
   }
 
   dragTo(position: number): void {
@@ -185,7 +299,13 @@ export class Shift {
 
   moveTo(dock: number): void {
     const clamped = Math.max(0, Math.min(2, Math.round(dock)));
-    if (this.target !== clamped || this.dragging || !this.engaged) this.progress = 0;
+    const changingTarget = this.target !== clamped || this.dragging || !this.engaged;
+    const currentVisual = this.visualPosition;
+    if (changingTarget) {
+      this.progress = 0;
+      this.slideOrigin = this.position;
+      this.visualOrigin = currentVisual;
+    }
     this.engaged = true;
     this.dragging = false;
     this.target = clamped;
@@ -195,6 +315,8 @@ export class Shift {
     if (!this.dragging) return;
     this.dragging = false;
     this.progress = 0;
+    this.slideOrigin = this.position;
+    this.visualOrigin = this.position;
     if (!this.engaged) {
       this.target = TUNING.parkedPosition;
       return;

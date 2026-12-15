@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { ROUTES, RUN_MS, RUSH_MS, Shift, TIMETABLES, WHARVES, type Sailing, type Wharf } from './shift.ts';
+import {
+  describeChallenge,
+  medalFor,
+  ROUTES,
+  RUN_MS,
+  RUSH_MS,
+  Shift,
+  TIMETABLES,
+  WHARVES,
+  type Sailing,
+  type Wharf,
+} from './shift.ts';
 import { TUNING } from './tuning.ts';
 
 const boat: Sailing = { dock: 0, route: 'triangle', at: 0, leave: 4000, seats: 2, crowd: 4 };
@@ -237,5 +248,128 @@ describe('harbor shift', () => {
       expect(base.rushAbandonedFerries).toBeGreaterThanOrEqual(1);
       expect(fast.rushAbandonedFerries).toBeGreaterThanOrEqual(1);
     }
+  });
+
+  it('retargets mid-slide without boarding while in motion and preserves total TUNING slide time', () => {
+    const sailings: Sailing[] = [
+      { dock: 0, route: 'triangle', at: 0, leave: 8000, seats: 6, crowd: 6 },
+      { dock: 1, route: 'circle', at: 0, leave: 8000, seats: 6, crowd: 6 },
+      { dock: 2, route: 'square', at: 0, leave: 8000, seats: 6, crowd: 6 },
+    ];
+    const shift = new Shift(sailings, false);
+    // Snap to Dock 0 first
+    shift.moveTo(0);
+    shift.advance(Math.ceil(TUNING.parkedPosition * TUNING.baseSlideMs));
+    expect(shift.connectedDock).toBe(0);
+    expect(shift.sliding).toBe(false);
+
+    // Send gangway across 2 docks to Dock 2 (total time = 2 * baseSlideMs = 1120 ms)
+    shift.moveTo(2);
+    expect(shift.sliding).toBe(true);
+    expect(shift.targetDock).toBe(2);
+    expect(shift.connectedDock).toBeNull();
+
+    // Advance partway (~400 ms): passing near Dock 0.71, must NOT board at Dock 0, 1, or 2 while moving
+    expect(shift.advance(400)).toEqual([]);
+    expect(shift.connectedDock).toBeNull();
+    expect(shift.sliding).toBe(true);
+    expect(shift.docks.map((d) => d.ferry?.boarded)).toEqual([0, 0, 0]);
+    expect(shift.visualPosition).toBeGreaterThan(0);
+    expect(shift.visualPosition).toBeLessThan(2);
+
+    // Retarget mid-slide to Dock 1
+    shift.moveTo(1);
+    expect(shift.targetDock).toBe(1);
+    expect(shift.connectedDock).toBeNull();
+    expect(shift.sliding).toBe(true);
+
+    // Finish sliding to Dock 1 (remaining ~0.29 docks ≈ 160-180 ms)
+    expect(shift.advance(200)).toEqual([]);
+    expect(shift.connectedDock).toBe(1);
+    expect(shift.sliding).toBe(false);
+    expect(shift.visualPosition).toBe(1);
+
+    // Boarding resumes only after docking
+    expect(shift.advance(TUNING.boardMs)).toEqual([1]);
+    expect(shift.docks[1]!.ferry?.boarded).toBe(1);
+
+    // Verify exact total slide time for a full 1-dock hop matches TUNING.baseSlideMs
+    shift.moveTo(2);
+    shift.advance(TUNING.baseSlideMs - TUNING.tickMs);
+    expect(shift.connectedDock).toBeNull();
+    shift.advance(TUNING.tickMs);
+    expect(shift.connectedDock).toBe(2);
+  });
+
+  it('cancels an active tap-slide immediately when a drag starts via lift()', () => {
+    const shift = new Shift([boat], false);
+    shift.moveTo(2);
+    shift.advance(200);
+    expect(shift.sliding).toBe(true);
+    const visualBeforeLift = shift.visualPosition;
+    shift.lift();
+    expect(shift.sliding).toBe(false);
+    expect(shift.connectedDock).toBeNull();
+    expect(shift.visualPosition).toBeCloseTo(visualBeforeLift, 6);
+    shift.advance(400);
+    expect(shift.position).toBeCloseTo(visualBeforeLift, 6);
+    expect(shift.visualPosition).toBeCloseTo(visualBeforeLift, 6);
+    expect(shift.connectedDock).toBeNull();
+  });
+
+  it('tunes bronze/silver/gold medal thresholds with the greedy bot (bronze easy, gold hard without Faster gangway)', () => {
+    for (const wharf of Object.keys(WHARVES) as Wharf[]) {
+      const targets = TUNING.targets[wharf];
+      const base = runGreedyBot(wharf, false);
+      const fast = runGreedyBot(wharf, true);
+
+      expect(targets.bronze).toBeLessThan(targets.silver);
+      expect(targets.silver).toBeLessThan(targets.gold);
+      // Bronze is easy (<= 65% of base greedy bot)
+      expect(targets.bronze).toBeLessThanOrEqual(Math.round(base.delivered * 0.65));
+      // Gold is hard without Faster gangway (base greedy earns silver, fast greedy earns gold)
+      expect(medalFor(0, targets)).toBe('none');
+      expect(medalFor(targets.bronze - 1, targets)).toBe('none');
+      expect(medalFor(targets.bronze, targets)).toBe('bronze');
+      expect(medalFor(targets.silver, targets)).toBe('silver');
+      expect(medalFor(base.delivered, targets)).toBe('silver');
+      expect(medalFor(fast.delivered, targets)).toBe('gold');
+    }
+  });
+
+  it('derives next-shift challenge preview numbers and special rules directly from timetable and TUNING', () => {
+    const market = describeChallenge('market');
+    expect(market.ferryCount).toBe(WHARVES.market.sailings.length);
+    expect(market.rushStartSeconds).toBe(Math.round(TUNING.rushMs / 1000));
+    expect(market.targets).toEqual(TUNING.targets.market);
+    expect(market.rules.some((rule) => /mixed routes/i.test(rule))).toBe(true);
+
+    const express = describeChallenge('express');
+    expect(express.ferryCount).toBe(WHARVES.express.sailings.length);
+    expect(express.targets).toEqual(TUNING.targets.express);
+    expect(express.rules.some((rule) => /shared ▲ queue/i.test(rule))).toBe(true);
+    expect(express.rules.some((rule) => /4-seat express/i.test(rule))).toBe(true);
+    expect(express.rules.some((rule) => /mixed routes/i.test(rule))).toBe(true);
+
+    // Changing input data changes derived output (proving nothing is hard-coded)
+    const custom = describeChallenge('market', {
+      config: {
+        name: 'Test Pier',
+        preview: '',
+        sharedPools: [{ route: 'square', docks: [1, 2] }],
+        sailings: [
+          { dock: 1, route: 'square', at: 0, leave: 5000, seats: 3, crowd: 5 },
+          { dock: 1, route: 'circle', at: 6000, leave: 10000, seats: 3, crowd: 5 },
+        ],
+      },
+      targets: { bronze: 10, silver: 20, gold: 30 },
+      rushMs: 45_000,
+    });
+    expect(custom.ferryCount).toBe(2);
+    expect(custom.rushStartSeconds).toBe(45);
+    expect(custom.targets).toEqual({ bronze: 10, silver: 20, gold: 30 });
+    expect(custom.rules.some((rule) => /shared ■ queue/i.test(rule))).toBe(true);
+    expect(custom.rules.some((rule) => /3-seat express/i.test(rule))).toBe(true);
+    expect(custom.rules.some((rule) => /mixed routes/i.test(rule))).toBe(true);
   });
 });
