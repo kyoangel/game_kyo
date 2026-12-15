@@ -46,6 +46,8 @@ async function drag(page: Page, dock: number) {
 }
 
 test('boards crowds, finishes a shift, buys both unlocks, and persists progress', async ({ page }) => {
+  // Covers a whole shift plus two reloads; 30 s is too tight when the smoke suite runs in parallel.
+  test.setTimeout(60_000);
   await page.setViewportSize({ width: 800, height: 450 });
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
