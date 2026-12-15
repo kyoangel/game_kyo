@@ -63,6 +63,17 @@ describe('renderLobby', () => {
     expect(html).toContain("'/?lang='+l");
     expect(html).toContain('gkLinks(l)');
   });
+  it('puts Harbor Handoff alone in a Casual Simulation section after Action', () => {
+    const lobby = renderLobby([game(), game({ slug: 'harbor-handoff', controls: ['touch'] })], legacy, opts);
+    const section = (id: string) => lobby.split(`id="category-${id}"`)[1]?.split('</section>')[0] ?? '';
+    expect(lobby).toContain('Casual Simulation');
+    expect(lobby).toContain('休閒模擬');
+    expect(section('casualSim')).toContain('data-slug="harbor-handoff"');
+    expect(section('casualSim')).not.toContain('data-slug="dodge-drop"');
+    expect(section('action')).not.toContain('data-slug="harbor-handoff"');
+    expect(lobby.indexOf('category-action')).toBeLessThan(lobby.indexOf('category-casualSim'));
+    expect(lobby.indexOf('category-casualSim')).toBeLessThan(lobby.indexOf('category-puzzle'));
+  });
   it('includes legacy cards and links to the shared search', () => {
     expect(html).toContain('href="./merge10/"');
     expect(html).toContain('href="https://kymistudio.tw/search/?from=games"');

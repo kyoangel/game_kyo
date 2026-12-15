@@ -14,12 +14,13 @@ export interface LegacyGame {
   recordFormat?: 'stars';
 }
 
-type Category = 'action' | LegacyGame['category'];
+type Category = 'action' | 'casualSim' | LegacyGame['category'];
 type Tag = 'touch' | 'advanced' | 'endless' | 'bosses' | 'upgrades' | 'turnBased' | 'twoBoards';
 type RecordFormat = ScoreFormat | 'stars';
 
 const CATEGORIES = {
   action: { en: 'Action', 'zh-TW': '動作' },
+  casualSim: { en: 'Casual Simulation', 'zh-TW': '休閒模擬' },
   puzzle: { en: 'Puzzle', 'zh-TW': '益智' },
   strategy: { en: 'Strategy', 'zh-TW': '策略' },
 } satisfies Record<Category, Record<string, string>>;
@@ -34,7 +35,8 @@ const TAGS = {
   twoBoards: { en: 'Two board sizes', 'zh-TW': '兩種盤面' },
 } satisfies Record<Tag, Record<string, string>>;
 
-const ACTION_GAMES: Record<string, { copy: Record<string, string>; tags: Tag[] }> = {
+/** Lobby copy, tags and section for native games; games not listed here go to Action. */
+const NATIVE_GAMES: Record<string, { copy: Record<string, string>; tags: Tag[]; category?: 'action' | 'casualSim' }> = {
   'dodge-drop': {
     copy: { en: 'Dodge falling storm clouds and skim past them to earn shields.', 'zh-TW': '閃開落下的雷雲，用擦邊閃避賺取護盾。' },
     tags: ['endless'],
@@ -54,6 +56,11 @@ const ACTION_GAMES: Record<string, { copy: Record<string, string>; tags: Tag[] }
   puffback: {
     copy: { en: 'Bat enemies back on the beat and roll them into a giant wrecking ball.', 'zh-TW': '跟著節拍把敵人打回去，將牠們捲成巨大的破壞球。' },
     tags: ['bosses'],
+  },
+  'harbor-handoff': {
+    copy: { en: 'Slide the one gangway between three docks and board crowds before their ferries leave.', 'zh-TW': '在三座碼頭間移動唯一的登船橋，趕在渡輪開走前讓乘客上船。' },
+    tags: ['upgrades'],
+    category: 'casualSim',
   },
 };
 
@@ -275,7 +282,7 @@ function gameCard(g: GameManifest, opts: RenderOptions): string {
   const key = bestKeyFor(g.slug, format).slice(g.slug.length + 1);
   const record = recordLine([`gk:${g.slug}:v1:${key}`, `gk:${g.slug}:${key}`], format);
   const path = publicPath(g.slug, opts);
-  const listing = ACTION_GAMES[g.slug];
+  const listing = NATIVE_GAMES[g.slug];
   const tags: Tag[] = [...(listing?.tags ?? [])];
   if (g.controls.includes('touch')) tags.unshift('touch');
   return `<a class="card" data-ga-event="game_click" data-ga-name="${escapeHtml(pick(g.title, 'zh-TW'))}" href="./${path}/" data-slug="${g.slug}" data-path="${path}" data-best="${key}">
@@ -314,10 +321,13 @@ export function buildSearchIndex(games: GameManifest[], legacy: LegacyGame[], op
 
 export function renderLobby(games: GameManifest[], legacy: LegacyGame[], opts: RenderOptions): string {
   const cards: Record<Category, string[]> = {
-    action: [...games].sort((a, b) => Number(b.slug === RECOMMENDED) - Number(a.slug === RECOMMENDED)).map((g) => gameCard(g, opts)),
+    action: [],
+    casualSim: [],
     puzzle: [],
     strategy: [],
   };
+  const native = [...games].sort((a, b) => Number(b.slug === RECOMMENDED) - Number(a.slug === RECOMMENDED));
+  for (const game of native) cards[NATIVE_GAMES[game.slug]?.category ?? 'action'].push(gameCard(game, opts));
   for (const game of legacy) cards[game.category].push(legacyCard(game));
   const sections = (Object.keys(CATEGORIES) as Category[]).map((category) => cards[category].length ? `<section class="game-category" aria-labelledby="category-${category}">
 <h2 id="category-${category}">${bilingual(CATEGORIES[category])}</h2>

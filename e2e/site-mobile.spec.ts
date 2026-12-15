@@ -16,7 +16,7 @@ test.describe('the game lobby on a phone', () => {
       localStorage.setItem('pixelSquad_save_1', JSON.stringify({ bestStarRatings: { a: 3, b: 2 } }));
     });
     await page.goto('/?lang=en');
-    await expect(page.getByRole('heading', { name: /^(Action|Puzzle|Strategy)$/ })).toHaveCount(3);
+    await expect(page.getByRole('heading', { name: /^(Action|Casual Simulation|Puzzle|Strategy)$/ })).toHaveCount(4);
     await expect(page.getByText('Start here', { exact: true }).filter({ visible: true })).toHaveCount(1);
     const dodge = page.locator('.card[data-slug="dodge-drop"]');
     await expect(dodge.locator('.best')).toContainText('2:05');
