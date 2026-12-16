@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { getKit, type Kit } from '@gf/game-kit';
+import { createHarborAudio } from './audio/harborAudio.ts';
 import { dailyShift, shortDate, STANDARD_CREW, utcDate } from './daily.ts';
 import { HarborView, harborSize } from './harborView.ts';
 import { GangwayInput, type InputContext } from './input.ts';
@@ -13,6 +14,7 @@ const PROGRESS_KEY = 'harbor-progress';
 
 export class PlayScene extends Phaser.Scene {
   private kit!: Kit;
+  private audio!: ReturnType<typeof createHarborAudio>;
   private view!: HarborView;
   private panels!: HarborPanels;
   private shift!: Shift;
@@ -42,6 +44,7 @@ export class PlayScene extends Phaser.Scene {
   create(): void {
     this.mode = 'loading';
     this.kit = getKit(this);
+    this.audio = createHarborAudio(this.kit.audio.output, () => this.kit.session.paused);
     this.view = new HarborView(this);
     this.panels = new HarborPanels({
       pause: () => this.pause(),
@@ -78,7 +81,7 @@ export class PlayScene extends Phaser.Scene {
       alive = false;
       this.cancelPointer();
       this.panels.destroy();
-      this.kit.audio.music.stop();
+      this.audio.dispose();
       canvas.removeEventListener('pointerdown', this.onDown);
       canvas.removeEventListener('pointermove', this.onMove);
       canvas.removeEventListener('pointerup', this.onUp);
@@ -168,8 +171,6 @@ export class PlayScene extends Phaser.Scene {
     this.mode = 'play';
     this.kit.session.stop();
     this.kit.session.start();
-    this.kit.audio.music.setMode('normal');
-    this.kit.audio.music.start();
     this.draw();
   }
 
@@ -178,7 +179,6 @@ export class PlayScene extends Phaser.Scene {
     this.cancelPointer();
     this.mode = 'pause';
     this.kit.session.pauseGameplay();
-    this.kit.audio.music.stop();
     this.panels.showPause();
   }
 
@@ -187,7 +187,6 @@ export class PlayScene extends Phaser.Scene {
     this.panels.close();
     this.mode = 'play';
     this.kit.session.resumeGameplay();
-    this.kit.audio.music.start();
   }
 
   private onBlur = (): void => {
@@ -197,16 +196,19 @@ export class PlayScene extends Phaser.Scene {
 
   private step(ms: number): void {
     const before = this.shift.elapsed;
-    const wasRush = this.shift.rush;
     const prevConnected = this.shift.connectedDock;
-    for (const dock of this.shift.advance(ms)) {
+    const boarded = this.shift.advance(ms);
+    const counts = new Map<number, number>();
+    for (const dock of boarded) counts.set(dock, (counts.get(dock) ?? 0) + 1);
+    for (const dock of boarded) {
+      const berth = this.shift.docks[dock]!;
+      const ferry = berth.departing && berth.departing.at > before ? berth.departing : berth.ferry;
+      const remaining = counts.get(dock)! - 1;
+      counts.set(dock, remaining);
       const first = !this.progress.introSeen;
-      if (first) {
-        this.store({ ...this.progress, introSeen: true });
-        this.kit.audio.sfx('medal');
-      } else {
-        this.kit.audio.sfx('nearMiss', { step: this.shift.docks[dock]!.ferry?.boarded ?? 0 });
-      }
+      if (first) this.store({ ...this.progress, introSeen: true });
+      this.audio.event(first ? 'first' : 'board', (ferry?.boarded ?? 1) - remaining);
+      if (ferry && remaining === 0 && ferry.boarded === ferry.sailing.seats) this.audio.event('full');
       if (!this.stamp?.first || this.shift.elapsed - this.stamp.at >= 1050 || first) {
         this.stamp = { dock, at: this.shift.elapsed, first };
       }
@@ -214,14 +216,13 @@ export class PlayScene extends Phaser.Scene {
     const nowConnected = this.shift.connectedDock;
     if (nowConnected !== null && nowConnected !== prevConnected) {
       this.arrival = { dock: nowConnected, at: this.shift.elapsed };
-      this.kit.audio.sfx('click');
+      this.audio.event('latch');
     }
     for (const { departing } of this.shift.docks) {
       if (departing && departing.at > before) {
-        this.kit.audio.sfx(departing.boarded === departing.sailing.seats ? 'pickup' : 'shield');
+        this.audio.event(departing.boarded === departing.sailing.seats ? 'departFull' : 'depart');
       }
     }
-    if (!wasRush && this.shift.rush) this.kit.audio.music.setMode('rush');
     if (this.shift.finished) this.finishShift();
     this.draw();
   }
@@ -230,7 +231,6 @@ export class PlayScene extends Phaser.Scene {
     this.cancelPointer();
     this.mode = 'finishing';
     this.finishedAt = performance.now();
-    this.kit.audio.music.stop();
     const settlement = finishShift(this.progress, this.wharf, this.shift, utcDate(this.clock), this.dailyDate);
     this.settlement = settlement;
     this.store(settlement.progress);
@@ -246,7 +246,7 @@ export class PlayScene extends Phaser.Scene {
     if (this.mode !== 'results' || (wharf === 'express' && !this.progress.expressWharf)) return;
     if (this.selectedWharf === wharf) return;
     this.selectedWharf = wharf;
-    this.kit.audio.sfx('click');
+    this.audio.event('click');
     this.results();
   }
 
@@ -270,7 +270,7 @@ export class PlayScene extends Phaser.Scene {
   private purchase(progress: Progress): void {
     if (progress === this.progress || this.mode !== 'results') return;
     this.store(progress);
-    this.kit.audio.sfx('click');
+    this.audio.event('click');
     this.results();
     this.draw();
   }
@@ -333,7 +333,6 @@ export class PlayScene extends Phaser.Scene {
     const { x, y } = this.canvasPoint(event);
     const action = this.gangwayInput.down(event.pointerId, x, y, this.inputContext());
     if (this.gangwayInput.activeId === event.pointerId) {
-      this.kit.audio.unlock();
       this.game.canvas.setPointerCapture(event.pointerId);
     }
     if (action.type === 'dragStart') {
@@ -411,7 +410,7 @@ export class PlayScene extends Phaser.Scene {
           score: scene.shift.score,
           fullFerries: scene.shift.fullFerries,
           shifts: scene.progress.shifts,
-          musicMode: scene.kit.audio.music.mode,
+          music: scene.audio.state,
           ...scene.view.feedbackState(),
           medal: medalFor(scene.shift.score, TUNING.targets[scene.wharf]),
           best: scene.progress.records[scene.wharf].score,

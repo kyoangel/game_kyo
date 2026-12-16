@@ -25,7 +25,7 @@ interface HarborState {
   dockClocks: string[];
   rushLabel: string;
   pointsLabel: string;
-  musicMode: string;
+  music: { bpm: number; step: number; pass: number; running: boolean; schedulers: number; level: number };
   reducedMotion: boolean;
   medal: string;
   best: number;
@@ -435,9 +435,9 @@ test('shows exact cue states, full departures, shelter overflow and the rush war
   await advanceTo(page, liner.at + 20);
   expect((await state(page)).fillCues[liner.dock]).toBe(`× TOO FEW 0/${liner.seats}`);
   await advanceTo(page, 75_040);
-  expect(await state(page)).toMatchObject({ rushLabel: 'Rush in 5', musicMode: 'normal' });
+  expect(await state(page)).toMatchObject({ rushLabel: 'Rush in 5' });
   await advanceTo(page, 80_040);
-  expect(await state(page)).toMatchObject({ rushLabel: 'DEPARTURE RUSH', musicMode: 'rush' });
+  expect(await state(page)).toMatchObject({ rushLabel: 'DEPARTURE RUSH' });
 
   await page.evaluate((key) => localStorage.setItem(key, JSON.stringify({ stamps: 260 })), progressKey);
   await boot(page);
@@ -460,6 +460,59 @@ test('shows exact cue states, full departures, shelter overflow and the rush war
   const arrival = await state(page);
   expect(arrival.waiting[incoming.dock]).toBe(10);
   expect(arrival.crowdOverflow[incoming.dock]).toBe('+2 more');
+});
+
+test('keeps one song playing from the board through pause, rush, results and the next shift', async ({ page }) => {
+  await page.addInitScript((key) => localStorage.setItem(key, JSON.stringify({
+    shifts: 1, introSeen: true,
+  })), progressKey);
+  await boot(page);
+  const board = page.getByRole('dialog', { name: 'Today at the harbor' });
+  await expect(board).toBeVisible();
+  expect((await state(page)).music).toMatchObject({ bpm: 76, running: false, schedulers: 0 });
+  await board.getByRole('heading', { name: 'Today at the harbor' }).click();
+  await expect.poll(async () => (await state(page)).music.running).toBe(true);
+  const { level } = (await state(page)).music;
+  expect(level).toBeGreaterThan(0);
+
+  let lastStep = (await state(page)).music.step;
+  const keepsPlaying = async () => {
+    expect((await state(page)).music.step).toBeGreaterThanOrEqual(lastStep);
+    await expect.poll(async () => (await state(page)).music.step).toBeGreaterThan(lastStep);
+    const music = (await state(page)).music;
+    expect(music).toMatchObject({ bpm: 76, running: true, schedulers: 1, level });
+    expect(music.pass).toBe(Math.floor(music.step / (24 * 16)));
+    lastStep = music.step;
+  };
+  await keepsPlaying();
+  await board.getByRole('button', { name: 'Regular shift' }).click();
+  await keepsPlaying();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  const pause = page.getByRole('dialog', { name: 'Shift paused' });
+  await expect(pause).toBeVisible();
+  await keepsPlaying();
+  await pause.getByRole('button', { name: 'Restart shift' }).click();
+  await keepsPlaying();
+
+  for (const [at, label] of [[75_040, 'Rush in 5'], [80_040, 'DEPARTURE RUSH'], [95_040, 'DEPARTURE RUSH']] as const) {
+    await advanceTo(page, at);
+    expect((await state(page)).rushLabel).toBe(label);
+    await keepsPlaying();
+  }
+  await advanceTo(page, TUNING.runMs);
+  await keepsPlaying();
+  const results = page.getByRole('dialog', { name: 'Shift complete' });
+  await expect(results).toBeVisible();
+  await keepsPlaying();
+  await results.getByRole('button', { name: 'Next shift' }).click();
+  await keepsPlaying();
+
+  await page.getByRole('button', { name: 'Mute sound' }).click();
+  await expect(page.getByRole('button', { name: 'Unmute sound' })).toBeVisible();
+  await page.reload();
+  await page.waitForFunction(() => performance.getEntriesByName('harbor-first-screen').length === 1);
+  await board.getByRole('button', { name: 'Regular shift' }).click();
+  await expect(page.getByRole('button', { name: 'Unmute sound' })).toBeVisible();
 });
 
 test('pauses on Escape without native dialog cancel immediately resuming', async ({ page }) => {
@@ -490,6 +543,7 @@ test.describe('Harbor touch controls', () => {
     const harbor = await state(page);
     const ferryPt = await canvasPoint(page, harbor.docks[0]!, harbor.fleetY);
     await page.touchscreen.tap(ferryPt.x, ferryPt.y);
+    await expect.poll(async () => (await state(page)).music.running).toBe(true);
     await expect.poll(async () => (await state(page)).boarded[0], { timeout: process.env.CI ? 60_000 : 15_000 }).toBeGreaterThan(0);
 
     // Drag handle to Dock 1 via touch
@@ -557,8 +611,8 @@ test('opens the idle daily board, pays once, and rolls missions over at UTC midn
   });
   const start = await state(page);
   await setDate(page, '2026-12-17T00:00:10Z');
-  await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.getByRole('button', { name: 'Restart shift' }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: 'Shift paused' }).getByRole('button', { name: 'Restart shift' }).click();
   expect(await state(page)).toMatchObject({ sailings: start.sailings, shifts: start.shifts });
   await finishWithPlanner(page);
   const results = page.getByRole('dialog', { name: 'Daily complete · Dec 16' });

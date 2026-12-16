@@ -52,6 +52,7 @@ export interface GameAudio {
     readonly trackIndex: number;
     readonly mode: MusicMode;
   };
+  readonly output: { ctx: AudioContext; music: GainNode; sfx: GainNode } | null;
   readonly muted: boolean;
   toggleMute(): Promise<void>;
   unlock(): void;
@@ -375,6 +376,9 @@ export function createGameAudio(save: SaveData, ctxFactory: () => AudioContext |
       get mode() {
         return mode;
       },
+    },
+    get output() {
+      return ctx && musicBus && sfxBus ? { ctx, music: musicBus, sfx: sfxBus } : null;
     },
     get muted() {
       return muted;

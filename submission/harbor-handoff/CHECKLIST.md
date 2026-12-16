@@ -1,19 +1,21 @@
 # Harbor Handoff: CrazyGames Basic Launch checklist
 
-Package version 0.5.0. Nothing has been registered, uploaded or submitted.
+Package version 0.5.1 (2026-12-16). Nothing has been registered, uploaded or submitted.
+
+0.5.1 changes sound only: one calm song from start to finish, softer effects. The 0.5.1 package was tested again for layout, subpath, offline play and requests. Other results below come from 0.5.0, whose gameplay, art and text are the same. The old zip is in `archive/`; do not upload it.
 
 Platform rules come from docs.crazygames.com (intro, technical, gameplay, game-covers, automatic progress save, Basic Launch metrics), read on 2026-12-16. "Form note" means this repo's own notes from the developer portal on 2026-11-22; check those again in the form.
-Evidence: `docs/specs/harbor-handoff/verify-submission.md` (independent check of the zip) unless another file is named.
+Evidence: `docs/specs/harbor-handoff/verify-submission.md` (independent check of the 0.5.0 zip) and `docs/specs/harbor-handoff/verify-round6.md` (0.5.1 sound, inputs, saves and layout).
 
 ## Package
 
 | Requirement | Result | Status |
 |---|---|---|
-| Total size at most 50 MB without the SDK, 20 MB for the mobile home page | 1.55 MB unpacked, 408 KB zip | Verified |
-| At most 1,500 files | 5 files | Verified |
+| Total size at most 50 MB without the SDK, 20 MB for the mobile home page | 1.60 MB unpacked, 380 KB zip | Verified |
+| At most 1,500 files | 3 files | Verified |
 | Relative paths only | Runs from a deep subpath in a cross-origin iframe | Verified |
 | SDK optional in Basic Launch | No SDK included | Verified |
-| No external ads, trackers or requests | Only its own files requested; a full shift and a second shift played offline | Verified |
+| No external ads, trackers or requests | Only its own files requested; a full shift played offline (0.5.1) | Verified |
 | No cross-promotion, store links or fullscreen button | None present | Verified |
 | English; other languages optional | English only with zh-TW, en-US and fr-FR browsers; no Chinese text in the files | Verified |
 | `user-select: none` on the body | Present | Verified |
@@ -46,7 +48,7 @@ Evidence: `docs/specs/harbor-handoff/verify-submission.md` (independent check of
 
 ## For the submitter to confirm in the form
 
-- **Upload the contents of `build/`, not the zip.** Form note: the upload zone refused archives. Keep the `assets/` and `audio/` folders.
+- **Upload the contents of `build/`, not the zip.** Form note: the upload zone refused archives. Keep the `assets/` folder.
 - Category and tag names offered by the form. The suggestions in LISTING.md were not checked there.
 - "Does your game save progress?": choose the LocalStorage option.
 - Mobile support on, both orientations.
@@ -55,7 +57,7 @@ Evidence: `docs/specs/harbor-handoff/verify-submission.md` (independent check of
 ## Before submitting
 
 - Play it on a real phone, one iPhone and one Android if possible.
-- Listen to the music and sounds.
+- Listen to the music and sounds. Nobody has judged them by ear yet. The store videos have no audio track, so they did not change.
 - Open it once in Safari and Edge.
 
 ## Rebuild

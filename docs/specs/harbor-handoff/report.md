@@ -306,3 +306,7 @@ Platinum reach used Planner at 400 ms and seeds 0–999 per wharf and uniform up
 - Browser tests fake `Date.now` only; Playwright's clock also replaces `performance`, which hides the boot mark.
 - Lead gate: typecheck, 1,415 unit tests and 97 browser tests passed locally.
 - Hard missions retuned after verification (score 130 to 115, streak 4 to 3, 22 to 18 ferries). The verifier's casual bot (soonest ferry, 700 ms) got stuck on 46 of 200 dates. Over 300 dates it now needs a median of 3 shifts (p90 4); the clock reader needs 2 (p90 3). Both are formal tests and supersede the calibration above.
+
+## Round 6 (0.5.1)
+
+Music replaced with one constant song; spec in [round6-music.md](round6-music.md), verification in [verify-round6.md](verify-round6.md). Its only failure, a slow unit test, was fixed afterwards. Offline previews: `audio/harbor-song-preview.mp3`, `audio/harbor-shift-preview.mp3`.

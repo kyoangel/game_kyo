@@ -73,6 +73,14 @@ async function withSamples(manifest: { sfx?: Record<string, string>; music?: Rec
 afterEach(() => { vi.useRealTimers(); });
 
 describe('createGameAudio', () => {
+  it('exposes the existing context and buses before unlock', () => {
+    const { ctx, created } = fakeCtx();
+    const audio = createGameAudio(store().save, () => ctx);
+    expect(audio.output?.ctx).toBe(ctx);
+    expect(audio.output?.music).toBe(created.gains[2]);
+    expect(audio.output?.sfx).toBe(created.gains[1]);
+    expect(createGameAudio(store().save, () => null).output).toBeNull();
+  });
   it('stub mode never throws and still persists mute', async () => {
     const s = store();
     const a = createGameAudio(s.save, () => null);
