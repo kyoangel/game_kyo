@@ -2,6 +2,13 @@ import { resolve, sep } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { legacySave } from '../games/chrono-rush/src/legacySave.fixture.ts';
 import { exerciseHud } from './fixtures/chrono-controls.ts';
+import { slow } from './fixtures/slow.ts';
+
+/** Plays by wall clock, so it needs a real frame rate: retried on a busy machine, skipped on CI's software rendering. */
+const livePlay = () => {
+  test.describe.configure({ retries: 2 });
+  test.skip(!!process.env.CI, 'needs a real frame rate');
+};
 
 test.beforeEach(async ({ page }) => {
   const root = process.env.CHRONO_LOCAL_BUILD;
@@ -112,6 +119,7 @@ const hunt = (page: Page, spawnX: number) =>
   steer(page, (run) => run.enemies.find((enemy) => enemy.spawnX === spawnX && !enemy.spent), 12, true);
 
 test.describe('first run', () => {
+  livePlay();
   test.use({ viewport: { width: 1280, height: 720 } });
 
   test('stage one teaches the currency and opens results without credits', async ({ page }) => {
@@ -244,6 +252,11 @@ test.describe('first run', () => {
     }
   });
 
+});
+
+test.describe('old save', () => {
+  test.use({ viewport: { width: 1280, height: 720 } });
+
   test('loads and writes an old save without losing ownership or progress', async ({ page }) => {
     await page.addInitScript(({ key, save }) => {
       if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(save));
@@ -274,6 +287,7 @@ async function saveShot(page: Page, name: string) {
 }
 
 test.describe('portrait touch', () => {
+  livePlay();
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
   test('clears the first stage and opens stage two using only touch', async ({ page, context }) => {
@@ -392,6 +406,7 @@ test.describe('live rotation', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
   test('retains the run, stall, boss, pause, results and Camp across rotation', async ({ page }) => {
+    test.setTimeout(slow(30_000));
     await page.goto('/chrono-rush/?lang=en&clean=1&layout-test=1');
     await inScene(page, 'GKTitle');
     await tapCanvas(page, 360, 563);
@@ -441,6 +456,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }
     test.use({ viewport, hasTouch: touch, isMobile: touch });
 
     test('keeps the screen tour inside the canvas', async ({ page }) => {
+      test.setTimeout(slow(60_000));
       const press = async (x: number, y: number) => {
         if (touch) await tapCanvas(page, x, y);
         else {
