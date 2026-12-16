@@ -132,6 +132,7 @@ export async function defineGame(def: GameDefinition): Promise<Phaser.Game> {
       get frame() { return kit.frame(); },
       get audio() { return audio.state; },
       get gameplayPaused() { return session.gameplayPaused; },
+      get playScene() { return game.scene.getScene(kit.playKey); },
       get playCamera() {
         const camera = game.scene.getScene(kit.playKey).cameras?.main;
         return camera ? { x: camera.scrollX, y: camera.scrollY } : null;

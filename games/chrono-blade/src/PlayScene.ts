@@ -33,6 +33,7 @@ const VILLAGE_POS = { x: 1000, y: 1120 };
 const VILLAGE_RADIUS = 230;
 const GATE_POS = { x: 1000, y: 210 };
 const SHRINE_POS = { x: 1580, y: 690 };
+const ENEMY_RESPAWN_SECONDS = 8;
 
 interface EnemyObj {
   kind: 'slime' | 'goblin' | 'knight';
@@ -46,6 +47,7 @@ interface EnemyObj {
   xp: number;
   gold: number;
   alive: boolean;
+  respawnTimer: number;
   chillTimer: number;
   aiTimer: number;
   telegraphTimer: number;
@@ -471,6 +473,7 @@ export class PlayScene extends Phaser.Scene {
       xp: table.xp,
       gold: table.gold,
       alive: true,
+      respawnTimer: 0,
       chillTimer: 0,
       aiTimer: 0.4 + Math.random() * 0.8,
       telegraphTimer: 0,
@@ -987,6 +990,7 @@ export class PlayScene extends Phaser.Scene {
 
   private killEnemy(e: EnemyObj, isDash: boolean): void {
     e.alive = false;
+    e.respawnTimer = ENEMY_RESPAWN_SECONDS;
     e.container.setVisible(false);
     e.telegraphLine?.clear();
     this.run.stats.kills += 1;
@@ -1007,15 +1011,6 @@ export class PlayScene extends Phaser.Scene {
     this.fx.burst(e.x, e.y, { color: 0xffd95a, count: 10, speed: 240, lifespanMs: 320 });
     this.spawnOrb('gold', e.x, e.y, e.gold);
     this.spawnOrb('xp', e.x, e.y, e.xp);
-
-    // Respawn after 8s so overworld stays lively
-    this.time.delayedCall(8000, () => {
-      if (this.runEnded || this.run.phase !== 'overworld') return;
-      e.hp = e.maxHp;
-      e.hpFill.width = 42;
-      e.alive = true;
-      e.container.setVisible(true);
-    });
   }
 
   private breakProp(p: PropObj): void {
@@ -1093,6 +1088,22 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private updateOverworld(dt: number): void {
+    // Only active overworld time counts toward respawns.
+    for (const e of this.enemies) {
+      if (e.alive) continue;
+      e.respawnTimer = Math.max(0, e.respawnTimer - dt);
+      if (e.respawnTimer > 0) continue;
+      e.hp = e.maxHp;
+      e.hpFill.width = 42;
+      e.vx = 0;
+      e.vy = 0;
+      e.telegraphTimer = 0;
+      e.chillTimer = 0;
+      e.sprite.clearTint();
+      e.alive = true;
+      e.container.setVisible(true);
+    }
+
     // 1. Walk-on Village Glow-Pads (0.35s radial charge ring, ZERO modals!)
     for (const pad of this.pads) {
       pad.cooldown = Math.max(0, pad.cooldown - dt);
