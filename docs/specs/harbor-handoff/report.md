@@ -322,3 +322,9 @@ Lead changes after the implementation: the result label stays opaque and is kept
 Known and accepted: a "+1 BOARDED" or "TICKET STAMPED" label can cover the funnel for a second; coral over teal still turns greyish for a moment in the second half of the fade.
 
 Deployed 2026-12-16 as kymistudio/games `5cc95f5` (Harbor only). Live check: full real-time shifts on desktop (8 full ferries, 7 horns, at least 6.71 s apart) and an emulated phone (4 and 4, at least 4.74 s), exit frames on both, a seeded older save kept, no errors. `audio/harbor-shift-preview.mp3` now holds a busy 0.5.2 shift with the horn.
+
+## Round 8 (0.5.3)
+
+Passengers walk from the houses to the pier before their ferry docks. Presentation only; scores, timetables and Daily Shift match 0.5.2 exactly. Spec and lead changes in [round8-implementation.md](round8-implementation.md), simulation behind the choice in [round8-arrivals.md](round8-arrivals.md), verification in [verify-round8.md](verify-round8.md), screenshots `shots/r8-*.png`.
+
+Deployed 2026-12-16 as kymistudio/games `8b81245` (Harbor only). Live check: full real-time shifts on desktop and an emulated phone, a seeded older save kept, no errors.
