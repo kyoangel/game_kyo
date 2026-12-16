@@ -10,8 +10,10 @@ import { MEDALS, medalFor, Shift, WHARVES, type Wharf } from './shift.ts';
 import { createSay, type Say } from './strings.ts';
 import { TUNING } from './tuning.ts';
 import { firstTimetable, generateTimetable, type Timetable } from './timetable.ts';
+import { HarborTutorial, shouldStartTutorial, type TutorialStep } from './tutorial.ts';
 
 const PROGRESS_KEY = 'harbor-progress';
+const TUTORIAL_KEY = 'harbor-tutorial';
 
 export class PlayScene extends Phaser.Scene {
   private kit!: Kit;
@@ -19,6 +21,12 @@ export class PlayScene extends Phaser.Scene {
   private audio!: ReturnType<typeof createHarborAudio>;
   private view!: HarborView;
   private panels!: HarborPanels;
+  private tutorial!: HarborTutorial;
+  private tutorialEligible = false;
+  private tutorialStep: TutorialStep | null = null;
+  private tutorialDock = 0;
+  private tutorialPointer: number | null = null;
+  private awaitingTutorialBoarding = false;
   private shift!: Shift;
   private readonly gangwayInput = new GangwayInput();
   private progress = readProgress(null);
@@ -26,7 +34,7 @@ export class PlayScene extends Phaser.Scene {
   private selectedWharf: Wharf = 'market';
   private timetable!: Timetable;
   private preview?: Timetable;
-  private mode: 'loading' | 'board' | 'play' | 'pause' | 'finishing' | 'results' = 'loading';
+  private mode: 'loading' | 'board' | 'play' | 'pause' | 'tutorial' | 'finishing' | 'results' = 'loading';
   private dailyDate?: string;
   private panelDate?: string;
   private settlement?: ReturnType<typeof finishShift>;
@@ -45,6 +53,7 @@ export class PlayScene extends Phaser.Scene {
 
   create(): void {
     this.mode = 'loading';
+    this.tutorialStep = null;
     this.kit = getKit(this);
     this.say = createSay((key) => this.kit.t(key));
     document.documentElement.lang = this.say('lang');
@@ -69,6 +78,10 @@ export class PlayScene extends Phaser.Scene {
         this.purchase(next);
       },
     }, Boolean(this.kit.platform.lobbyUrl), this.kit.audio.muted, this.say);
+    this.tutorial = new HarborTutorial(this.say, () => this.finishTutorial(), () => {
+      if (this.tutorialStep === 'ferry') this.showTutorial('stamps');
+      else if (this.tutorialStep === 'stamps') this.finishTutorial();
+    });
     this.resize();
 
     const canvas = this.game.canvas;
@@ -85,6 +98,7 @@ export class PlayScene extends Phaser.Scene {
       alive = false;
       this.cancelPointer();
       this.panels.destroy();
+      this.tutorial.destroy();
       this.audio.dispose();
       canvas.removeEventListener('pointerdown', this.onDown);
       canvas.removeEventListener('pointermove', this.onMove);
@@ -95,10 +109,14 @@ export class PlayScene extends Phaser.Scene {
       window.removeEventListener('resize', this.resize);
       window.removeEventListener('keydown', this.onKey);
     });
-    void this.saveQueue.then(() => this.kit.save.getJSON<unknown>(PROGRESS_KEY, null)).then((data) => {
+    void this.saveQueue.then(() => Promise.all([
+      this.kit.save.getJSON<unknown>(PROGRESS_KEY, null),
+      this.kit.save.getJSON<unknown>(TUTORIAL_KEY, null),
+    ])).then(([data, tutorial]) => {
       if (!alive) return;
       const oldBest = this.kit.session.best;
       this.progress = readProgress(data, oldBest);
+      this.tutorialEligible = shouldStartTutorial(tutorial, data, this.progress.shifts, oldBest);
       if (data !== null || oldBest > 0) this.store(this.progress);
       this.selectedWharf = this.progress.expressWharf ? 'express' : 'market';
       this.publishBestMedal(oldBest);
@@ -162,6 +180,7 @@ export class PlayScene extends Phaser.Scene {
 
   private startShift(wharf: Wharf, timetable = this.newTimetable(wharf), dailyDate?: string): void {
     this.cancelPointer();
+    this.awaitingTutorialBoarding = false;
     this.wharf = wharf;
     this.dailyDate = dailyDate;
     const config = WHARVES[wharf];
@@ -175,7 +194,50 @@ export class PlayScene extends Phaser.Scene {
     this.mode = 'play';
     this.kit.session.stop();
     this.kit.session.start();
+    if (this.tutorialEligible && wharf === 'market' && dailyDate === undefined && this.progress.shifts === 0) {
+      this.tutorialDock = this.shift.docks.findIndex(({ ferry }) => ferry !== null);
+      this.storeTutorial('started');
+      this.showTutorial('dock');
+    } else this.draw();
+  }
+
+  private showTutorial(step: TutorialStep): void {
+    this.cancelPointer();
+    this.mode = 'tutorial';
+    this.tutorialStep = step;
+    this.kit.session.pauseGameplay();
+    this.panels.hidePause(true);
+    this.tutorial.show(step);
     this.draw();
+    this.tutorial.focusMain();
+  }
+
+  private leaveTutorialStep(): void {
+    this.cancelPointer();
+    this.tutorialStep = null;
+    this.tutorial.hide();
+    this.panels.hidePause(false);
+    this.mode = 'play';
+    this.kit.session.resumeGameplay();
+    this.draw();
+  }
+
+  private chooseTutorialDock(): void {
+    this.shift.moveTo(this.tutorialDock);
+    this.awaitingTutorialBoarding = true;
+    this.leaveTutorialStep();
+  }
+
+  private finishTutorial(): void {
+    if (this.mode !== 'tutorial') return;
+    this.tutorialEligible = false;
+    this.awaitingTutorialBoarding = false;
+    this.storeTutorial('done');
+    this.leaveTutorialStep();
+  }
+
+  private storeTutorial(status: 'started' | 'done'): void {
+    this.saveQueue = this.saveQueue.then(() => this.kit.save.setJSON(TUTORIAL_KEY, status));
   }
 
   private pause(): void {
@@ -201,7 +263,16 @@ export class PlayScene extends Phaser.Scene {
   private step(ms: number): void {
     const before = this.shift.elapsed;
     const prevConnected = this.shift.connectedDock;
-    const boarded = this.shift.advance(ms);
+    let boarded: number[];
+    if (this.awaitingTutorialBoarding) {
+      // Stop on the first boarding tick, even when a frame spans several ticks.
+      boarded = [];
+      while (ms > 0 && boarded.length === 0 && !this.shift.finished) {
+        const slice = Math.min(ms, TUNING.tickMs);
+        this.shift.advance(slice, boarded);
+        ms -= slice;
+      }
+    } else boarded = this.shift.advance(ms);
     const counts = new Map<number, number>();
     for (const dock of boarded) counts.set(dock, (counts.get(dock) ?? 0) + 1);
     for (const dock of boarded) {
@@ -228,6 +299,12 @@ export class PlayScene extends Phaser.Scene {
       }
     }
     if (this.shift.finished) this.finishShift();
+    else if (this.awaitingTutorialBoarding && boarded.length > 0) {
+      this.awaitingTutorialBoarding = false;
+      this.tutorialDock = boarded[0]!;
+      this.showTutorial('ferry');
+      return;
+    }
     this.draw();
   }
 
@@ -296,13 +373,21 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private draw(): void {
-    this.view.render(this.shift, this.wharf, this.progress.stamps, !this.progress.introSeen, {
+    this.view.render(this.shift, this.wharf, this.progress.stamps, this.hintVisible, {
       stamp: this.stamp,
       arrival: this.arrival,
       finishAge: this.finishAge,
       dailyLabel: this.dailyDate ? this.say('hud.daily', { date: shortDate(this.dailyDate, this.say).toUpperCase() }) : undefined,
       idle: this.mode === 'board',
     });
+    if (this.tutorialStep) {
+      this.tutorial.position(this.view.tutorialBounds(this.tutorialStep, this.tutorialDock),
+        this.game.canvas.getBoundingClientRect(), this.scale.width, this.scale.height);
+    }
+  }
+
+  private get hintVisible(): boolean {
+    return !this.progress.introSeen && this.tutorialStep === null;
   }
 
   private resize = (): void => {
@@ -334,7 +419,13 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private onDown = (event: PointerEvent): void => {
-    if (event.button !== 0 || this.mode !== 'play') return;
+    if (event.button !== 0) return;
+    if (this.tutorialStep === 'dock' && this.tutorialPointer === null) {
+      this.tutorialPointer = event.pointerId;
+      this.game.canvas.setPointerCapture(event.pointerId);
+      return;
+    }
+    if (this.mode !== 'play') return;
     const { x, y } = this.canvasPoint(event);
     const action = this.gangwayInput.down(event.pointerId, x, y, this.inputContext());
     if (this.gangwayInput.activeId === event.pointerId) {
@@ -356,6 +447,12 @@ export class PlayScene extends Phaser.Scene {
   };
 
   private onUp = (event: PointerEvent): void => {
+    if (this.tutorialPointer === event.pointerId) {
+      const { x, y } = this.canvasPoint(event);
+      this.cancelPointer();
+      if (this.view.dockColumnAt(x, y) === this.tutorialDock) this.chooseTutorialDock();
+      return;
+    }
     if (this.gangwayInput.activeId !== event.pointerId) return;
     const { x, y } = this.canvasPoint(event);
     const action = this.gangwayInput.up(event.pointerId, x, y, this.inputContext());
@@ -369,10 +466,15 @@ export class PlayScene extends Phaser.Scene {
   };
 
   private onCancel = (event: PointerEvent): void => {
-    if (this.gangwayInput.activeId === event.pointerId) this.cancelPointer();
+    if (this.gangwayInput.activeId === event.pointerId || this.tutorialPointer === event.pointerId) this.cancelPointer();
   };
 
   private cancelPointer(): void {
+    if (this.tutorialPointer !== null) {
+      const id = this.tutorialPointer;
+      this.tutorialPointer = null;
+      if (this.game.canvas.hasPointerCapture(id)) this.game.canvas.releasePointerCapture(id);
+    }
     const id = this.gangwayInput.activeId;
     if (id === null) return;
     const action = this.gangwayInput.cancel(id);
@@ -381,6 +483,11 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private onKey = (event: KeyboardEvent): void => {
+    if (this.mode === 'tutorial') {
+      if (event.key === 'Escape') event.preventDefault();
+      if (this.tutorialStep === 'dock' && !event.repeat && event.key === String(this.tutorialDock + 1)) this.chooseTutorialDock();
+      return;
+    }
     if (this.mode !== 'play' || this.kit.session.state !== 'playing' || event.repeat) return;
     if (event.key === 'Escape') {
       // Prevent Chromium's native <dialog> close-watcher from cancelling the modal on the same Escape press.
@@ -410,7 +517,8 @@ export class PlayScene extends Phaser.Scene {
           position: scene.shift.position,
           visualPosition: scene.shift.visualPosition,
           parked: scene.shift.parked,
-          hint: !scene.progress.introSeen,
+          hint: scene.hintVisible,
+          tutorial: scene.tutorialStep,
           delivered: scene.shift.delivered,
           score: scene.shift.score,
           fullFerries: scene.shift.fullFerries,

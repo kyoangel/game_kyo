@@ -21,7 +21,7 @@ export function shortDate(date: string, say: Say): string {
 }
 
 export function recentDates(date: string): string[] {
-  return Array.from({ length: 7 }, (_, offset) => utcDate(() => Date.parse(date) - offset * DAY_MS));
+  return Array.from({ length: 7 }, (_, offset) => utcDate(() => Date.parse(date) - (6 - offset) * DAY_MS));
 }
 
 function hash(value: string): number {

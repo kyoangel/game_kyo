@@ -18,7 +18,7 @@ The ferry that leaves first is not always the right choice. A small boat may be 
 
 - Quick 100-second shifts with a rush at the end
 - A new timetable every shift
-- A Daily Shift with the same timetable for everyone
+- A Daily Challenge with the same timetable for everyone
 - Three daily missions that pay stamps
 - Spend stamps on a faster gangway, two-lane boarding and a bigger shelter
 - Unlock Express Wharf, where two docks share a queue

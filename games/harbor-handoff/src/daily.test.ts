@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dailyShift, dailyWharf, missionsFor, STANDARD_CREW, utcDate } from './daily.ts';
+import { dailyShift, dailyWharf, missionsFor, recentDates, STANDARD_CREW, utcDate } from './daily.ts';
 import { finishShift, readProgress } from './progress.ts';
 import { medalFor } from './shift.ts';
 import { runBot } from './shiftBots.ts';
@@ -16,6 +16,13 @@ const empty = { score: 0, delivered: 0, fullFerries: 0, bestStreak: 0 };
 const breathe = () => new Promise<void>((resolve) => { setImmediate(resolve); });
 
 describe('daily shift and missions', () => {
+  it('lists seven history dates oldest first, across a UTC year boundary', () => {
+    expect(recentDates('2027-01-03')).toEqual([
+      '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31',
+      '2027-01-01', '2027-01-02', '2027-01-03',
+    ]);
+  });
+
   it('uses UTC dates and generates 60 distinct valid standard-crew tables without ownership', () => {
     expect(utcDate(() => Date.parse('2026-12-17T00:15:00+01:00'))).toBe(day);
     const tables = new Set();

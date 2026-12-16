@@ -1,6 +1,6 @@
 {
   "slug": "harbor-handoff",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "title": { "en": "Harbor Handoff", "zh-TW": "Harbor Handoff" },
   "description": {
     "en": "Three docks. One gangway. Slide it between ferries and board the crowds before their departure clocks run out.",

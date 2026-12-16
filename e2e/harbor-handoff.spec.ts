@@ -15,6 +15,7 @@ interface HarborState {
   visualPosition: number;
   parked: boolean;
   hint: boolean;
+  tutorial: 'dock' | 'ferry' | 'stamps' | null;
   delivered: number;
   score: number;
   fullFerries: number;
@@ -69,6 +70,10 @@ const state = (page: Page) => page.evaluate(() => (window as HarborWindow).__har
 const advance = (page: Page, ms: number) => page.evaluate((ms) => (window as HarborWindow).__harbor!.advance(ms), ms);
 const forceSeed = (page: Page, seed: number) => page.evaluate((seed) => (window as HarborWindow).__harbor!.forceSeed(seed), seed);
 const progressKey = 'gk:harbor-handoff:v1:harbor-progress';
+const tutorialKey = 'gk:harbor-handoff:v1:harbor-tutorial';
+const skipTutorial = (page: Page) => page.addInitScript((key) => {
+  localStorage.setItem(key, JSON.stringify('done'));
+}, tutorialKey);
 const oldBestKey = 'gk:harbor-handoff:v1:best';
 const kitBest = (page: Page) => page.evaluate((key) => Number(localStorage.getItem(key)), oldBestKey);
 const viewports = [
@@ -82,7 +87,8 @@ const setDate = async (page: Page, iso: string) => {
   await page.addInitScript(fake, Date.parse(iso));
   await page.evaluate(fake, Date.parse(iso));
 };
-const boot = async (page: Page) => {
+const boot = async (page: Page, withTutorial = false) => {
+  if (!withTutorial) await skipTutorial(page);
   await page.goto('/harbor-handoff/');
   await page.waitForFunction(() => performance.getEntriesByName('harbor-first-screen').length === 1);
 };
@@ -591,7 +597,7 @@ test('opens the idle daily board, pays once, and rolls missions over at UTC midn
   }, { progressKey, oldBestKey });
   await boot(page);
   const board = page.getByRole('dialog', { name: 'Today at the harbor' });
-  const daily = board.getByRole('button', { name: 'Daily Shift', exact: true });
+  const daily = board.getByRole('button', { name: 'Daily Challenge', exact: true });
   await expect(daily).toBeFocused();
   await expect(board.getByText('Standard crew: all upgrades at level 1')).toBeVisible();
   await expect(board.locator('.daily-history li')).toHaveCount(7);
@@ -610,7 +616,7 @@ test('opens the idle daily board, pays once, and rolls missions over at UTC midn
   await page.keyboard.press('Enter');
   await expect(board).toBeHidden();
   expect(await state(page)).toMatchObject({
-    wharf: 'express', lanes: 2, rushLabel: 'DAILY · DEC 16',
+    wharf: 'express', lanes: 2, rushLabel: 'CHALLENGE · DEC 16',
     levels: { gangway: 1, boarding: 1, shelter: 1 }, ownedLevels: { gangway: 3, boarding: 0, shelter: 0 },
   });
   const start = await state(page);
@@ -619,18 +625,18 @@ test('opens the idle daily board, pays once, and rolls missions over at UTC midn
   await page.getByRole('dialog', { name: 'Shift paused' }).getByRole('button', { name: 'Restart shift' }).click();
   expect(await state(page)).toMatchObject({ sailings: start.sailings, shifts: start.shifts });
   await finishWithPlanner(page);
-  const results = page.getByRole('dialog', { name: 'Daily complete · Dec 16' });
+  const results = page.getByRole('dialog', { name: 'Challenge done · Dec 16' });
   await expect(results).toBeVisible();
   await expect(results.getByText(/\+\d+ stamps · \+50 mission/)).toBeVisible();
   await expect(results.getByText(/^✓ Done/)).toHaveCount(1);
-  for (const viewport of viewports) await assertResultsFitWithoutScroll(page, viewport, 'Daily complete · Dec 16');
+  for (const viewport of viewports) await assertResultsFitWithoutScroll(page, viewport, 'Challenge done · Dec 16');
   await expect(results.locator('.mission-list li')).toHaveCount(3);
   const crossed = await state(page);
   expect(await kitBest(page)).toBe(25);
-  await results.getByRole('button', { name: 'Daily Shift', exact: true }).click();
+  await results.getByRole('button', { name: 'Daily Challenge', exact: true }).click();
   expect((await state(page)).wharf).toBe('market');
   await finishWithPlanner(page);
-  const nextDay = page.getByRole('dialog', { name: 'Daily complete · Dec 17' });
+  const nextDay = page.getByRole('dialog', { name: 'Challenge done · Dec 17' });
   await expect(nextDay).toBeVisible();
   const newDay = await state(page);
   const rewards = 30 * Number(crossed.delivered + newDay.delivered >= 120)
@@ -638,10 +644,10 @@ test('opens the idle daily board, pays once, and rolls missions over at UTC midn
   await expect(nextDay.getByText(`+${newDay.score} stamps · +${rewards} mission`, { exact: false })).toBeVisible();
   await boot(page);
   await expect(board.getByRole('button', { name: 'Regular shift' })).toBeFocused();
-  await expect(board.getByText('Practice', { exact: true })).toBeVisible();
-  await board.getByRole('button', { name: 'Daily practice' }).click();
+  await expect(board.getByText('Replay mode · beat your best', { exact: true })).toBeVisible();
+  await board.getByRole('button', { name: 'Replay challenge' }).click();
   await advanceTo(page, TUNING.runMs);
-  const practice = page.getByRole('dialog', { name: 'Daily practice · Dec 17' });
+  const practice = page.getByRole('dialog', { name: 'Replay done · Dec 17' });
   await expect(practice.getByText(/\+0 stamps · \+0 mission/)).toBeVisible();
   expect(await kitBest(page)).toBe(25);
 });
@@ -817,3 +823,221 @@ for (const { locale, stored, shown } of [
     });
   });
 }
+
+test.describe('Harbor first-run tutorial and challenge history', () => {
+  const bubble = (page: Page) => page.getByRole('dialog').and(page.locator('.tutorial-bubble'));
+  const firstDock = async (page: Page) => (await state(page)).sailings[0]!.dock;
+  const chooseDock = async (page: Page) => page.keyboard.press(String(1 + await firstDock(page)));
+  const tutorialStatus = (page: Page) => page.evaluate((key) => localStorage.getItem(key), tutorialKey);
+  const skip = (page: Page) => page.getByRole('button', { name: 'Skip tutorial' });
+
+  async function expectStep(page: Page, step: HarborState['tutorial']) {
+    await expect.poll(async () => (await state(page)).tutorial).toBe(step);
+  }
+
+  async function reachFerry(page: Page) {
+    await chooseDock(page);
+    await advance(page, 5000);
+    await expectStep(page, 'ferry');
+  }
+
+  async function expectFrozen(page: Page) {
+    const snapshot = async () => {
+      const { elapsed, score, waiting, boarded, connected, targetDock, hint, tutorial } = await state(page);
+      return { elapsed, score, waiting, boarded, connected, targetDock, hint, tutorial };
+    };
+    const before = await snapshot();
+    expect(before.hint).toBe(false);
+    expect(before.tutorial).not.toBeNull();
+    await page.waitForTimeout(1500);
+    expect(await snapshot()).toEqual(before);
+    await advance(page, 5000);
+    expect(await snapshot()).toEqual(before);
+  }
+
+  for (const hasTouch of [false, true]) {
+    test.describe(hasTouch ? 'touch' : 'mouse', () => {
+      test.use({ hasTouch, viewport: hasTouch ? { width: 390, height: 844 } : { width: 1280, height: 720 } });
+
+      test('freezes every step and remembers completion', async ({ page }) => {
+        const click = hasTouch ? page.touchscreen.tap.bind(page.touchscreen) : page.mouse.click.bind(page.mouse);
+        await boot(page, true);
+        await expectStep(page, 'dock');
+        await expect(bubble(page)).toHaveAccessibleName('Tap this dock to slide the gangway over.');
+        await expect(bubble(page).getByText('1/3')).toBeVisible();
+        expect((await state(page)).elapsed).toBe(0);
+        await expect.poll(() => tutorialStatus(page)).toBe('"started"');
+        await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeHidden();
+        const sound = page.getByRole('button', { name: /^(?:Mute|Unmute) sound$/ });
+        const soundLabel = await sound.getAttribute('aria-label');
+        await (hasTouch ? sound.tap() : sound.click());
+        await expect(sound).not.toHaveAttribute('aria-label', soundLabel!);
+
+        const dock = await firstDock(page);
+        const wrongDock = (dock + 1) % 3;
+        const harbor = await state(page);
+        const wrong = await canvasPoint(page, harbor.docks[wrongDock]!, harbor.fleetY);
+        await click(wrong.x, wrong.y);
+        await page.keyboard.press(String(wrongDock + 1));
+        await page.keyboard.press('Escape');
+        await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+        await expectStep(page, 'dock');
+        await expectFrozen(page);
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+
+        const target = await canvasPoint(page, harbor.docks[dock]!, harbor.fleetY);
+        await click(target.x, target.y);
+        await advance(page, 5000);
+        await expectStep(page, 'ferry');
+        expect((await state(page)).boarded[dock]).toBe(1);
+        await expect(bubble(page).getByText('2/3')).toBeVisible();
+        const gotIt = bubble(page).getByRole('button', { name: 'Got it' });
+        await expect(gotIt).toBeFocused();
+        await expectFrozen(page);
+
+        const ferryElapsed = (await state(page)).elapsed;
+        await (hasTouch ? gotIt.tap() : gotIt.click());
+        await expectStep(page, 'stamps');
+        await expect(bubble(page).getByText('3/3')).toBeVisible();
+        expect((await state(page)).elapsed).toBe(ferryElapsed);
+        const start = bubble(page).getByRole('button', { name: 'Start', exact: true });
+        await expect(start).toBeFocused();
+        await expectFrozen(page);
+        await (hasTouch ? start.tap() : start.click());
+        await expectStep(page, null);
+        await expect.poll(async () => (await state(page)).elapsed).toBeGreaterThan(ferryElapsed);
+        await expect.poll(() => tutorialStatus(page)).toBe('"done"');
+        await page.reload();
+        await page.waitForFunction(() => performance.getEntriesByName('harbor-first-screen').length === 1);
+        await expectStep(page, null);
+        await page.goto('about:blank');
+        await boot(page, true);
+        await expectStep(page, null);
+      });
+    });
+  }
+
+  test('accepts a drag release and a number key, and restarts an unfinished tutorial from pause', async ({ page }) => {
+    await boot(page, true);
+    const harbor = await state(page);
+    const { x, y, target } = await handleAndDock(page, await firstDock(page));
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(target, y, { steps: 4 });
+    expect(await state(page)).toMatchObject({ tutorial: 'dock', elapsed: 0, position: harbor.position });
+    await page.mouse.up();
+    await expectStep(page, null);
+    await page.keyboard.press('Escape');
+    const pause = page.getByRole('dialog', { name: 'Shift paused' });
+    await expect(pause).toBeVisible();
+    await pause.getByRole('button', { name: 'Restart shift' }).click();
+    await expectStep(page, 'dock');
+    expect((await state(page)).elapsed).toBe(0);
+
+    await chooseDock(page);
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await expect(pause).toBeVisible();
+    const pausedAt = (await state(page)).elapsed;
+    await advance(page, 5000);
+    expect((await state(page)).elapsed).toBe(pausedAt);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await pause.getByRole('button', { name: 'Resume' }).click();
+    await advance(page, 5000);
+    await expectStep(page, 'ferry');
+  });
+
+  for (const step of ['dock', 'ferry'] as const) {
+    test(`remembers a skip at the ${step} step`, async ({ page }) => {
+      await boot(page, true);
+      if (step === 'ferry') await reachFerry(page);
+      await expectStep(page, step);
+      await skip(page).click();
+      await expectStep(page, null);
+      if (step === 'dock') expect((await state(page)).hint).toBe(true);
+      await expect.poll(() => tutorialStatus(page)).toBe('"done"');
+      await boot(page, true);
+      await expectStep(page, null);
+    });
+  }
+
+  test('starts over after a reload midway through the tutorial', async ({ page }) => {
+    await boot(page, true);
+    await reachFerry(page);
+    await expect.poll(() => tutorialStatus(page)).toBe('"started"');
+    await expect.poll(() => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null')?.introSeen, progressKey)).toBe(true);
+    await boot(page, true);
+    await expectStep(page, 'dock');
+    expect((await state(page)).elapsed).toBe(0);
+  });
+
+  test('leaves the tutorial closed for an old zero-shift save', async ({ page }) => {
+    await page.addInitScript((key) => localStorage.setItem(key, JSON.stringify({ shifts: 0, introSeen: false })), progressKey);
+    await boot(page, true);
+    await expectStep(page, null);
+    expect((await state(page)).hint).toBe(true);
+    expect(await tutorialStatus(page)).toBeNull();
+  });
+
+  const tutorialViewports = [...viewports.slice(0, 4), { width: 360, height: 640 }];
+  for (const lang of ['en', 'zh-TW']) {
+    test(`fits all three tutorial steps at five sizes in ${lang}`, async ({ page }) => {
+      test.slow();
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.addInitScript((locale) => localStorage.setItem('gk:lang', locale), lang);
+      await boot(page, true);
+      await expect(page.locator('html')).toHaveAttribute('lang', lang);
+      const frame = page.locator('.tutorial-frame');
+      const panel = bubble(page);
+      const checkSizes = async () => {
+        await expect(frame).toHaveCSS('animation-name', 'none');
+        for (const viewport of tutorialViewports) {
+          await page.setViewportSize(viewport);
+          await page.evaluate(() => new Promise<void>((resolve) => {
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+          }));
+          await expect.poll(async () => (await state(page)).width).toBe(viewport.width > viewport.height ? 960 : 540);
+          const [box, target] = await Promise.all([panel.boundingBox(), frame.boundingBox()]);
+          expect(box, JSON.stringify(viewport)).not.toBeNull();
+          expect(target).not.toBeNull();
+          const { x, y, width, height } = box!;
+          expect(x).toBeGreaterThanOrEqual(0);
+          expect(y).toBeGreaterThanOrEqual(0);
+          expect(x + width).toBeLessThanOrEqual(viewport.width);
+          expect(y + height).toBeLessThanOrEqual(viewport.height);
+          expect(x + width <= target!.x || x >= target!.x + target!.width ||
+            y + height <= target!.y || y >= target!.y + target!.height).toBe(true);
+          const sizes = await panel.evaluate((el) => ({
+            font: parseFloat(getComputedStyle(el).fontSize),
+            buttonHeights: [...el.querySelectorAll('button:not([hidden])')].map((button) => button.getBoundingClientRect().height),
+            overflow: el.scrollHeight - el.clientHeight,
+          }));
+          expect(sizes.font).toBeGreaterThanOrEqual(14);
+          expect(sizes.overflow).toBeLessThanOrEqual(1);
+          for (const height of sizes.buttonHeights) expect(height).toBeGreaterThanOrEqual(40);
+        }
+      };
+      await expectStep(page, 'dock');
+      await checkSizes();
+      await reachFerry(page);
+      await checkSizes();
+      await panel.locator('.main-button').click();
+      await expectStep(page, 'stamps');
+      await checkSizes();
+    });
+  }
+
+  test('lists challenge history from oldest to a highlighted today', async ({ page }) => {
+    await setDate(page, '2027-01-03T01:00:00Z');
+    await page.addInitScript((key) => localStorage.setItem(key, JSON.stringify({ shifts: 1 })), progressKey);
+    await boot(page);
+    const history = page.getByRole('list', { name: 'Last seven days' });
+    await expect(history).toBeVisible();
+    expect(await history.locator('time').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('datetime')))).toEqual([
+      '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03',
+    ]);
+    const current = history.locator('[aria-current="date"]');
+    await expect(current).toHaveCount(1);
+    await expect(history.getByRole('listitem').last()).toHaveAttribute('aria-current', 'date');
+    await expect(current).toHaveCSS('background-color', 'rgb(255, 223, 128)');
+  });
+});

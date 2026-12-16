@@ -20,6 +20,15 @@ describe('dictionary', () => {
     }
   });
 
+  it('uses challenge wording and includes every tutorial label', () => {
+    expect(Object.values(en).join(' ')).not.toMatch(/Daily Shift|practice/i);
+    expect(Object.values(zhTW).join(' ')).not.toMatch(/每日班次|每日練習|練習模式/);
+    for (const key of ['dock', 'ferry', 'stamps', 'gotIt', 'start', 'skip', 'count'] as const) {
+      expect(en[`tutorial.${key}`]).toBeTruthy();
+      expect(zhTW[`tutorial.${key}`]).toBeTruthy();
+    }
+  });
+
   it('keeps each language free of the other', () => {
     for (const key of keys) {
       expect(en[key], key).not.toMatch(/[㐀-鿿]/);
@@ -38,7 +47,7 @@ describe('dictionary', () => {
 
 it('leaves no visible English in the source outside the dictionary', () => {
   const found: string[] = [];
-  for (const name of ['harborView.ts', 'panels.ts', 'PlayScene.ts', 'progress.ts', 'daily.ts', 'shift.ts']) {
+  for (const name of ['harborView.ts', 'panels.ts', 'tutorial.ts', 'PlayScene.ts', 'progress.ts', 'daily.ts', 'shift.ts']) {
     const source = readFileSync(`${import.meta.dirname}/${name}`, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '').replace(/^import .*$/gm, '');
     for (const [, , value] of source.matchAll(/(['`])((?:(?!\1)[^\n\\]|\\.)*)\1/g)) {
       const words = value!.replace(/\$\{[^}]*\}/g, '');

@@ -6,6 +6,7 @@ import { departurePose, ferryGeometry, FUNNEL, resultOffset, WHEELHOUSE } from '
 import { dockColumnAt, dockLayoutMetrics, type DockLayoutMetrics } from './input.ts';
 import { medalFor, ROUTES, ROUTE_SYMBOLS, RUN_MS, type Ferry, type Route, type Shift, type Wharf } from './shift.ts';
 import type { Say } from './strings.ts';
+import type { TutorialBounds, TutorialStep } from './tutorial.ts';
 import { TUNING } from './tuning.ts';
 
 const INK = 0x173f40;
@@ -165,6 +166,23 @@ export class HarborView {
 
   dockColumnAt(x: number, y: number): number | null {
     return dockColumnAt(this.frame, x, y);
+  }
+
+  tutorialBounds(step: TutorialStep, dock: number): TutorialBounds {
+    const { docks, spacing, tapTop, tapBottom, fleetY, dockWidth } = this.frame;
+    const center = docks[dock]!;
+    if (step === 'dock') {
+      return { x: center - spacing / 2, y: tapTop, width: spacing, height: tapBottom - tapTop };
+    }
+    if (step === 'ferry') {
+      const label = this.seatsLabels[dock]!.getBounds();
+      const x = Math.min(center - dockWidth / 2, label.left) - 5;
+      const right = Math.max(center + dockWidth / 2, label.right) + 5;
+      const y = fleetY + FUNNEL.y - 5;
+      return { x, y, width: right - x, height: label.bottom + 5 - y };
+    }
+    const { x, y, width, height } = this.stamps.getBounds();
+    return { x: x - 5, y: y - 5, width: width + 10, height: height + 10 };
   }
 
   railX(position: number): number {

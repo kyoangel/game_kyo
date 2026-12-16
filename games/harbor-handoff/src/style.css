@@ -14,7 +14,8 @@
 }
 
 .harbor-tools button,
-.harbor-dialog button {
+.harbor-dialog button,
+.tutorial-bubble button {
   appearance: none;
   border: 1px solid #1e5d55;
   border-radius: 10px;
@@ -53,12 +54,49 @@
 .harbor-dialog h3 { margin: 0 0 4px; font-size: 0.95rem; }
 .harbor-dialog p { margin: 0 0 6px; line-height: 1.3; }
 .harbor-dialog button:focus-visible,
+.tutorial-bubble button:focus-visible,
 .harbor-tools button:focus-visible { outline: 3px solid #bd502b; outline-offset: 2px; }
 .harbor-dialog button:disabled { opacity: 0.72; cursor: default; }
-.harbor-dialog .main-button { background: #ffcc54; color: #173f40; }
+.harbor-dialog .main-button,
+.tutorial-bubble .main-button { background: #ffcc54; color: #173f40; }
 .harbor-dialog button:not(:disabled):hover,
+.tutorial-bubble button:hover,
 .harbor-tools button:not(:disabled):hover { background: #ffe092; }
 .harbor-dialog .lobby-button { background: transparent; }
+
+.tutorial-frame,
+.tutorial-bubble {
+  position: fixed;
+  z-index: 1;
+  box-sizing: border-box;
+}
+.tutorial-frame {
+  pointer-events: none;
+  border: 3px solid #ffcc54;
+  border-radius: 14px;
+  box-shadow: 0 0 0 200vmax #082e32a8;
+  animation: tutorial-pulse 2s ease-in-out infinite alternate;
+}
+@keyframes tutorial-pulse { to { border-color: #fff2ba; } }
+@media (prefers-reduced-motion: reduce) {
+  .tutorial-frame { animation: none; }
+}
+.tutorial-bubble {
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 2px solid #1e5d55;
+  border-radius: 14px;
+  background: #fff4dc;
+  color: #173f40;
+  padding: 10px;
+  font-size: 0.9375rem;
+}
+.tutorial-bubble p { margin: 0 0 6px; line-height: 1.3; text-wrap: balance; }
+.tutorial-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 8px; }
+.tutorial-actions span { margin-right: auto; font-size: 0.875rem; }
+.tutorial-bubble button { min-height: 40px; padding: 5px 8px; }
+.tutorial-bubble button:not(.main-button) { background: transparent; font-weight: 400; }
+.harbor-tools:has(button[hidden]) { z-index: 2; }
 
 .panel-actions { display: grid; gap: 8px; margin-top: 12px; }
 
@@ -332,6 +370,10 @@
   padding: 4px 0;
   border-radius: 6px;
   background: #f5e4bc;
+}
+.daily-history li[aria-current="date"] {
+  background: #ffdf80;
+  box-shadow: inset 0 0 0 1px #936018;
 }
 .history-score { font-weight: 700; }
 .medal-platinum { background: #d9e7ff; color: #29396a; }

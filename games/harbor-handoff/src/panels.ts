@@ -90,6 +90,10 @@ export class HarborPanels {
     this.tools.style.right = `${window.innerWidth - rect.right + 10}px`;
   }
 
+  hidePause(hidden: boolean): void {
+    this.pause.hidden = hidden;
+  }
+
   showPause(): void {
     this.mode = 'pause';
     this.dialog.classList.remove('harbor-results', 'harbor-board');
@@ -122,7 +126,11 @@ export class HarborPanels {
     for (const day of recentDates(date)) {
       const best = progress.history[day]?.daily;
       const item = text('li', '');
-      item.append(text('span', shortDate(day, say)));
+      const label = document.createElement('time');
+      label.dateTime = day;
+      label.textContent = shortDate(day, say);
+      item.append(label);
+      if (day === date) item.setAttribute('aria-current', 'date');
       if (best) {
         const result = text('span', `${say(`medal.mark.${best.medal}`)} ${best.score}`, `history-score medal-${best.medal}`);
         result.title = say('board.historyDay', { medal: say(`medal.${best.medal}`), score: best.score });
