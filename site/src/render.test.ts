@@ -123,10 +123,6 @@ describe('renderGamePage', () => {
     expect(html).toContain('<link rel="canonical" href="https://example.test/root/neon-rush/">');
   });
   it('shows instructions', () => expect(html).toContain('Move left and right.'));
-  it('uses the game build favicon for the browser tab when the game ships one', () => {
-    expect(html).not.toContain('rel="icon"');
-    expect(renderGamePage(game(), opts, { favicon: 'favicon.svg' })).toContain('<link rel="icon" type="image/svg+xml" href="./game/favicon.svg">');
-  });
   it('honours ?lang= and reloads the game when the language switches', () => {
     expect(html).toContain("get('lang')");
     expect(html).toContain('contentWindow.location.reload()');
@@ -144,6 +140,23 @@ describe('renderGamePage', () => {
     expect(lobby).toContain('aria-current="page">GAMES</a>');
     expect(lobby).toContain('aria-controls="nav-menu"');
     expect(SUPPORT_URL).toBe('https://p.ecpay.com.tw/17369E9');
+  });
+});
+
+describe('browser tab icons', () => {
+  const iconLinks = (html: string) => html.match(/<link\b[^>]*\brel="icon"[^>]*>/g);
+  it('uses one studio icon in the lobby and one in a wrapper without a game icon', () => {
+    expect(iconLinks(renderLobby([game()], legacy, opts))).toEqual([
+      '<link rel="icon" type="image/png" sizes="64x64" href="./static/favicon-64.png">',
+    ]);
+    expect(iconLinks(renderGamePage(game(), opts))).toEqual([
+      '<link rel="icon" type="image/png" sizes="64x64" href="../static/favicon-64.png">',
+    ]);
+  });
+  it('uses one game icon in a wrapper when its build ships one', () => {
+    expect(iconLinks(renderGamePage(game(), opts, { favicon: 'favicon.svg' }))).toEqual([
+      '<link rel="icon" type="image/svg+xml" href="./game/favicon.svg">',
+    ]);
   });
 });
 

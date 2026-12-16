@@ -30,4 +30,5 @@ for (const game of games) {
   writeFileSync(join(out, dir, 'index.html'), renderGamePage(game, opts, { favicon }));
 }
 cpSync('site/static', join(out, 'static'), { recursive: true });
+cpSync('site/static/favicon.ico', join(out, 'favicon.ico'));
 console.log(`[site] ${games.length} game(s) + ${legacy.length} legacy card(s) → ${out}`);

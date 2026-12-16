@@ -212,6 +212,12 @@ function lobbyFooter() {
 </footer>`;
 }
 
+export function faviconLink(root: string, icon?: string): string {
+  return icon
+    ? `<link rel="icon" type="image/svg+xml" href="${escapeHtml(icon)}">`
+    : `<link rel="icon" type="image/png" sizes="64x64" href="${escapeHtml(root)}static/favicon-64.png">`;
+}
+
 function shell(o: { siteName: string; title: string; description: string; canonical: string; root: string; body: string; script?: string; pageClass?: string; icon?: string; lobby?: boolean; assetVersion?: string }): string {
   const cls = o.pageClass ? ` class="${o.pageClass}"` : '';
   return `<!doctype html>
@@ -230,7 +236,8 @@ function shell(o: { siteName: string; title: string; description: string; canoni
 <meta property="og:url" content="${escapeHtml(o.canonical)}">
 <link rel="manifest" href="${o.root}static/manifest.webmanifest">
 <link rel="apple-touch-icon" href="${o.root}static/icon-180.png">
-${o.icon ? `<link rel="icon" type="image/svg+xml" href="${escapeHtml(o.icon)}">\n` : ''}<meta name="mobile-web-app-capable" content="yes">
+${faviconLink(o.root, o.icon)}
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>${escapeHtml(o.title)}</title>
