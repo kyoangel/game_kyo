@@ -338,3 +338,5 @@ The walkers now come from `boarding.ts`: each reaches the ferry on the tick that
 Independent verification failed twice and passed on the third run: [1](verify-round9-1.md), [2](verify-round9-2.md), [3](verify-round9-3.md). It found a crossing passenger hiding someone from another route, and a 20 ms flash on the pier. Both are fixed and tested. Screenshots: `shots/r9-*.png`.
 
 Known limits, seen only in hand-built timetables and in none of 9,000 runs on generated ones: a new crowd that replaces a shared queue removes a passenger who is halfway across, because the rules drop them; and waiting people of another route can shift places while a shared queue empties.
+
+Deployed 2026-12-16 as kymistudio/games `2593bde` (Harbor only). Live check in real time on desktop and an emulated phone with a seeded 0.5.3 save: four people board a 4-seat ferry and the gangway is empty at FULL, no page errors, save kept.
