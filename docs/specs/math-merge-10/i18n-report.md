@@ -13,3 +13,7 @@ Merge10x and Pixel Squad were taken off games.kymistudio.tw in the same release.
 Saves stay in players' browsers.
 
 Independent verification: [1](i18n-verify-1.md), [2](i18n-verify-2.md), [3](i18n-verify-3.md). Screenshots: `shots/i18n-*.png`.
+
+Deployed 2026-12-17 as kymistudio/games `2121c73` and `eacafc9`. Checked live: both languages, a returning player with the old service worker and a saved best score, offline start.
+Cloudflare Pages kept serving cached copies of the two removed games (up to 7 days), so `public/_redirects` in the deploy repo sends their addresses to the 404 page.
+It can be deleted after 2026-12-24. `shots/i18n-live-phone.png` was taken before that fix: its two right-hand panels show the cached copies.

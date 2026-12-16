@@ -27,7 +27,7 @@ mkdir -p "$PUBLIC"
 # Fail before staging if the public index is missing or empty.
 test -s dist/site/search-index.json
 rsync -a --delete --exclude='/404.html' --exclude='/_headers' \
-  --exclude='/sitemap.xml' --exclude='/robots.txt' dist/site/ "$PUBLIC/"
+  --exclude='/sitemap.xml' --exclude='/robots.txt' --exclude='/_redirects' dist/site/ "$PUBLIC/"
 mkdir -p "$PUBLIC/merge10"
 cp -R workspace/dist/. "$PUBLIC/merge10/"
 
