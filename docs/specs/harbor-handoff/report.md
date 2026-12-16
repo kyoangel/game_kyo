@@ -352,3 +352,5 @@ Every text in the game now comes from a dictionary of 112 entries: `src/strings.
 - The portal package stays English; the build leaves the Chinese file out.
 
 Independent verification: [1](verify-round10-1.md), [2](verify-round10-2.md). Both reports say FAIL; the second only because of a doubled arrow in the back link's screen-reader name, fixed afterwards. Screenshots: `shots/r10-*.png`. Panels scroll on phones 360 px wide or less in both languages, as before.
+
+Deployed 2026-12-16 as kymistudio/games `18fc484` (Harbor, the lobby, and the back link on the other game pages). Live check in real time: full shifts in Chinese on desktop and an emulated phone and in English on a phone, language switching from the lobby and by `?lang=`, a seeded save kept, no page errors.
