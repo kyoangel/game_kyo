@@ -6,9 +6,16 @@ export interface GameInput {
   vector(): Vec;
   dragDx(): number;
   readonly usingTouch: boolean;
+  resetPointer(): void;
 }
 
-export function createInput(scene: Phaser.Scene, opts: { joystick?: boolean; joystickRadius?: number } = {}): GameInput {
+export interface InputOptions {
+  joystick?: boolean;
+  joystickRadius?: number;
+  joystickRegion?: (pointer: Phaser.Input.Pointer) => boolean;
+}
+
+export function createInput(scene: Phaser.Scene, opts: InputOptions = {}): GameInput {
   const useJoystick = opts.joystick ?? true;
   const radius = opts.joystickRadius ?? 90;
   const theme = getKit(scene).theme;
@@ -56,6 +63,7 @@ export function createInput(scene: Phaser.Scene, opts: { joystick?: boolean; joy
   const onDown = (p: Phaser.Input.Pointer, currentlyOver?: Phaser.GameObjects.GameObject[]): void => {
     if (activeId !== -1) return;
     if (currentlyOver && currentlyOver.length > 0) return;
+    if (opts.joystickRegion && !opts.joystickRegion(p)) return;
     if (p.wasTouch) usingTouch = true;
     activeId = p.id;
     lastX = p.x;
@@ -85,12 +93,14 @@ export function createInput(scene: Phaser.Scene, opts: { joystick?: boolean; joy
       knob.setPosition(origin.x + v.x * radius, origin.y + v.y * radius);
     }
   };
-  const onUp = (p: Phaser.Input.Pointer): void => {
-    if (p.id !== activeId) return;
+  const resetPointer = (): void => {
     activeId = -1;
     origin = null;
     base.setVisible(false);
     knob.setVisible(false);
+  };
+  const onUp = (p: Phaser.Input.Pointer): void => {
+    if (p.id === activeId) resetPointer();
   };
   scene.input.on('pointerdown', onDown);
   scene.input.on('pointermove', onMove);
@@ -113,6 +123,7 @@ export function createInput(scene: Phaser.Scene, opts: { joystick?: boolean; joy
   });
 
   return {
+    resetPointer,
     vector() {
       const k = keyVector({
         left: !!(heldCodes.has('KeyA') || heldCodes.has('ArrowLeft') || cursors?.left.isDown || wasd?.A.isDown),

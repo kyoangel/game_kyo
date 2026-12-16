@@ -1,3 +1,4 @@
+import { buyStallItem, quoteStall } from './economy.ts';
 import { describe, expect, it } from 'vitest';
 import {
   ARMOR_CATALOG,
@@ -24,7 +25,6 @@ import {
   buyOrEquipShield,
   buyOrEquipWeapon,
   buyUpgrade,
-  computeCrystalReward,
   computeScore,
   defaultMeta,
   isArmorUnlocked,
@@ -55,15 +55,12 @@ import {
 import {
   applyPrinceKillGrowth,
   bossBonusDamageMult,
-  buyBattleElixir,
-  buyInnHeal,
   canEasilyBeatBoss,
   createHeroStats,
-  grantRewards,
+  grantXp,
   makeBossRushEnemy,
   makeEnemy,
-  polishArmor,
-  polishWeapon,
+  needsSharpening,
   prepareBossRushHero,
   resolveBossDashHit,
   resolveBumpClash,
@@ -189,12 +186,11 @@ describe('chrono-rush meta progression, gear & skins', () => {
     const goddessStats = createHeroStats(asGoddess);
     const heroStats = createHeroStats(meta);
     expect(goddessStats.runDurationSec).toBe(heroStats.runDurationSec + 10);
-    expect(goddessStats.villagePausesClock).toBe(false);
-    expect(heroStats.villagePausesClock).toBe(true);
+    expect(quoteStall(goddessStats, 'weapon', 20).price).toBe(quoteStall(heroStats, 'weapon', 20).price + 1);
     expect(activeHeroCharacter(selectHeroCharacter(asGoddess, 'hero')!)).toBe('hero');
     meta = togglePreRunBoost(meta, 'chronoDust')!;
-    expect(meta.crystals).toBe(150);
-    // Toggle OFF refunds full 50 crystals!
+    expect(meta.crystals).toBe(166);
+    // Toggle OFF refunds the full price.
     meta = togglePreRunBoost(meta, 'chronoDust')!;
     expect(meta.crystals).toBe(200);
     expect(meta.activeBoosts).toEqual([]);
@@ -202,15 +198,15 @@ describe('chrono-rush meta progression, gear & skins', () => {
     meta = togglePreRunBoost(meta, 'chronoDust')!;
     meta = togglePreRunBoost(meta, 'slayerOil')!;
     const hero = createHeroStats(meta);
-    expect(hero.runDurationSec).toBe(38);
+    expect(hero.runDurationSec).toBe(28);
     expect(hero.shrineBossBonus).toBeCloseTo(0.35, 5);
 
-    // Clear Loop 1 with 14s left -> S medal, unlocks Loop 2
+    // Clear Loop 1 with 15s left -> S medal, unlocks Loop 2
     let fresh = defaultMeta();
-    fresh = recordStageClear(fresh, 1, 14.2);
+    fresh = recordStageClear(fresh, 1, 15.2);
     expect(fresh.maxUnlockedLoop).toBe(2);
     expect(fresh.loop).toBe(2);
-    expect(fresh.stageRecords['1']).toEqual({ medal: 'S', bestTimeLeft: 14.2 });
+    expect(fresh.stageRecords['1']).toEqual({ medal: 'S', bestTimeLeft: 15.2 });
 
     // Select Loop 1 to replay and clear with worse time -> keeps S medal and maxUnlockedLoop=2
     fresh = selectStageLoop(fresh, 1)!;
@@ -218,16 +214,10 @@ describe('chrono-rush meta progression, gear & skins', () => {
     fresh = recordStageClear(fresh, 1, 4.0);
     expect(fresh.maxUnlockedLoop).toBe(2);
     expect(fresh.stageRecords['1'].medal).toBe('S');
-    expect(fresh.stageRecords['1'].bestTimeLeft).toBe(14.2);
+    expect(fresh.stageRecords['1'].bestTimeLeft).toBe(15.2);
   });
 
-  it('scales crystal rewards with greed charm and boss clear', () => {
-    const base = computeCrystalReward({ level: 5, kills: 10, bossHpRatio: 0, bossSlain: true, loop: 1 }, defaultMeta().ranks);
-    const boosted = computeCrystalReward(
-      { level: 5, kills: 10, bossHpRatio: 0, bossSlain: true, loop: 1 },
-      { ...defaultMeta().ranks, gold: 4 },
-    );
-    expect(boosted).toBeGreaterThan(base * 1.4);
+  it('scores a clear with time to spare', () => {
     expect(computeScore({ level: 5, kills: 10, bossHpRatio: 0, bossSlain: true, loop: 1, timeLeft: 4 })).toBeGreaterThan(2000);
   });
 });
@@ -246,11 +236,9 @@ describe('chrono-rush bump combat, blacksmith polish & paid inn heal', () => {
   it('levels up hero and increases stats', () => {
     const hero = createHeroStats(defaultMeta());
     const initAtk = hero.atk;
-    const { levelsGained } = grantRewards(hero, 50, 30);
+    const { levelsGained } = grantXp(hero, 50);
     expect(levelsGained).toBeGreaterThanOrEqual(2);
     expect(hero.atk).toBeGreaterThan(initAtk);
-    // Traveler Tunic grants +15% Gold -> 30 * 1.15 = 35
-    expect(hero.gold).toBe(35);
   });
 
   it('deals exact hero ATK damage per bump against 0-DEF mobs (no multi-hit instant kill)', () => {
@@ -308,45 +296,23 @@ describe('chrono-rush bump combat, blacksmith polish & paid inn heal', () => {
     expect(effectiveShieldStats('buckler', true)).toEqual(effectiveShieldStats('aegisShield', false));
   });
 
-  it('polishes weapon and armor up to LV MAX and charges gold for inn heal', () => {
+  it('caps stall upgrades and heals only when damaged', () => {
     const hero = createHeroStats(defaultMeta());
-    hero.gold = 999;
-    let hitMaxW = false;
-    for (let i = 0; i < MAX_POLISH_LV; i++) {
-      const r = polishWeapon(hero);
-      expect(r.ok).toBe(true);
-      hitMaxW = r.hitMax;
+    for (const item of ['weapon', 'armor'] as const) {
+      for (let i = 0; i < MAX_POLISH_LV; i++) {
+        expect(buyStallItem(hero, item, 20)).toMatchObject({ reason: null, price: 2 + i, hitMax: i === MAX_POLISH_LV - 1 });
+      }
+      expect(buyStallItem(hero, item, 20).reason).toBe('max');
     }
-    expect(hitMaxW).toBe(true);
-    expect(polishWeapon(hero).ok).toBe(false);
     expect(totalAtk(hero)).toBeGreaterThan(hero.atk);
-
-    let hitMaxA = false;
-    for (let i = 0; i < MAX_POLISH_LV; i++) {
-      const r = polishArmor(hero);
-      expect(r.ok).toBe(true);
-      hitMaxA = r.hitMax;
-    }
-    expect(hitMaxA).toBe(true);
     expect(totalDef(hero)).toBeGreaterThan(hero.def);
-
-    // Paid inn heal: rejects at full HP, heals when damaged
-    expect(buyInnHeal(hero)).toBe(false);
+    expect(buyStallItem(hero, 'heal', 20).reason).toBe('full');
     hero.hp = 10;
-    const beforeGold = hero.gold;
-    expect(buyInnHeal(hero)).toBe(true);
+    expect(buyStallItem(hero, 'heal', 20).timeLeft).toBe(17);
     expect(hero.hp).toBe(hero.maxHp);
-    expect(hero.gold).toBeLessThan(beforeGold);
-
-    // Battle Elixir gold sink scales Boss DMG multiplier and caps at 4 purchases per run
-    hero.gold = 9999;
-    expect(buyBattleElixir(hero, 1)).toBe(true);
-    expect(buyBattleElixir(hero, 1)).toBe(true);
-    expect(bossBonusDamageMult(hero)).toBeCloseTo(1.3, 5);
-    expect(buyBattleElixir(hero, 1)).toBe(true);
-    expect(buyBattleElixir(hero, 1)).toBe(true);
-    expect(buyBattleElixir(hero, 1)).toBe(false);
-    expect(bossBonusDamageMult(hero)).toBeCloseTo(1.6, 5);
+    for (let i = 0; i < 4; i++) expect(buyStallItem(hero, 'elixir', 20).reason).toBeNull();
+    expect(buyStallItem(hero, 'elixir', 20).reason).toBe('max');
+    expect(bossBonusDamageMult(hero)).toBeCloseTo(2, 5);
   });
 
   it('deals 1.5x crit damage with 0 contact damage when dash-slashing the boss', () => {
@@ -424,7 +390,7 @@ describe('chrono-rush bump combat, blacksmith polish & paid inn heal', () => {
 
     const hero = createHeroStats({ ...unlocked, activeBoosts: ['chronoDust', 'slayerOil'] }, { ignoreBoosts: true });
     expect(hero.shrineBossBonus).toBe(0);
-    expect(hero.runDurationSec).toBe(30);
+    expect(hero.runDurationSec).toBe(20);
     prepareBossRushHero(hero);
     expect(hero.level).toBe(25);
     expect(hero.weaponPolishLv).toBe(MAX_POLISH_LV);
@@ -443,12 +409,12 @@ describe('chrono-rush bump combat, blacksmith polish & paid inn heal', () => {
     const hardMeta: MetaSave = {
       ...defaultMeta(),
       maxUnlockedLoop: 26,
-      crystals: 120,
+      crystals: 88,
       lastRunBoosts: ['speedPact', 'chronoDust', 'slayerOil'],
     };
     expect(hardMeta.autoRebuyBoosts).toBe(true);
     const rebought = rebuyLastBoosts(hardMeta);
-    expect(rebought.rebought).toEqual(['speedPact', 'chronoDust']); // 100 crystals spent, 20 left
+    expect(rebought.rebought).toEqual(['speedPact', 'chronoDust']); // 68 crystals spent, 20 left
     expect(rebought.meta.crystals).toBe(20);
     expect(rebought.meta.activeBoosts).toEqual(['speedPact', 'chronoDust']);
 
@@ -482,5 +448,16 @@ describe('chrono-rush bump combat, blacksmith polish & paid inn heal', () => {
     expect(princeHero.weaponPolishLv).toBe(MAX_POLISH_LV);
     expect(princeHero.armorPolishLv).toBe(MAX_POLISH_LV);
     expect(bossBonusDamageMult(princeHero)).toBeCloseTo(1.4, 5);
+  });
+
+  it('tells an unsharpened hero why an armored boss barely takes damage', () => {
+    const hero = createHeroStats({ ...defaultMeta(), loop: 6 });
+    const boss = makeEnemy('demonLord', 6);
+    expect(needsSharpening(hero, boss)).toBe(true);
+    hero.weaponPolishLv = 3;
+    expect(needsSharpening(hero, boss)).toBe(false);
+    hero.weaponPolishLv = 0;
+    hero.canEnterVillage = false;
+    expect(needsSharpening(hero, boss)).toBe(false);
   });
 });

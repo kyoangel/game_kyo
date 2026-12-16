@@ -38,14 +38,19 @@ export interface GameDefinition {
   titleLogo?: string;
   /** Optional custom title content, drawn after the menu buttons. Use addButton so taps never start the game. */
   titleExtras?: (scene: Phaser.Scene, ctx: TitleExtrasContext) => void;
+  titleSupportLayout?: (ctx: TitleExtrasContext) => { x: number; y: number; width: number; height: number; fontSize: number } | undefined;
   results?: (scene: Phaser.Scene, ctx: ResultsContext) => void;
   /** Per-run text overrides (title, score label, big score line, best line). Games that do not set it are unchanged. */
   resultsText?: (scene: Phaser.Scene, score: number, best: number) => ResultsText;
+  /** Let the game render the complete results screen and handle its controls. */
+  customResultsScreen?: boolean;
   /** The game's results hook draws its own Play again control: the kit hides "Tap anywhere to retry" (tap anywhere, Space and Enter still retry). */
   resultsOwnsRetryHint?: boolean;
   /** Optional viewport-driven canvas size; width/height stay the static fallback. */
   canvasSize?: CanvasSizeProvider;
   /** Optional game-specific frame descriptor for the viewport, stored in the registry as `gk:frame` (kit.frame()). */
+  /** Keep active Play and Results scenes mounted on canvas size changes. They own their resize layout. */
+  liveFrameResize?: boolean;
   onFrame?: (viewW: number, viewH: number) => unknown;
   /** What the score passed to kit.gameOver measures (default points). `time`: whole seconds, shown as m:ss. */
   scoreFormat?: ScoreFormat;
@@ -93,7 +98,7 @@ export async function defineGame(def: GameDefinition): Promise<Phaser.Game> {
   game.registry.set(KIT_KEY, kit);
   if (def.onFrame) kit.setFrame(def.onFrame(viewW, viewH));
 
-  // Rotation / window resize: re-pick the frame (deferred by the kit while a run is in progress).
+  // Rotation / window resize: re-pick the frame using the game's resize policy.
   if (def.onFrame && typeof window !== 'undefined') {
     let timer: ReturnType<typeof setTimeout> | undefined;
     window.addEventListener('resize', () => {

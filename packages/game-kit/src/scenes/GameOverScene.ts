@@ -38,7 +38,17 @@ export class GameOverScene extends Phaser.Scene {
 
   create(): void {
     const { width, height } = this.scale;
-    this.add.rectangle(0, 0, width, height, 0x0d0624, sceneIsLandscape(this) ? 1 : 0.84).setOrigin(0, 0).setDepth(-1);
+    const shade = this.add.rectangle(0, 0, width, height, 0x0d0624, sceneIsLandscape(this) ? 1 : 0.84).setOrigin(0, 0).setDepth(-1);
+    if (getKit(this).def.liveFrameResize) {
+      const resize = () => {
+        shade.setSize(this.scale.width, this.scale.height);
+        if (!this.counting) return;
+        this.clearRevivePanel();
+        this.showRevive();
+      };
+      this.scale.on('resize', resize);
+      this.events.once('shutdown', () => this.scale.off('resize', resize));
+    }
     registerBounds(this);
     if (this.offerRevive) this.showRevive();
     else this.showResults();
@@ -107,7 +117,7 @@ export class GameOverScene extends Phaser.Scene {
       loop: true,
       callback: () => num.setText(String(Math.max(0, Math.ceil(this.remaining / 1000)))),
     });
-    num.setText('5');
+    num.setText(String(Math.max(0, Math.ceil(this.remaining / 1000))));
 
     const btnW = landscape ? 480 : 420;
     const btnH = landscape ? 82 : 88;
@@ -139,7 +149,8 @@ export class GameOverScene extends Phaser.Scene {
     }
 
     const no = this.add.text(cx, landscape ? height * 0.65 : height * 0.6, kit.t('gk.noThanks'), this.style(28, theme.muted)).setOrigin(0.5);
-    no.setPadding(30, 14, 30, 14);
+    const padding = kit.def.liveFrameResize ? 27 : 14;
+    no.setPadding(30, padding, 30, padding);
     no.setInteractive({ useHandCursor: true });
     no.on('pointerup', () => void this.decline());
 
@@ -173,10 +184,14 @@ export class GameOverScene extends Phaser.Scene {
     if (this.declined) return;
     this.declined = true;
     this.counting = false;
-    for (const o of this.panel) o.destroy();
-    this.panel = [];
+    this.clearRevivePanel();
     await getKit(this).commitGameOver(this.score);
     this.showResults();
+  }
+
+  private clearRevivePanel(): void {
+    for (const object of this.panel) object.destroy();
+    this.panel = [];
   }
 
   private showResults(): void {
@@ -184,6 +199,13 @@ export class GameOverScene extends Phaser.Scene {
     const { theme } = kit;
     const { width, height } = this.scale;
     const land = sceneIsLandscape(this);
+    if (kit.def.customResultsScreen && kit.def.results) {
+      kit.def.results(this, {
+        score: this.score, best: kit.session.best, newBest: this.newBest,
+        top: 0, rewardedAds: kit.platform.features.rewardedAds, cx: width / 2, landscape: land,
+      });
+      return;
+    }
     // Landscape: score summary in the left column, the game's results hook (coins, goal, boosts) in the right column.
     const cx = land ? width * 0.27 : width / 2;
     const rx = land ? width * 0.72 : width / 2;

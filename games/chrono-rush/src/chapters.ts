@@ -150,7 +150,7 @@ export const CHAPTERS: readonly ChapterDef[] = [
     ],
     routeSigns: [
       { labelKey: 'sign.risk', x: 525, y: 315, color: '#fda4af' },
-      { labelKey: 'sign.merchant', x: 525, y: 645, color: '#fde047' },
+      { labelKey: 'sign.merchant', x: 525, y: 721, color: '#fde047' },
     ],
     barriers: [
       { x: 560, y: 410, w: 800, h: 140, style: 'glacierCanyon' },
@@ -171,7 +171,7 @@ export const CHAPTERS: readonly ChapterDef[] = [
       { id: 'goblin', x: 640, y: 230 }, { id: 'goblin', x: 770, y: 280 }, { id: 'goblin', x: 890, y: 200 },
       { id: 'skeleton', x: 1020, y: 230 }, { id: 'skeleton', x: 1150, y: 195 }, { id: 'skeleton', x: 1260, y: 270 },
       { id: 'skeleton', x: 1360, y: 220 },
-      // Lower MERCHANT PATH (Dual villages + steady gold farming)
+      // Lower MERCHANT PATH (Dual villages + stall access)
       { id: 'slime', x: 620, y: 710 }, { id: 'goblin', x: 900, y: 690 }, { id: 'goblin', x: 1040, y: 750 },
       { id: 'skeleton', x: 1360, y: 690 },
       // Pre-castle convergence

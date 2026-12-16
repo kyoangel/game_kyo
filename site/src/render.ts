@@ -50,7 +50,7 @@ const NATIVE_GAMES: Record<string, { copy: Record<string, string>; tags: Tag[]; 
     tags: ['bosses', 'upgrades'],
   },
   'chrono-rush': {
-    copy: { en: 'Race the clock, gear up in villages and storm the Demon Castle.', 'zh-TW': '和倒數時鐘賽跑，進村強化裝備，再攻進魔王城。' },
+    copy: { en: 'Hunt monsters for seconds, spend them on upgrades and beat the boss before zero.', 'zh-TW': '打怪搶秒數，用秒數買強化，趕在歸零前擊敗魔王。' },
     tags: ['bosses', 'upgrades'],
   },
   puffback: {

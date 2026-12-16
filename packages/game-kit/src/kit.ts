@@ -3,7 +3,7 @@ import type { AdResult, Platform } from '@gf/platform';
 import type { GameAudio } from './audio/audio.ts';
 import type { GameDefinition } from './defineGame.ts';
 import type { SaveData } from './save.ts';
-import { createInput, type GameInput } from './input/input.ts';
+import { createInput, type GameInput, type InputOptions } from './input/input.ts';
 import { createFx, type Fx } from './juice/fx.ts';
 import type { GameSession } from './session.ts';
 import { markButtonTap } from './ui/button.ts';
@@ -69,11 +69,11 @@ export class Kit {
 
   /**
    * Viewport changed (rotation, window resize). Applies the new canvas size and frame at once when no run is in
-   * progress (restarting the visible menu scenes so they re-layout), otherwise defers until the next scene switch.
+   * progress, restarting the visible menu scenes. A live-resize game keeps its run mounted and handles reflow.
    */
   onViewport(viewW: number, viewH: number): void {
     if (!this.def.onFrame) return;
-    if (this.frameLocked) {
+    if (this.frameLocked && !this.def.liveFrameResize) {
       this.pendingView = { w: viewW, h: viewH };
       return;
     }
@@ -89,7 +89,10 @@ export class Kit {
     if (unchanged) return false;
     this.game.scale.setGameSize(size.width, size.height);
     this.setFrame(frame);
-    if (restartScenes) for (const s of this.game.scene.getScenes(true)) s.scene.restart();
+    if (restartScenes) for (const s of this.game.scene.getScenes(true)) {
+      if (this.def.liveFrameResize && (s.scene.key === this.playKey || s.scene.key === OVERLAY_KEY)) continue;
+      s.scene.restart();
+    }
     return true;
   }
 
@@ -194,7 +197,7 @@ export class Kit {
     return createFx(scene);
   }
 
-  input(scene: Phaser.Scene, opts?: { joystick?: boolean; joystickRadius?: number }): GameInput {
+  input(scene: Phaser.Scene, opts?: InputOptions): GameInput {
     return createInput(scene, opts);
   }
 

@@ -337,22 +337,6 @@ const CRYSTAL_GRID = [
   '...KK...',
 ];
 
-const COIN_PALETTE: Palette = {
-  K: '#422006',
-  Y: '#facc15',
-  L: '#fef08a',
-  D: '#ca8a04',
-};
-
-const COIN_GRID = [
-  '..KKKK..',
-  '.KLYYYK.',
-  'KLYDYYDK',
-  'KLYDYYDK',
-  '.KYYDDK.',
-  '..KKKK..',
-];
-
 const FROST_LICH_PALETTE: Palette = {
   K: '#061224',
   I: '#bae6fd', // bright ice
@@ -725,7 +709,7 @@ function drawHeroBodyAndGear(
     }
   }
 
-  // 2. Optional armor headgear accents (Alucardo keeps his signature gothic look)
+  // 2. Optional armor headgear accents (Rook keeps his signature gothic look)
   if (character === 'hero') {
     const hy = oy + bob;
     switch (helm) {
@@ -1282,7 +1266,7 @@ const GODDESS_A_1 = [
   '........................',
 ];
 
-// Goddess B (Reserved for future expansion): Astral Silver-Hair Time Goddess
+// Goddess B (Reserved for future expansion): Astral Silver-Hair Vesper
 const GODDESS_B_PALETTE: Palette = {
   H: '#7dd3fc',
   C: '#38bdf8',
@@ -1433,7 +1417,7 @@ export function mobTextureKey(chapterId: ChapterDef['id'], mobId: OverworldMobId
 export function ensurePixelArt(scene: Phaser.Scene): void {
   drawPixelTexture(scene, 'px-hero-0', HERO_0, HERO_PALETTE, 4);
   drawPixelTexture(scene, 'px-hero-1', HERO_1, HERO_PALETTE, 4);
-  // CH.1 Chrono Quest (Classic Fantasy)
+  // CH.1 Oakvale Frontier (Classic Fantasy)
   drawPixelTexture(scene, 'px-slime-0', SLIME_0, SLIME_PALETTE, 3);
   drawPixelTexture(scene, 'px-slime-1', SLIME_1, SLIME_PALETTE, 3);
   drawPixelTexture(scene, 'px-goblin-0', GOBLIN_0, GOBLIN_PALETTE, 4);
@@ -1487,7 +1471,6 @@ export function ensurePixelArt(scene: Phaser.Scene): void {
   drawPixelTexture(scene, 'px-magma-pillar', MAGMA_PILLAR_GRID, MAGMA_PILLAR_PALETTE, 4);
   drawPixelTexture(scene, 'px-rock-ash', ROCK_GRID, ROCK_PALETTE, 4);
   drawPixelTexture(scene, 'px-crystal', CRYSTAL_GRID, CRYSTAL_PALETTE, 4);
-  drawPixelTexture(scene, 'px-coin', COIN_GRID, COIN_PALETTE, 4);
   drawPixelTexture(scene, 'px-goddess-0', GODDESS_A_0, GODDESS_A_PALETTE, 5);
   drawPixelTexture(scene, 'px-goddess-1', GODDESS_A_1, GODDESS_A_PALETTE, 5);
   drawPixelTexture(scene, 'px-goddess-astral-0', GODDESS_B_0, GODDESS_B_PALETTE, 5);

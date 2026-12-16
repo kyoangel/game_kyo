@@ -19,6 +19,7 @@ import {
   togglePreRunBoost,
   type MetaSave,
 } from './meta.ts';
+import { isTouchMobileViewport } from './mobile.ts';
 import { ensureHeroAppearance } from './pixelArt.ts';
 import { META_SAVE_KEY, RUN_MODE_KEY } from './PlayScene.ts';
 import { addRpgButton, drawRpgPanel } from './rpgUi.ts';
@@ -37,6 +38,8 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
   const kit = getKit(scene);
   const { width, height } = ctx;
   const cx = width / 2;
+  const portrait = !ctx.landscape;
+  const touch = portrait || isTouchMobileViewport();
   const font = kit.theme.font;
   let selectedMode: 'normal' | 'bossRush' = scene.game.registry.get(RUN_MODE_KEY) === 'bossRush' ? 'bossRush' : 'normal';
 
@@ -86,13 +89,14 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
     dropdownOpen = true;
 
     const totalStages = Math.min(MAX_ADVENTURE_LOOP, Math.max(CHAPTERS.length * EPISODES_PER_CHAPTER, meta.maxUnlockedLoop));
-    const panelW = 460;
-    const panelH = 340;
+    const panelW = touch ? 620 : 460;
+    const panelH = portrait ? 654 : touch ? 522 : 340;
     const px = cx;
     const py = height * 0.48;
-    const listTop = py - panelH / 2 + 48;
-    const listH = panelH - 60;
-    const rowH = 44;
+    const headerH = touch ? 100 : 48;
+    const listTop = py - panelH / 2 + headerH;
+    const listH = panelH - headerH - 12;
+    const rowH = touch ? 90 : 44;
     const contentH = totalStages * rowH;
     const maxScroll = Math.max(0, contentH - listH);
 
@@ -130,9 +134,9 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
 
     addD(
       scene.add
-        .text(px - panelW / 2 + 20, py - panelH / 2 + 24, kit.t('stages.title').split('（')[0].split('(')[0].trim(), {
+        .text(px - panelW / 2 + 20, py - panelH / 2 + headerH / 2, kit.t('stages.title').split('（')[0].split('(')[0].trim(), {
           fontFamily: font,
-          fontSize: '18px',
+          fontSize: touch ? 24 : 18,
           fontStyle: 'bold',
           color: '#facc15',
         })
@@ -141,11 +145,11 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
     );
 
     const closeBtn = addD(
-      addButton(scene, px + panelW / 2 - 28, py - panelH / 2 + 24, '✕', {
-        width: 34,
-        height: 30,
+      addButton(scene, px + panelW / 2 - (touch ? 54 : 28), py - panelH / 2 + headerH / 2, '✕', {
+        width: touch ? 84 : 34,
+        height: touch ? 84 : 30,
         fill: 0x475569,
-        fontSize: 16,
+        fontSize: touch ? 24 : 16,
         onClick: () => {
           kit.audio.sfx('click');
           clearDropdown();
@@ -204,15 +208,16 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
           `${formatChapterTitle(kit.t(`chapter.${info.chapter.id}`), info.isTrueMode, kit.t('chapter.truePrefix'))} ${info.roman}`,
           {
             fontFamily: font,
-            fontSize: '16px',
+            fontSize: touch ? 22 : 16,
             fontStyle: 'bold',
+            wordWrap: { width: touch ? 420 : 305 },
             color: unlocked ? (isS ? '#fef08a' : '#ffffff') : '#64748b',
           },
         )
         .setOrigin(0, 0.5);
 
       const rightLabel = !unlocked
-        ? '🔒'
+        ? ''
         : rec
           ? `★ ${rec.medal}  ${rec.bestTimeLeft.toFixed(1)}s`
           : 'OPEN';
@@ -229,7 +234,7 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
       const rightTxt = scene.add
         .text(panelW / 2 - 34, y, rightLabel, {
           fontFamily: font,
-          fontSize: '16px',
+          fontSize: touch ? 22 : 16,
           fontStyle: 'bold',
           color: rightColor,
         })
@@ -237,14 +242,15 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
 
       rowBg.setInteractive({ useHandCursor: unlocked });
       rowBg.on('pointerdown', (p: Phaser.Input.Pointer) => {
+        if (p.y < listTop || p.y > listTop + listH) return;
         markButtonTap(scene);
         dragStartY = p.y;
         dragStartScroll = scrollY;
         dragged = false;
       });
-      rowBg.on('pointerup', () => {
+      rowBg.on('pointerup', (p: Phaser.Input.Pointer) => {
+        if (dragged || p.y < listTop || p.y > listTop + listH) return;
         markButtonTap(scene);
-        if (dragged) return;
         if (!unlocked) {
           kit.audio.sfx('click');
           return;
@@ -300,7 +306,7 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
       scene.add
         .text(18, height - 16, `v${manifest.version}`, {
           fontFamily: font,
-          fontSize: '14px',
+          fontSize: touch ? 22 : 14,
           fontStyle: 'bold',
           color: '#94a3b8',
           stroke: '#09050f',
@@ -314,7 +320,7 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
     // Local-only DEV test helper button (never shown on production hosts)
     if (isLocalDebugEnv()) {
       add(
-        addButton(scene, width - 64, height - 28, '🛠 DEV', {
+        addButton(scene, width - 64, height - 28, 'DEV', {
           width: 96,
           height: 34,
           fill: 0x334155,
@@ -355,9 +361,9 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
     // Dominant primary PLAY RPG button (unmistakable CTA!) + clean secondary CAMP button
     const playY = height * 0.44;
     const playBtn = add(
-      addRpgButton(scene, cx, playY, kit.t('playBtn'), {
+      addRpgButton(scene, cx, playY - (touch && !portrait ? 6 : 0), kit.t('playBtn'), {
         width: 310,
-        height: 74,
+        height: touch ? 84 : 74,
         fill: 0x16a34a,
         border: 0xfacc15,
         textColor: '#fef9c3',
@@ -374,16 +380,16 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
     );
     scene.tweens.add({ targets: playBtn, scale: 1.035, duration: 850, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
 
-    const campY = playY + 84;
+    const campY = playY + (ctx.landscape ? 84 : 108);
     const campLabel = meta.crystals >= 16 ? `${kit.t('camp')}  (${meta.crystals})` : kit.t('camp');
     add(
       addRpgButton(scene, cx, campY, campLabel, {
         width: 236,
-        height: 50,
+        height: touch ? 84 : 50,
         fill: meta.crystals >= 16 ? 0xd97706 : 0x312e81,
         border: meta.crystals >= 16 ? 0xfef08a : 0x6366f1,
         textColor: '#ffffff',
-        fontSize: 20,
+        fontSize: touch ? 26 : 20,
         iconKey: 'px-icon-sword',
         iconScale: 0.72,
         depth: 23,
@@ -395,17 +401,17 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
     );
 
     // Central Mission / Mode Bar below CAMP (hidden on fresh Loop 1 saves for zero first-boot clutter!)
-    const stageY = campY + 66;
+    const stageY = campY + (touch ? 100 : 66);
     if (selectedMode === 'bossRush' && bossRushOpen) {
       // Switch back to Adventure Stages
       add(
-        addButton(scene, cx - 224, stageY, `⚔ ${kit.t('bossRush.adventureTab')}`, {
+        addButton(scene, cx - 224, stageY, `${kit.t('bossRush.adventureTab')}`, {
           width: 142,
-          height: 46,
+          height: touch ? 88 : 46,
           fill: 0x312e81,
           textColor: 0xe2e8f0,
           strokeThickness: 3,
-          fontSize: 15,
+          fontSize: touch ? 22 : 15,
           onClick: () => {
             kit.audio.sfx('click');
             selectedMode = 'normal';
@@ -417,13 +423,13 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
       // Active Boss Rush mission banner (clicking it or clicking anywhere starts Boss Rush!)
       const bestPart = meta.bossRushBestSlain > 0 ? `  •  ★ ${meta.bossRushBestSlain}` : '';
       add(
-        addButton(scene, cx + 38, stageY, `🔥 ${kit.t('bossRush.btn')}${bestPart}`, {
+        addButton(scene, cx + 38, stageY, `${kit.t('bossRush.btn')}${bestPart}`, {
           width: 356,
-          height: 48,
+          height: touch ? 88 : 48,
           fill: 0x991b1b,
           textColor: 0xfef08a,
           strokeThickness: 3,
-          fontSize: 18,
+          fontSize: touch ? 22 : 18,
           onClick: () => {
             kit.audio.sfx('medal');
             scene.game.registry.set(RUN_MODE_KEY, 'bossRush');
@@ -436,21 +442,24 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
       const rec = meta.stageRecords[String(meta.loop)];
       const medalPart = rec ? `  •  ★${rec.medal} ${rec.bestTimeLeft.toFixed(1)}s` : '';
       const stageTitle = formatChapterTitle(kit.t(`chapter.${info.chapter.id}`), info.isTrueMode, kit.t('chapter.truePrefix'));
-      const stageLabel = `${stageTitle} ${info.roman}${medalPart}  ${dropdownOpen ? '▴' : '▾'}`;
+      const stageLabel = touch
+        ? `${kit.t(`chapter.${info.chapter.id}`)} ${info.roman}
+${kit.t('loopLabel')} ${meta.loop} ${dropdownOpen ? '▴' : '▾'}`
+        : `${stageTitle} ${info.roman}${medalPart}  ${dropdownOpen ? '▴' : '▾'}`;
 
       const pillX = bossRushOpen ? cx - 64 : cx;
-      const pillW = bossRushOpen ? 318 : 376;
-      const arrowOffset = bossRushOpen ? 188 : 222;
-      const arrowW = bossRushOpen ? 44 : 52;
+      const pillW = bossRushOpen ? touch ? 252 : 318 : 376;
+      const arrowOffset = bossRushOpen ? touch ? 178 : 188 : touch ? 238 : 222;
+      const arrowW = touch ? 84 : bossRushOpen ? 44 : 52;
 
       add(
         addButton(scene, pillX, stageY, stageLabel, {
           width: pillW,
-          height: 48,
+          height: touch ? 88 : 48,
           fill: 0x1e163b,
           textColor: 0xfef08a,
           strokeThickness: 3,
-          fontSize: bossRushOpen ? 15 : 17,
+          fontSize: touch ? 22 : bossRushOpen ? 15 : 17,
           onClick: () => {
             kit.audio.sfx('click');
             if (dropdownOpen) {
@@ -469,9 +478,9 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
       add(
         addButton(scene, pillX - arrowOffset, stageY, '◀', {
           width: arrowW,
-          height: 46,
+          height: touch ? 88 : 46,
           fill: canPrev ? 0x312e81 : 0x1e293b,
-          fontSize: 20,
+          fontSize: touch ? 22 : 20,
           onClick: () => {
             clearDropdown();
             const next = selectStageLoop(meta, meta.loop - 1);
@@ -487,9 +496,9 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
       add(
         addButton(scene, pillX + arrowOffset, stageY, '▶', {
           width: arrowW,
-          height: 46,
+          height: touch ? 88 : 46,
           fill: canNext ? 0x312e81 : 0x1e293b,
-          fontSize: 20,
+          fontSize: touch ? 22 : 20,
           onClick: () => {
             clearDropdown();
             const next = selectStageLoop(meta, meta.loop + 1);
@@ -505,13 +514,13 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
 
       if (bossRushOpen) {
         add(
-          addButton(scene, cx + 236, stageY, `🔥 ${kit.t('bossRush.btn')}`, {
-            width: 152,
-            height: 46,
+          addButton(scene, cx + (portrait ? 254 : 236), stageY, `${kit.t('bossRush.btn')}`, {
+            width: portrait ? 164 : 152,
+            height: touch ? 88 : 46,
             fill: 0x7f1d1d,
             textColor: 0xfef08a,
             strokeThickness: 3,
-            fontSize: 15,
+            fontSize: touch ? 22 : 15,
             onClick: () => {
               clearDropdown();
               kit.audio.sfx('medal');
@@ -526,11 +535,11 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
 
     // 4 Quick Pre-Run Boost cards right below Stage Selector (Adventure Hard Mode 26+; Pure Build banner in Boss Rush)
     if (FEATURES.preRunBoosts) {
-      const boostY = stageY + 62;
+      const boostY = stageY + (touch ? 100 : 62);
       if (selectedMode === 'bossRush' && bossRushOpen) {
         add(
           scene.add
-            .rectangle(cx, boostY, 540, 44, 0x13092b, 0.88)
+            .rectangle(cx, boostY, touch ? 660 : 540, touch ? 82 : 44, 0x13092b, 0.88)
             .setStrokeStyle(2, 0xf43f5e)
             .setDepth(21),
         );
@@ -538,7 +547,9 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
           scene.add
             .text(cx, boostY, kit.t('bossRush.pureArenaBanner'), {
               fontFamily: font,
-              fontSize: '14px',
+              fontSize: touch ? 22 : 14,
+              align: 'center',
+              wordWrap: { width: 610 },
               fontStyle: 'bold',
               color: '#fef08a',
             })
@@ -548,12 +559,14 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
       } else if (!isBoostsUnlocked(meta)) {
         // Only hint Hard Mode once player is close (Stage 20+); never clutter fresh Stage 1 boot!
         if (meta.maxUnlockedLoop >= 20) {
-          add(drawRpgPanel(scene, cx, boostY, 540, 40, { fill: 0x13092b, border: 0x475569, rivets: false, depth: 21 }));
+          add(drawRpgPanel(scene, cx, boostY, touch ? 660 : 540, touch ? 82 : 40, { fill: 0x13092b, border: 0x475569, rivets: false, depth: 21 }));
           add(
             scene.add
               .text(cx, boostY, kit.t('stages.boostsLocked'), {
                 fontFamily: font,
-                fontSize: '14px',
+                fontSize: touch ? 22 : 14,
+                align: 'center',
+                wordWrap: { width: 610 },
                 fontStyle: 'bold',
                 color: '#fef08a',
               })
@@ -562,14 +575,16 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
           );
         }
       } else {
-        const cardW = 148;
-        const cardH = 56;
+        const cardW = portrait ? 274 : touch ? 176 : 148;
+        const cardH = touch ? 88 : 56;
         const gap = 12;
-        const totalW = BOOST_CATALOG.length * cardW + (BOOST_CATALOG.length - 1) * gap;
+        const columns = portrait ? 2 : BOOST_CATALOG.length;
+        const totalW = columns * cardW + (columns - 1) * gap;
         const startX = cx - totalW / 2 + cardW / 2;
 
         BOOST_CATALOG.forEach((b, i) => {
-          const bx = startX + i * (cardW + gap);
+          const bx = startX + (i % columns) * (cardW + gap);
+          const by = boostY + Math.floor(i / columns) * (cardH + gap);
           const armed = meta.activeBoosts.includes(b.id);
           const affordable = !armed && meta.crystals >= b.cost;
           const shortEff = kit.t(`boost.${b.id}.short`);
@@ -579,7 +594,7 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
           const borderHex = armed ? 0x22c55e : affordable ? b.color : 0x334155;
           const cardBg = add(
             scene.add
-              .rectangle(bx, boostY, cardW, cardH, fillHex, armed ? 0.96 : 0.9)
+              .rectangle(bx, by, cardW, cardH, fillHex, armed ? 0.96 : 0.9)
               .setStrokeStyle(armed ? 2.5 : 2, borderHex)
               .setDepth(22)
               .setInteractive({ useHandCursor: armed || affordable }),
@@ -587,15 +602,15 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
           // Colored top accent bar
           add(
             scene.add
-              .rectangle(bx, boostY - cardH / 2 + 3, cardW - 6, 4, armed ? 0x22c55e : b.color, armed || affordable ? 0.95 : 0.35)
+              .rectangle(bx, by - cardH / 2 + 3, cardW - 6, 4, armed ? 0x22c55e : b.color, armed || affordable ? 0.95 : 0.35)
               .setDepth(23),
           );
           // Top line: icon + short effect
           add(
             scene.add
-              .text(bx, boostY - 8, `${b.icon} ${shortEff}`, {
+              .text(bx, by - (touch ? 17 : 8), shortEff, {
                 fontFamily: font,
-                fontSize: '14px',
+                fontSize: touch ? 23 : 14,
                 fontStyle: 'bold',
                 color: armed ? '#bbf7d0' : affordable ? '#ffffff' : '#64748b',
                 stroke: '#09050f',
@@ -609,9 +624,9 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
           if (armed) {
             add(
               scene.add
-                .text(bx, boostY + 13, `✓ ${kit.t('stages.armed')}`, {
+                .text(bx, by + (touch ? 17 : 13), `✓ ${kit.t('stages.armed')}`, {
                   fontFamily: font,
-                  fontSize: '12px',
+                  fontSize: touch ? 23 : 12,
                   fontStyle: 'bold',
                   color: '#4ade80',
                 })
@@ -621,16 +636,16 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
           } else {
             add(
               scene.add
-                .image(bx - 16, boostY + 13, 'px-crystal')
+                .image(bx - 16, by + (touch ? 17 : 13), 'px-crystal')
                 .setScale(0.45)
                 .setAlpha(affordable ? 1 : 0.4)
                 .setDepth(23),
             );
             add(
               scene.add
-                .text(bx - 4, boostY + 13, `${b.cost}`, {
+                .text(bx - 4, by + (touch ? 17 : 13), `${b.cost}`, {
                   fontFamily: font,
-                  fontSize: '14px',
+                  fontSize: touch ? 23 : 14,
                   fontStyle: 'bold',
                   color: affordable ? '#38bdf8' : '#64748b',
                   stroke: '#09050f',
@@ -679,8 +694,8 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
     );
     backdrop.on('pointerdown', () => markButtonTap(scene));
 
-    const panelW = 580;
-    const panelH = 380;
+    const panelW = touch ? 650 : 580;
+    const panelH = touch ? 498 : 400;
     const py = height / 2;
     const panel = addM(
       scene.add
@@ -693,7 +708,7 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
 
     addM(
       scene.add
-        .text(cx, py - 144, kit.t('goddessPopup.title'), {
+        .text(cx, py - (touch ? 194 : 158), kit.t('goddessPopup.title'), {
           fontFamily: font,
           fontSize: '28px',
           fontStyle: 'bold',
@@ -707,15 +722,15 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
 
     const { weaponLook, armorLook, shieldLook } = resolveHeroAppearance(meta);
     const [g0] = ensureHeroAppearance(scene, weaponLook, armorLook, shieldLook, 'goddess');
-    addM(scene.add.circle(cx, py - 62, 54, 0xc084fc, 0.22).setDepth(51));
-    const gSprite = addM(scene.add.image(cx, py - 68, g0).setScale(2.1).setDepth(52));
+    addM(scene.add.circle(cx, py - 87, 54, 0xc084fc, 0.22).setDepth(51));
+    const gSprite = addM(scene.add.image(cx, py - 90, g0).setScale(touch ? 1.85 : 1.55).setDepth(52));
     scene.tweens.add({ targets: gSprite, y: gSprite.y - 8, duration: 480, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
 
     addM(
       scene.add
         .text(cx, py + 24, kit.t('goddessPopup.body'), {
           fontFamily: font,
-          fontSize: '17px',
+          fontSize: touch ? 24 : 17,
           fontStyle: 'bold',
           color: '#fef08a',
           align: 'center',
@@ -728,9 +743,9 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
 
     addM(
       scene.add
-        .text(cx, py + 76, kit.t('goddessPopup.trait'), {
+        .text(cx, py + (touch ? 96 : 76), kit.t('goddessPopup.trait'), {
           fontFamily: font,
-          fontSize: '15px',
+          fontSize: touch ? 23 : 15,
           fontStyle: 'bold',
           color: '#7dd3fc',
           align: 'center',
@@ -741,11 +756,11 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
     );
 
     addM(
-      addButton(scene, cx - 126, py + 136, kit.t('goddessPopup.useNow'), {
-        width: 228,
-        height: 50,
+      addButton(scene, cx - (touch ? 151 : 126), py + (touch ? 174 : 136), kit.t('goddessPopup.useNow'), {
+        width: touch ? 282 : 228,
+        height: touch ? 84 : 50,
         fill: 0x9333ea,
-        fontSize: 18,
+        fontSize: touch ? 22 : 18,
         onClick: () => {
           kit.audio.sfx('medal');
           const seen = markGoddessIntroSeen(meta);
@@ -757,11 +772,11 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
     );
 
     addM(
-      addButton(scene, cx + 126, py + 136, kit.t('goddessPopup.later'), {
-        width: 228,
-        height: 50,
+      addButton(scene, cx + (touch ? 151 : 126), py + (touch ? 174 : 136), kit.t('goddessPopup.later'), {
+        width: touch ? 282 : 228,
+        height: touch ? 84 : 50,
         fill: 0x334155,
-        fontSize: 18,
+        fontSize: touch ? 22 : 18,
         onClick: () => {
           kit.audio.sfx('click');
           clearGoddessModal();
@@ -805,7 +820,7 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
 
     addV(
       scene.add
-        .text(cx - panelW / 2 + 22, py - panelH / 2 + 28, '🛠 LOCAL DEV TOOLS (localhost only)', {
+        .text(cx - panelW / 2 + 22, py - panelH / 2 + 28, 'LOCAL DEV TOOLS (localhost only)', {
           fontFamily: font,
           fontSize: '18px',
           fontStyle: 'bold',
@@ -830,7 +845,7 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
 
     const statusTxt = addV(
       scene.add
-        .text(cx, py - 118, `Stage ${meta.loop} (Max ${meta.maxUnlockedLoop})  •  💎 ${meta.crystals}`, {
+        .text(cx, py - 118, `Stage ${meta.loop} (Max ${meta.maxUnlockedLoop})  •  ${meta.crystals}`, {
           fontFamily: font,
           fontSize: '16px',
           fontStyle: 'bold',
@@ -846,7 +861,7 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
       if (closeAfter) {
         clearDevModal();
       } else if (statusTxt.active) {
-        statusTxt.setText(`Stage ${next.loop} (Max ${next.maxUnlockedLoop})  •  💎 ${next.crystals}`);
+        statusTxt.setText(`Stage ${next.loop} (Max ${next.maxUnlockedLoop})  •  ${next.crystals}`);
       }
     };
 
@@ -861,7 +876,7 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
 
     // Row 1: Crystals, Unlock All, Unlock All Skins & Goddess Popup
     addV(
-      addButton(scene, cx - 204, py - 66, '+9999 💎', {
+      addButton(scene, cx - 204, py - 66, '+9999 ', {
         width: 126,
         height: 44,
         fill: 0x0284c7,
@@ -870,7 +885,7 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
       }).setDepth(57),
     );
     addV(
-      addButton(scene, cx - 68, py - 66, '🔓 全關+連戰', {
+      addButton(scene, cx - 68, py - 66, '全關+連戰', {
         width: 128,
         height: 44,
         fill: 0x7c3aed,
@@ -896,7 +911,7 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
       }).setDepth(57),
     );
     addV(
-      addButton(scene, cx + 204, py - 66, '✨ 女神彈窗', {
+      addButton(scene, cx + 204, py - 66, '暮星解鎖', {
         width: 126,
         height: 44,
         fill: 0xd97706,
@@ -958,7 +973,7 @@ export function heroTitleExtras(scene: Phaser.Scene, ctx: TitleExtrasContext): v
       }).setDepth(57),
     );
     addV(
-      addButton(scene, cx + 180, py + 136, '🗑 重置存檔', {
+      addButton(scene, cx + 180, py + 136, '重置存檔', {
         width: 148,
         height: 40,
         fill: 0xb91c1c,

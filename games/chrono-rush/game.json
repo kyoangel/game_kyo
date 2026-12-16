@@ -1,25 +1,26 @@
 {
   "slug": "chrono-rush",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "title": {
     "en": "Chrono Rush",
     "zh-TW": "時光疾走勇者"
   },
   "description": {
-    "en": "Race against the ticking clock! Power-level through monster zones, buy gear in villages, and storm the Demon Castle before time runs out. Spend Crystals at Camp for permanent Roguelike upgrades and conquer higher World Loops.",
-    "zh-TW": "與倒數時鐘賽跑！在怪物荒野中極速練等、進村秒買裝備、衝進魔王城討伐魔王！每局結算魔晶永久強化營地天賦，挑戰更高輪迴的世界！"
+    "en": "Start with 20 seconds. Hunt monsters for time, spend it on upgrades at village stalls, and turn the seconds you save into Camp crystals. Conquer 50 stages to unlock Boss Rush.",
+    "zh-TW": "從 20 秒起跑。狩獵怪物取得秒數，在村莊攤位用秒數強化裝備，將通關時剩餘的秒數換成營地魔晶。征服 50 關即可解鎖魔王連戰。"
   },
   "instructions": {
-    "en": "Move with WASD / Arrow Keys (or drag on touch). Press Space to Dash. Bump into monsters for instant high-speed combat, visit villages to pause the clock, heal, and upgrade gear, and slay the Demon Lord before time expires!",
-    "zh-TW": "使用 WASD 或方向鍵移動（手機可拖曳搖桿），空白鍵衝刺。撞擊怪物自動高速戰鬥，進村莊暫停計時、回滿血並強化裝備，在時間歸零前衝進魔王城擊敗魔王！"
+    "en": "Move to start the clock. Bump or dash into monsters for XP and a one-time time bonus. Walk up to a stall and press 1–4 or tap to buy. The clock keeps running. In the arena, jump over attacks and dash into the boss.",
+    "zh-TW": "移動後開始倒數。碰撞或衝刺攻擊怪物，可取得經驗與一次性的時間獎勵。走近攤位按 1–4 或點擊購買，時鐘會繼續倒數。在競技場跳躍閃過攻擊，再衝刺撞擊魔王。"
   },
   "tags": ["arcade", "rpg", "roguelike"],
-  "orientation": "landscape",
+  "orientation": "any",
   "controls": ["keyboard", "mouse", "touch"],
   "cover": "cover.svg",
   "store": {
     "controls": {
-      "en": "- WASD or Arrow Keys (or drag on touch) to move\n- Space or Shift to Dash\n- 1 / 2 inside a Village to buy Weapon or Armor\n- Space or Esc to leave Village"
+      "en": "- WASD / Arrow Keys or drag to move\n- Space / Shift or tap DASH to dash\n- 1–4 or tap to buy at stalls. Walk away to close.\n- W / Up or tap JUMP to jump in the arena\n- Esc / P to pause",
+      "zh-TW": "- WASD、方向鍵或拖曳移動\n- 空白鍵、Shift 或點擊衝刺鍵來衝刺\n- 攤位按 1–4 或點擊購買，走遠即可關閉\n- 競技場按 W、向上鍵或點擊跳躍鍵\n- Esc／P 暫停"
     },
     "crazygames": {
       "category": "Action",

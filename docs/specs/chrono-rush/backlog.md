@@ -28,6 +28,11 @@
 - [x] **S / A / B Speedrun Medals** per Episode + Best Remaining Time tracking
 
 ### Milestone 4 — CrazyGames Polish & Expansion
-- [ ] Mobile touch UX polish (dedicated Jump/Dash buttons in Boss Arena or Tap-to-Move toggle)
+- [x] Mobile touch UX polish: portrait layout, DASH and JUMP buttons (1.2.0)
 - [ ] Chapters 4–10 content expansion + Endless Contract Affixes
 - [ ] Full CrazyGames viewport RWD & E2E smoke test suite
+
+### Milestone 5 — Revival rounds (owner approved 2026-12-16, 4-5 rounds)
+- [x] **Round 1 (1.2.0)**: seconds as the only stage currency, live stalls, one result screen, real portrait layout. See `round1-time-currency.md` and `round1-report.md`
+- [ ] Owner plays 1.2.0 and decides whether round 2 starts (stop rule: still a demo, or still Half-Minute Hero)
+- [ ] Round 2 candidates: boss arena depth (it is one flat lane), boss rush time gain, field layout per world, auto-pause on blur

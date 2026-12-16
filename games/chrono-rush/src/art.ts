@@ -622,7 +622,7 @@ export function ensureTitleLogo(scene: Phaser.Scene): void {
 
   ctx.font = '800 16px system-ui, -apple-system, sans-serif';
   ctx.fillStyle = '#fef08a';
-  ctx.fillText('BEAT THE CLOCK  •  SLAY THE DEMON LORD', textX, py + pillH / 2 + 1);
+  ctx.fillText('HUNT FOR TIME  •  SPEND IT WISELY', textX, py + pillH / 2 + 1);
 
   tex.refresh();
 }

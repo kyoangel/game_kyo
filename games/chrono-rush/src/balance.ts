@@ -14,8 +14,8 @@ export const FEATURES = {
 export type SpeedrunMedal = 'S' | 'A' | 'B';
 
 export function medalForTimeLeft(timeLeft: number): SpeedrunMedal {
-  if (timeLeft >= 12) return 'S';
-  if (timeLeft >= 6) return 'A';
+  if (timeLeft >= 15) return 'S';
+  if (timeLeft >= 7) return 'A';
   return 'B';
 }
 
@@ -28,17 +28,16 @@ export function medalRank(m: SpeedrunMedal | undefined): number {
  * Tune any curve here and run `npx vitest run games/chrono-rush` to verify Loop 1..15 remains fair & beatable.
  */
 export const BALANCE = {
-  baseRunSeconds: 30,
+  baseRunSeconds: 20,
   reviveBonusSeconds: 10,
-  goddessBonusSeconds: 10, // Fallen Goddess: +10s starting time, but village does not pause clock
-  princeAtkMult: 1.25, // Son of Demon Lord (Alucard Jr.): +25% ATK
+  goddessBonusSeconds: 10,
+  princeAtkMult: 1.25,
   princeDashCdMult: 0.75, // -25% Dash CD
   princeMaxHpMult: 0.65, // -35% Max HP (Glass Cannon)
   princeKillsPerPolish: 3, // Every 3 overworld kills -> +1 Weapon & Armor Polish (LV 5 MAX at 15 kills)
   princeKillsPerBloodlust: 5, // Every 5 overworld kills -> +10% Boss DMG (max +40% at 20 kills)
   princeBloodlustMaxStacks: 4,
-  crystalReviveCost: 100,
-  timeUpgradeSecPerRank: 3, // Chrono Hourglass: +3s per rank (max 5 -> 45s)
+  timeUpgradeSecPerRank: 3, // Chrono Hourglass: +3s per rank (max 5 -> 35s)
 
   // Boss Rush Mode (unlocked after clearing Stage 50)
   // Boss HP scales smoothly and caps at 22,000 so high waves stay skill-based (dodging & combo) instead of impossible HP sponges!
@@ -69,34 +68,33 @@ export const BALANCE = {
   mobMinAtkRatio: 0.15,
 
   // Progressive Loop 1..50+ Boss curve:
-  // - Loops 1..5: friendly onboarding arc (Loop 1 beatable fresh w/o polish; Loop 2 beatable <LV10 w/ LV3 polish; Loops 3-5 smooth with camp gear)
+  // - Loops 1..5: onboarding arc with preparation required
   // - Loops 6..25: smooth mid/late-game ramp across Chapters 2..5
   // - Loops 26..50+: Hard Mode (True) ramp tuned so Loop 50 is genuinely thrilling yet fairly beatable when maxed out!
   bossHp: (loop: number): number => {
     const l = Math.max(1, Math.floor(loop));
     if (l <= 5) {
-      const onboardingHp = [190, 340, 540, 780, 1060];
+      const onboardingHp = [900, 1050, 1060, 1080, 1150];
       return onboardingHp[l - 1];
     }
     if (l <= 25) {
-      return Math.round(360 + (l - 1) * 260 + Math.pow(l - 1, 1.65) * 42);
+      return Math.round(1400 + (l - 5) * 126.5 + Math.pow(l - 5, 2) * 17);
     }
-    // Hard Mode (Loops 26..50+): scales from Loop 25 baseline (14,558) to ~19,544 at Loop 50
+    // Hard Mode continues the Stage 25 curve
     const extra = l - 25;
-    return Math.round(14558 + extra * 180 + Math.pow(extra, 1.15) * 12);
+    return Math.round(10730 + extra * 148 + Math.pow(extra, 1.5) * 14);
   },
   bossAtk: (loop: number): number => {
     const l = Math.max(1, Math.floor(loop));
+    if (l <= 5) return [26, 31, 37, 46, 57][l - 1];
     if (l <= 25) {
-      // Smooth, forgiving ramp across Normal Mode (Loops 1..25) with zero Loop 5->6 cliff:
-      // Loop 1: 12, Loop 5: 52, Loop 6: 63, Loop 10: 111, Loop 15: 175, Loop 20: 244, Loop 25: 317
-      return Math.round(12 + (l - 1) * 7.5 + Math.pow(l - 1, 1.4) * 1.45);
+      return Math.round(26 + (l - 1) * 7 + Math.pow(l - 1, 1.4) * 1.45);
     }
     // Hard Mode (Loops 26..50+): scales smoothly from 317 at Loop 25 to ~452 at Loop 50 (dangerous yet survivable!)
     const extra = l - 25;
     return Math.round(317 + extra * 5.0 + Math.pow(extra, 1.15) * 0.25);
   },
-  bossDef: (_loop: number): number => 0,
+  bossDef: (loop: number): number => loop <= 5 ? 24 + loop * 7 : Math.round(59 + Math.min(10, loop - 5) * 11 + Math.max(0, loop - 15) * 6.6),
 
   // Overworld mob scaling (gentle in Loops 1..5 onboarding, accelerating smoothly in Loop 6..25, controlled in Hard Mode 26..50)
   mobStatScale: (loop: number): number => {
@@ -112,7 +110,7 @@ export const BALANCE = {
   crystalPerKill: 0.3,
   crystalBossDamageMax: 7,
   crystalBossClear: (loop: number): number => 8 + Math.round(Math.sqrt(Math.max(1, loop)) * 8),
-  greedBonusPerRank: 0.12,
+  secondsBonusPerRank: 0.04,
 } as const;
 
 export type DefeatTipKey =
@@ -122,6 +120,7 @@ export type DefeatTipKey =
   | 'tip.buyTime'
   | 'tip.unlockSkins'
   | 'tip.polishGear'
+  | 'tip.fortify'
   | 'tip.dodgeCombo';
 
 export interface DefeatDiagnosisInput {
@@ -143,7 +142,8 @@ export function diagnoseDefeat(input: DefeatDiagnosisInput): DefeatTipKey | null
   if (input.reason === 'victory') return null;
 
   if (input.reason === 'defeated') {
-    if (input.armorPolishLv < 3) return 'tip.polishGear';
+    if (input.weaponPolishLv < 2) return 'tip.polishGear';
+    if (input.armorPolishLv < 2) return 'tip.fortify';
     if (input.defRank < 6 || input.ownedArmorsCount < 3) return 'tip.buyArmor';
     if (input.unlockedSkinsCount < 4) return 'tip.unlockSkins';
     return 'tip.dodgeCombo';

@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { addButton, ensureTextures, getKit, type Kit } from '@gf/game-kit';
+import { addButton, ensureTextures, getKit, registerBounds, type Kit } from '@gf/game-kit';
 import { ensureExtraArt } from './art.ts';
 import { addRpgButton, drawRpgPanel } from './rpgUi.ts';
 import { BALANCE, FEATURES } from './balance.ts';
@@ -57,7 +57,7 @@ import { isTouchMobileViewport } from './mobile.ts';
 import { META_SAVE_KEY, RUN_MODE_KEY } from './PlayScene.ts';
 import { createHeroStats } from './systems.ts';
 
-type CampTab = 'upgrades' | 'armory' | 'skins' | 'stages';
+import { drawCompactCamp, TALENT_ICONS, type CampTab } from './compactCamp.ts';
 
 // Unified Armory & Skins button color semantics:
 // Green = Equipped/Selected, Blue = Owned/Unlocked (click to equip), Gold = Unowned & Affordable, Slate = Locked/Unaffordable
@@ -73,6 +73,7 @@ export class CampScene extends Phaser.Scene {
   private meta: MetaSave = defaultMeta();
   private tab: CampTab = 'upgrades';
   private stageCycle = 0;
+  private portraitPage = 0;
   private resetConfirm = false;
   private layer: Phaser.GameObjects.GameObject[] = [];
   private previewRunTimer?: Phaser.Time.TimerEvent;
@@ -84,12 +85,15 @@ export class CampScene extends Phaser.Scene {
 
   create(): void {
     this.kit = getKit(this);
+    registerBounds(this);
     ensureTextures(this, this.kit.theme);
     ensurePixelArt(this);
     ensureExtraArt(this);
     this.layer = [];
 
     const { width, height } = this.scale;
+    const portrait = height > width;
+    const compact = portrait || isTouchMobileViewport();
     const g = this.add.graphics();
     g.fillStyle(0x100822, 1);
     g.fillRect(0, 0, width, height);
@@ -103,29 +107,29 @@ export class CampScene extends Phaser.Scene {
       }
     }
     g.fillStyle(0x1b123b, 0.92);
-    g.fillRect(0, 0, width, 90);
+    g.fillRect(0, 0, width, portrait ? 246 : 90);
     g.lineStyle(3, 0xfacc15, 0.85);
-    g.lineBetween(0, 90, width, 90);
+    g.lineBetween(0, portrait ? 246 : 90, width, portrait ? 246 : 90);
 
     addRpgButton(this, 74, 45, this.kit.t('back'), {
       width: 112,
-      height: 48,
+      height: compact ? 84 : 48,
       fill: 0x475569,
       border: 0x94a3b8,
-      fontSize: 19,
+      fontSize: compact ? 24 : 19,
       onClick: () => {
         this.kit.audio.sfx('click');
         this.kit.goTo('GKTitle');
       },
     });
 
-    addRpgButton(this, width - 116, 45, this.kit.t('playAgain'), {
-      width: 196,
-      height: 50,
+    addRpgButton(this, width - 116, 45, this.kit.t(compact ? 'playBtn' : 'playAgain'), {
+      width: 216,
+      height: compact ? 84 : 50,
       fill: 0x16a34a,
       border: 0xfacc15,
       textColor: '#fef9c3',
-      fontSize: 20,
+      fontSize: compact ? 25 : 20,
       onClick: () => {
         this.kit.audio.sfx('medal');
         this.game.registry.set(RUN_MODE_KEY, 'normal');
@@ -150,8 +154,8 @@ export class CampScene extends Phaser.Scene {
       window.removeEventListener('keydown', onKey, true);
     });
 
-    void this.kit.save
-      .getJSON<unknown>(META_SAVE_KEY, null)
+    void this.saving
+      .then(() => this.kit.save.getJSON<unknown>(META_SAVE_KEY, null))
       .then((raw) => {
         if (!alive) return;
         this.meta = sanitizeMeta(raw);
@@ -182,23 +186,26 @@ export class CampScene extends Phaser.Scene {
     this.previewRunTimer = undefined;
     for (const o of this.layer) o.destroy();
     this.layer = [];
-    const { width } = this.scale;
+    const { width, height } = this.scale;
+    const portrait = height > width;
+    const compact = portrait || isTouchMobileViewport();
     const font = this.kit.theme.font;
 
     // RPG Tabs in header
     TABS.forEach((id, i) => {
       const sel = this.tab === id;
       this.addObj(
-        addRpgButton(this, 206 + i * 136, 45, this.kit.t(`tab.${id}`), {
-          width: 128,
-          height: 46,
+        addRpgButton(this, portrait ? 92 + i * 179 : 206 + i * 136, portrait ? 175 : 45, this.kit.t(`tab.${id}`), {
+          width: portrait ? 164 : 128,
+          height: compact ? 84 : 46,
           fill: sel ? 0xd97706 : 0x312e81,
           border: sel ? 0xfef08a : 0x6366f1,
           textColor: sel ? '#fef9c3' : '#e2e8f0',
-          fontSize: 17,
+          fontSize: compact ? 24 : 17,
           onClick: () => {
             if (this.tab === id) return;
             this.tab = id;
+            this.portraitPage = 0;
             this.resetConfirm = false;
             this.kit.audio.sfx('click');
             this.render();
@@ -208,10 +215,10 @@ export class CampScene extends Phaser.Scene {
     });
 
     // Balance (left of chapter title, plenty of horizontal room)
-    this.addObj(this.add.image(716, 45, 'px-crystal').setScale(0.8));
+    this.addObj(this.add.image(portrait ? 256 : 716, 45, 'px-crystal').setScale(0.8));
     this.addObj(
       this.add
-        .text(738, 45, `${this.meta.crystals}`, {
+        .text(portrait ? 282 : 738, 45, `${this.meta.crystals}`, {
           fontFamily: font,
           fontSize: '24px',
           fontStyle: 'bold',
@@ -224,18 +231,20 @@ export class CampScene extends Phaser.Scene {
 
     const stage = getChapterForLoop(this.meta.loop);
     const stageTitle = formatChapterTitle(this.kit.t(`chapter.${stage.chapter.id}`), stage.isTrueMode, this.kit.t('chapter.truePrefix'));
-    this.addObj(
-      this.add
-        .text(width - 224, 45, `${stageTitle} ${stage.roman}`, {
-          fontFamily: font,
-          fontSize: '15px',
-          fontStyle: 'bold',
-          color: '#c084fc',
-        })
-        .setOrigin(1, 0.5),
-    );
+    if (!compact) this.addObj(this.add.text(930, 45, `${stageTitle} ${stage.roman}`, {
+      fontFamily: font, fontSize: 15, fontStyle: 'bold', color: '#c084fc',
+      align: 'center', wordWrap: { width: 220 },
+    }).setOrigin(0.5));
 
-    if (this.tab === 'upgrades') this.renderUpgrades();
+    if (compact) {
+      this.layer.push(...drawCompactCamp(this, this.meta, this.tab, this.portraitPage, (page) => {
+        this.portraitPage = page;
+        this.render();
+      }, (meta) => this.persistMeta(meta), () => {
+        this.game.registry.set(RUN_MODE_KEY, 'bossRush');
+        this.kit.start();
+      }));
+    } else if (this.tab === 'upgrades') this.renderUpgrades();
     else if (this.tab === 'armory') this.renderArmory();
     else if (this.tab === 'skins') this.renderSkins();
     else this.renderStagesAndBoosts();
@@ -286,10 +295,10 @@ export class CampScene extends Phaser.Scene {
     const activeShield = activeShieldFor(this.meta);
     const wHands = getWeaponSpec(this.meta.equippedWeapon).hands;
     const lines = [
-      `⚔ ${this.kit.t(`weapon.${this.meta.equippedWeapon}`)} (${wHands}H)`,
-      `🛡 ${this.kit.t(`armor.${this.meta.equippedArmor}`)}`,
-      activeShield ? `🔰 ${this.kit.t(`shield.${activeShield}`)}` : wHands === 2 ? `🔒 ${this.kit.t('armory.locked2H')}` : `🔰 ${this.kit.t('shield.none')}`,
-      `CRIT ${Math.round(previewStats.critChance * 100)}% • EVA ${Math.round(previewStats.evaChance * 100)}% • ⏱ ${previewStats.runDurationSec}s`,
+      `${this.kit.t(`weapon.${this.meta.equippedWeapon}`)} (${wHands}H)`,
+      `${this.kit.t(`armor.${this.meta.equippedArmor}`)}`,
+      activeShield ? `${this.kit.t(`shield.${activeShield}`)}` : wHands === 2 ? `${this.kit.t('armory.locked2H')}` : `${this.kit.t('shield.none')}`,
+      `CRIT ${Math.round(previewStats.critChance * 100)}% • EVA ${Math.round(previewStats.evaChance * 100)}% • ${previewStats.runDurationSec}s`,
       ...(activeChar === 'goddess'
         ? [this.kit.t('char.goddessTraitShort')]
         : activeChar === 'prince'
@@ -308,9 +317,8 @@ export class CampScene extends Phaser.Scene {
         .setOrigin(0.5),
     );
 
-    // Character Switcher: Hero (1) -> Fallen Goddess (25) -> Alucard Jr. / Demon Prince (50)!
     this.addObj(
-      addButton(this, cx, cy + 126, `⚔ ${this.kit.t('char.hero')}`, {
+      addButton(this, cx, cy + 126, `${this.kit.t('char.hero')}`, {
         width: 172,
         height: 30,
         fill: activeChar === 'hero' ? BTN_EQUIPPED : BTN_EQUIP,
@@ -327,7 +335,7 @@ export class CampScene extends Phaser.Scene {
       }),
     );
     this.addObj(
-      addButton(this, cx, cy + 162, goddessUnlocked ? `✨ ${this.kit.t('char.goddess')}` : this.kit.t('char.locked26'), {
+      addButton(this, cx, cy + 162, goddessUnlocked ? `${this.kit.t('char.goddess')}` : this.kit.t('char.locked26'), {
         width: 172,
         height: 30,
         fill: activeChar === 'goddess' ? BTN_EQUIPPED : goddessUnlocked ? BTN_EQUIP : BTN_LOCKED,
@@ -344,7 +352,7 @@ export class CampScene extends Phaser.Scene {
       }),
     );
     this.addObj(
-      addButton(this, cx, cy + 198, princeUnlocked ? `🦇 ${this.kit.t('char.prince')}` : this.kit.t('char.locked50'), {
+      addButton(this, cx, cy + 198, princeUnlocked ? `${this.kit.t('char.prince')}` : this.kit.t('char.locked50'), {
         width: 172,
         height: 30,
         fill: activeChar === 'prince' ? BTN_EQUIPPED : princeUnlocked ? 0x991b1b : BTN_LOCKED,
@@ -395,18 +403,6 @@ export class CampScene extends Phaser.Scene {
     const startX = width / 2 - (cardW + gapX);
     const startY = 204;
 
-    const iconFor: Record<UpgradeId, string> = {
-      atk: 'px-icon-sword',
-      def: 'px-icon-shield',
-      spd: 'px-icon-boot',
-      xp: 'px-icon-tome',
-      gold: 'px-coin',
-      startLv: 'px-icon-crown',
-      time: 'px-poi-time',
-      crit: 'px-icon-crit',
-      eva: 'px-icon-eva',
-    };
-
     UPGRADES.forEach((spec, idx) => {
       const col = idx % cols;
       const row = Math.floor(idx / cols);
@@ -427,7 +423,7 @@ export class CampScene extends Phaser.Scene {
 
       // Framed 16-bit pixel icon crest on top-left of card
       this.addObj(this.add.rectangle(cx - cardW / 2 + 42, cy - 42, 52, 52, 0x0e081f, 0.95).setStrokeStyle(2, spec.color));
-      this.addObj(this.add.image(cx - cardW / 2 + 42, cy - 42, iconFor[spec.id]).setScale(spec.id === 'time' ? 0.85 : 1.05));
+      this.addObj(this.add.image(cx - cardW / 2 + 42, cy - 42, TALENT_ICONS[spec.id]).setScale(spec.id === 'time' || spec.id === 'gold' ? 0.85 : 1.05));
 
       this.addObj(
         this.add
@@ -491,7 +487,7 @@ export class CampScene extends Phaser.Scene {
   }
 
   private lockLabel(unlockLoop: number): string {
-    return `🔒 ${this.kit.t('armory.clearPrefix')}${Math.max(1, unlockLoop - 1)}${this.kit.t('armory.clearSuffix')}`;
+    return `${this.kit.t('armory.clearPrefix')}${Math.max(1, unlockLoop - 1)}${this.kit.t('armory.clearSuffix')}`;
   }
 
   private renderArmory(): void {
@@ -509,7 +505,7 @@ export class CampScene extends Phaser.Scene {
         .text(
           252,
           112,
-          `${this.kit.t('armory.weapons')}${weaponsAscendOpen ? '' : `  •  🔒 ${this.kit.t('armory.ascendLockHint')}`}`,
+          `${this.kit.t('armory.weapons')}${weaponsAscendOpen ? '' : `  •  ${this.kit.t('armory.ascendLockHint')}`}`,
           { fontFamily: font, fontSize: '16px', fontStyle: 'bold', color: '#fef08a' },
         )
         .setOrigin(0, 0.5),
@@ -584,11 +580,12 @@ export class CampScene extends Phaser.Scene {
       );
       this.addObj(
         this.add
-          .text(cx, cy - 4, this.kit.t(`passive.${w.passive}`), {
+          .text(cx, cy - 4, this.kit.t(`passive.${w.passive}`).replace(' / ', '\n'), {
             fontFamily: font,
             fontSize: statFs,
-            color: unlocked ? '#fef08a' : '#64748b',
+            wordWrap: { width: cardW - 12 },
             align: 'center',
+            color: unlocked ? '#fef08a' : '#64748b',
           })
           .setOrigin(0.5),
       );
@@ -598,7 +595,7 @@ export class CampScene extends Phaser.Scene {
         : owned
           ? this.kit.t('armory.equip')
           : unlocked
-            ? `💎 ${w.unlockCost}`
+            ? `${w.unlockCost}`
             : this.lockLabel(w.unlockLoop);
       if (canAscend) {
         this.addObj(
@@ -611,7 +608,7 @@ export class CampScene extends Phaser.Scene {
           }),
         );
         this.addObj(
-          addButton(this, cx, cy + 58, `↑ 💎 ${ascCost}`, {
+          addButton(this, cx, cy + 58, `↑ ${ascCost}`, {
             width: 118,
             height: 28,
             fill: canAffordAsc ? 0x9333ea : BTN_LOCKED,
@@ -629,7 +626,7 @@ export class CampScene extends Phaser.Scene {
         } else if (!unlocked) {
           this.addObj(
             this.add
-              .text(cx, cy + 16, `💎 ${w.unlockCost}`, { fontFamily: font, fontSize: '11px', fontStyle: 'bold', color: '#64748b' })
+              .text(cx, cy + 16, `${w.unlockCost}`, { fontFamily: font, fontSize: '11px', fontStyle: 'bold', color: '#64748b' })
               .setOrigin(0.5),
           );
         }
@@ -652,7 +649,7 @@ export class CampScene extends Phaser.Scene {
         .text(
           252,
           318,
-          `${this.kit.t('armory.armors')}${armorsAscendOpen ? '' : `  •  🔒 ${this.kit.t('armory.ascendLockHint')}`}`,
+          `${this.kit.t('armory.armors')}${armorsAscendOpen ? '' : `  •  ${this.kit.t('armory.ascendLockHint')}`}`,
           { fontFamily: font, fontSize: '16px', fontStyle: 'bold', color: '#7dd3fc' },
         )
         .setOrigin(0, 0.5),
@@ -706,11 +703,12 @@ export class CampScene extends Phaser.Scene {
       );
       this.addObj(
         this.add
-          .text(cx, cy - 4, this.kit.t(`armorPassive.${a.passive}`), {
+          .text(cx, cy - 4, this.kit.t(`armorPassive.${a.passive}`).replace(' / ', '\n'), {
             fontFamily: font,
             fontSize: statFs,
-            color: unlocked ? '#7dd3fc' : '#64748b',
+            wordWrap: { width: cardW - 12 },
             align: 'center',
+            color: unlocked ? '#7dd3fc' : '#64748b',
           })
           .setOrigin(0.5),
       );
@@ -720,7 +718,7 @@ export class CampScene extends Phaser.Scene {
         : owned
           ? this.kit.t('armory.equip')
           : unlocked
-            ? `💎 ${a.unlockCost}`
+            ? `${a.unlockCost}`
             : this.lockLabel(a.unlockLoop);
       if (canAscend) {
         this.addObj(
@@ -733,7 +731,7 @@ export class CampScene extends Phaser.Scene {
           }),
         );
         this.addObj(
-          addButton(this, cx, cy + 58, `↑ 💎 ${ascCost}`, {
+          addButton(this, cx, cy + 58, `↑ ${ascCost}`, {
             width: 118,
             height: 28,
             fill: canAffordAsc ? 0x9333ea : BTN_LOCKED,
@@ -751,7 +749,7 @@ export class CampScene extends Phaser.Scene {
         } else if (!unlocked) {
           this.addObj(
             this.add
-              .text(cx, cy + 16, `💎 ${a.unlockCost}`, { fontFamily: font, fontSize: '11px', fontStyle: 'bold', color: '#64748b' })
+              .text(cx, cy + 16, `${a.unlockCost}`, { fontFamily: font, fontSize: '11px', fontStyle: 'bold', color: '#64748b' })
               .setOrigin(0.5),
           );
         }
@@ -775,7 +773,7 @@ export class CampScene extends Phaser.Scene {
         .text(
           252,
           524,
-          `${this.kit.t('armory.shields')}${is2H ? `  •  🔒 ${this.kit.t('armory.locked2H')}` : shieldsAscendOpen ? '' : `  •  🔒 ${this.kit.t('armory.ascendLockHint')}`}`,
+          `${this.kit.t('armory.shields')}${is2H ? `  •  ${this.kit.t('armory.locked2H')}` : shieldsAscendOpen ? '' : `  •  ${this.kit.t('armory.ascendLockHint')}`}`,
           { fontFamily: font, fontSize: '16px', fontStyle: 'bold', color: is2H ? '#fb923c' : '#34d399' },
         )
         .setOrigin(0, 0.5),
@@ -830,7 +828,7 @@ export class CampScene extends Phaser.Scene {
       } else if (!unlocked) {
         this.addObj(
           this.add
-            .text(cx + 112, cy - 38, `💎 ${s.unlockCost}`, { fontFamily: font, fontSize: '11px', fontStyle: 'bold', color: '#64748b' })
+            .text(cx + 112, cy - 38, `${s.unlockCost}`, { fontFamily: font, fontSize: '11px', fontStyle: 'bold', color: '#64748b' })
             .setOrigin(1, 0.5),
         );
       }
@@ -846,9 +844,11 @@ export class CampScene extends Phaser.Scene {
       );
       this.addObj(
         this.add
-          .text(cx, cy + 2, this.kit.t(`shieldPassive.${s.passive}`), {
+          .text(cx, cy + 2, this.kit.t(`shieldPassive.${s.passive}`).replace(' / ', '\n'), {
             fontFamily: font,
             fontSize: '11px',
+            wordWrap: { width: cardW - 12 },
+            align: 'center',
             color: unlocked ? '#6ee7b7' : '#64748b',
           })
           .setOrigin(0.5),
@@ -857,11 +857,11 @@ export class CampScene extends Phaser.Scene {
       const label = activeEquipped
         ? this.kit.t('armory.equipped')
         : equipped && is2H
-          ? `🔒 ${this.kit.t('armory.locked2H')}`
+          ? `${this.kit.t('armory.locked2H')}`
           : owned
             ? this.kit.t('armory.equip')
             : unlocked
-              ? `💎 ${s.unlockCost}`
+              ? `${s.unlockCost}`
               : this.lockLabel(s.unlockLoop);
       const btnFill = activeEquipped
         ? BTN_EQUIPPED
@@ -883,7 +883,7 @@ export class CampScene extends Phaser.Scene {
           }),
         );
         this.addObj(
-          addButton(this, cx + 56, cy + 36, `↑ 💎 ${ascCost}`, {
+          addButton(this, cx + 56, cy + 36, `↑ ${ascCost}`, {
             width: 106,
             height: 34,
             fill: canAffordAsc ? 0x9333ea : 0x1e293b,
@@ -950,7 +950,7 @@ export class CampScene extends Phaser.Scene {
           .setOrigin(0.5),
       );
 
-      const btnLabel = selected ? this.kit.t('armory.equipped') : unlocked ? this.kit.t('armory.equip') : '🔒 LV 5';
+      const btnLabel = selected ? this.kit.t('armory.equipped') : unlocked ? this.kit.t('armory.equip') : 'LV 5';
       this.addObj(
         addButton(this, cx, cy + 62, btnLabel, {
           width: 104,
@@ -996,7 +996,7 @@ export class CampScene extends Phaser.Scene {
           .setOrigin(0.5),
       );
 
-      const btnLabel = selected ? this.kit.t('armory.equipped') : unlocked ? this.kit.t('armory.equip') : '🔒 LV 5';
+      const btnLabel = selected ? this.kit.t('armory.equipped') : unlocked ? this.kit.t('armory.equip') : 'LV 5';
       this.addObj(
         addButton(this, cx, cy + 62, btnLabel, {
           width: 104,
@@ -1111,7 +1111,7 @@ export class CampScene extends Phaser.Scene {
           const info = getChapterForLoop(loopNum);
           const bx = 430 + (ep - 1) * 168;
 
-          const medalTxt = rec ? `★${rec.medal} ${rec.bestTimeLeft.toFixed(1)}s` : unlocked ? 'OPEN' : '🔒';
+          const medalTxt = rec ? `★${rec.medal} ${rec.bestTimeLeft.toFixed(1)}s` : unlocked ? 'OPEN' : '';
           const sep = info.roman.length >= 4 ? ' ' : '  ';
           const btnText = `${info.roman}${sep}${medalTxt}`;
           const fill = selected ? 0xd97706 : rec?.medal === 'S' ? 0x15803d : unlocked ? 0x312e81 : 0x1e293b;
@@ -1192,7 +1192,7 @@ export class CampScene extends Phaser.Scene {
           this.addObj(this.add.rectangle(cx, cy - cardH / 2 + 5, cardW - 6, 8, b.color, 0.85));
           this.addObj(
             this.add
-              .text(cx, cy - 48, `${b.icon} ${this.kit.t(`boost.${b.id}.name`)}`, {
+              .text(cx, cy - 48, `${this.kit.t(`boost.${b.id}.name`)}`, {
                 fontFamily: font,
                 fontSize: '20px',
                 fontStyle: 'bold',
@@ -1211,7 +1211,7 @@ export class CampScene extends Phaser.Scene {
               .setOrigin(0.5),
           );
 
-          const label = armed ? `✓ ${this.kit.t('stages.armed')}` : `💎 ${b.cost}`;
+          const label = armed ? `✓ ${this.kit.t('stages.armed')}` : `${b.cost}`;
           this.addObj(
             addButton(this, cx, cy + 46, label, {
               width: 184,

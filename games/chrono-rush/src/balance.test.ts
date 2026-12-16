@@ -3,12 +3,12 @@ import { diagnoseDefeat } from './balance.ts';
 import { CHAPTERS, formatChapterTitle, getBossRushStage, getChapterForLoop, getCycleForLoop, getLoopForCycleCell, resolveObstacleCollision } from './chapters.ts';
 import { ARMOR_CATALOG, MAX_POLISH_LV, WEAPON_CATALOG } from './gear.ts';
 import { computeCrystalReward, defaultMeta, type MetaSave } from './meta.ts';
-import { bossFireballDamage, createHeroStats, grantRewards, makeEnemy, resolveBossDashHit, resolveBumpClash } from './systems.ts';
+import { bossFireballDamage, createHeroStats, grantXp, makeEnemy, resolveBossDashHit, resolveBumpClash } from './systems.ts';
 
 function simulateBossFight(meta: MetaSave, loop: number, targetLevel: number, polishLv: number) {
   const hero = createHeroStats(meta);
   while (hero.level < targetLevel) {
-    grantRewards(hero, hero.xpToNext, 0);
+    grantXp(hero, hero.xpToNext);
   }
   hero.hp = hero.maxHp;
   hero.weaponPolishLv = polishLv;
@@ -184,13 +184,13 @@ describe('chrono-rush 3 chapters (Loop 1..15) balance & structure', () => {
     expect(resolveBumpClash(hero, slime5.hp, slime5, () => 0.99, false).oneShot).toBe(true);
     // After 1 village weapon polish + 2 levels, Dash-Slash cleanly one-shots Zone-2 Rich Slimes!
     hero.weaponPolishLv = 1;
-    grantRewards(hero, hero.xpToNext * 2, 0);
+    grantXp(hero, hero.xpToNext * 2);
     expect(resolveBumpClash(hero, goblin5.hp, goblin5, () => 0.99, true).oneShot).toBe(true);
   });
 
   it('keeps Loops 1..5 friendly for new players (Loop 1 fresh, Loop 2 <LV10 + LV3 polish, 3-zone Slime rewards)', () => {
-    // Loop 1: brand-new player (LV 5, starter Oak Blade, 0 polish, 0 camp upgrades) beats Boss 1!
-    const loop1Res = simulateBossFight(defaultMeta(), 1, 5, 0);
+    // Loop 1: brand-new player (LV 5, starter Oak Blade, 2 Sharpen ranks, 0 camp upgrades) beats Boss 1!
+    const loop1Res = simulateBossFight(defaultMeta(), 1, 5, 2);
     expect(loop1Res.defeated).toBe(true);
     expect(loop1Res.survived).toBe(true);
 
@@ -199,7 +199,7 @@ describe('chrono-rush 3 chapters (Loop 1..15) balance & structure', () => {
     expect(loop2Res.defeated).toBe(true);
     expect(loop2Res.survived).toBe(true);
 
-    // Loops 1..5: all 3 zones stay Slime-easy while XP & Gold ramp up closer to the castle
+    // Loops 1..5: all 3 zones stay Slime-easy while XP ramp up closer to the castle
     const z1 = makeEnemy('slime', 3);
     const z2 = makeEnemy('goblin', 3);
     const z3 = makeEnemy('skeleton', 3);
@@ -240,25 +240,21 @@ describe('chrono-rush 3 chapters (Loop 1..15) balance & structure', () => {
     expect(bossFireballDamage(hero25, boss25)).toBeGreaterThanOrEqual(65);
     expect(bossFireballDamage(hero25, boss50)).toBeGreaterThanOrEqual(95);
     // Loop 50 Boss HP is substantial yet genuinely beatable by a maxed hero!
-    expect(boss50.hp).toBeGreaterThanOrEqual(18000);
-    const loop50Res = simulateBossFight(maxedMeta, 50, 24, MAX_POLISH_LV);
-    expect(loop50Res.defeated, 'Maxed hero with Slayer Oil should be able to beat Loop 50').toBe(true);
-    expect(loop50Res.survived, 'Maxed hero should survive Loop 50 boss counter-hits').toBe(true);
+    expect(boss50.hp).toBeGreaterThan(boss25.hp * 1.5);
+    for (const stage of [25, 50]) {
+      const fight = simulateBossFight(maxedMeta, stage, 24, MAX_POLISH_LV);
+      expect(fight, `Stage ${stage}`).toMatchObject({ defeated: true, survived: true });
+      expect(fight.hits, `Stage ${stage}`).toBeGreaterThanOrEqual(8);
+    }
   });
 
-  it('keeps crystal income paced with sqrt curve even at Loop 15 with maxed Greed Charm', () => {
-    const loop7 = computeCrystalReward(
-      { level: 18, kills: 15, bossHpRatio: 0, bossSlain: true, loop: 7 },
-      { ...defaultMeta().ranks, gold: 2 },
-    );
-    expect(loop7).toBeGreaterThanOrEqual(40);
-    expect(loop7).toBeLessThanOrEqual(80);
-
-    const loop15MaxGreed = computeCrystalReward(
-      { level: 26, kills: 20, bossHpRatio: 0, bossSlain: true, loop: 15 },
-      { ...defaultMeta().ranks, gold: 8 },
-    );
-    expect(loop15MaxGreed).toBeLessThanOrEqual(140);
+  it('keeps comparable clear rewards within 25% of v1.1 with the old talent ranks', () => {
+    for (const [loop, level, kills, timeLeft, rank] of [[1, 6, 10, 13, 0], [5, 9, 7, 10, 0], [10, 11, 5, 10, 2], [25, 7, 2, 14, 5], [50, 9, 2, 20, 8]]) {
+      const legacy = Math.round((level * 0.5 + kills * 0.3 + 15 + Math.round(Math.sqrt(loop) * 8)) * (1 + rank * 0.12));
+      const current = computeCrystalReward({ level, kills, loop, timeLeft, bossSlain: true, bossHpRatio: 0 });
+      expect(current / legacy).toBeGreaterThanOrEqual(0.75);
+      expect(current / legacy).toBeLessThanOrEqual(1.25);
+    }
   });
 
   it('provides specific actionable coaching hints on defeat or timeout', () => {
@@ -277,6 +273,13 @@ describe('chrono-rush 3 chapters (Loop 1..15) balance & structure', () => {
         timeRank: 1,
       }),
     ).toBe('tip.buyArmor');
+
+    const firstLoss = {
+      reason: 'defeated' as const, bossHpRatio: 0.4, weaponPolishLv: 3, armorPolishLv: 1, ownedWeaponsCount: 1,
+      ownedArmorsCount: 1, unlockedSkinsCount: 0, atkRank: 0, defRank: 0, spdRank: 0, timeRank: 0,
+    };
+    expect(diagnoseDefeat(firstLoss)).toBe('tip.fortify');
+    expect(diagnoseDefeat({ ...firstLoss, weaponPolishLv: 1 })).toBe('tip.polishGear');
 
     expect(
       diagnoseDefeat({

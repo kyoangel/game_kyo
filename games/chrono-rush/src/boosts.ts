@@ -4,14 +4,13 @@ export interface BoostSpec {
   id: BoostId;
   cost: number; // Crystals per run
   color: number;
-  icon: string;
 }
 
 export const BOOST_CATALOG: readonly BoostSpec[] = [
-  { id: 'speedPact', cost: 50, color: 0x34d399, icon: '⚡' },
-  { id: 'chronoDust', cost: 50, color: 0x38bdf8, icon: '⏳' },
-  { id: 'slayerOil', cost: 50, color: 0xf43f5e, icon: '🔥' },
-  { id: 'goldPouch', cost: 50, color: 0xd97706, icon: '💰' },
+  { id: 'speedPact', cost: 34, color: 0x34d399 },
+  { id: 'chronoDust', cost: 34, color: 0x38bdf8 },
+  { id: 'slayerOil', cost: 34, color: 0xf43f5e },
+  { id: 'goldPouch', cost: 34, color: 0xd97706 },
 ];
 
 export function isBoostId(v: unknown): v is BoostId {

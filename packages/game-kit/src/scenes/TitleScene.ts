@@ -97,8 +97,12 @@ export class TitleScene extends Phaser.Scene {
     // Small support link at the very bottom, only where external links are allowed (own site, never portals).
     const supportUrl = kit.platform.supportUrl;
     if (supportUrl) {
-      addButton(this, width / 2, height - (lay.landscape ? 44 : 40), kit.t('gk.support'), {
-        width: lay.landscape ? 340 : 280, height: lay.landscape ? 56 : 44, fill: 0x2a1a5e, textColor: theme.muted, fontSize: lay.landscape ? 26 : 20, strokeThickness: 3,
+      const support = kit.def.titleSupportLayout?.(lay) ?? {
+        x: width / 2, y: height - (lay.landscape ? 44 : 40),
+        width: lay.landscape ? 340 : 280, height: lay.landscape ? 56 : 44, fontSize: lay.landscape ? 26 : 20,
+      };
+      addButton(this, support.x, support.y, kit.t('gk.support'), {
+        ...support, fill: 0x2a1a5e, textColor: theme.muted, strokeThickness: 3,
         onClick: () => openTitleSponsor(supportUrl),
       });
     }

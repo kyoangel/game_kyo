@@ -1,3 +1,4 @@
+import { timeCrystalBonus } from './economy.ts';
 import { BALANCE, FEATURES, medalForTimeLeft, medalRank, type DefeatTipKey, type SpeedrunMedal } from './balance.ts';
 import { getBoostSpec, isBoostId, type BoostId } from './boosts.ts';
 import {
@@ -42,7 +43,7 @@ export const UPGRADES: readonly UpgradeSpec[] = [
   { id: 'xp', maxRank: 8, baseCost: 24, costStep: 20, color: 0xa78bfa },
   { id: 'gold', maxRank: 8, baseCost: 28, costStep: 24, color: 0xfacc15 },
   { id: 'startLv', maxRank: 5, baseCost: 55, costStep: 60, color: 0xfb923c },
-  { id: 'time', maxRank: 5, baseCost: 65, costStep: 75, color: 0x22d3ee },
+  { id: 'time', maxRank: 5, baseCost: 40, costStep: 27, color: 0x22d3ee },
   { id: 'crit', maxRank: 8, baseCost: 24, costStep: 22, color: 0xf59e0b },
   { id: 'eva', maxRank: 8, baseCost: 24, costStep: 22, color: 0x2dd4bf },
 ];
@@ -171,7 +172,7 @@ export function sanitizeMeta(raw: unknown): MetaSave {
       : rawLoop;
   const stageRecords = sanitizeRecords(obj.stageRecords);
   const bossRushUnlocked =
-    Boolean(obj.bossRushUnlocked) || rawMax > MAX_ADVENTURE_LOOP || Boolean(stageRecords[String(MAX_ADVENTURE_LOOP)]);
+    Boolean(obj.bossRushUnlocked) || rawMax === MAX_ADVENTURE_LOOP + 1 || Boolean(stageRecords[String(MAX_ADVENTURE_LOOP)]);
   const maxUnlockedLoop = Math.min(MAX_ADVENTURE_LOOP, rawMax);
   const loop = Math.min(rawLoop, maxUnlockedLoop);
   const totalClears = typeof obj.totalClears === 'number' && Number.isFinite(obj.totalClears) ? Math.max(0, Math.floor(obj.totalClears)) : 0;
@@ -552,6 +553,7 @@ export interface RunSummary {
   timeLeft: number;
   medal: SpeedrunMedal | null;
   crystalsEarned: number;
+  timeCrystals: number;
   skinsUnlocked: string[];
   defeatTip: DefeatTipKey | null;
   reason: 'victory' | 'timeUp' | 'defeated';
@@ -563,21 +565,22 @@ export interface RunSummary {
   equippedWeapon?: WeaponId;
   equippedArmor?: ArmorId;
   heroCharacter?: HeroCharacter;
+  heroTexture?: string;
+
 }
 
 export function computeCrystalReward(
-  params: { level: number; kills: number; bossHpRatio: number; bossSlain: boolean; loop: number },
-  ranks: CampRanks,
+  params: { level: number; kills: number; bossHpRatio: number; bossSlain: boolean; loop: number; timeLeft: number },
 ): number {
-  const greedMult = 1 + ranks.gold * BALANCE.greedBonusPerRank;
-  const bossDamagePct = Math.max(0, Math.min(1, 1 - params.bossHpRatio));
-  const clearBonus = params.bossSlain ? BALANCE.crystalBossClear(params.loop) : 0;
-  const base =
-    params.level * BALANCE.crystalPerLevel +
-    params.kills * BALANCE.crystalPerKill +
-    Math.round(bossDamagePct * BALANCE.crystalBossDamageMax) +
-    clearBonus;
-  return Math.max(3, Math.round(base * greedMult));
+  const bossDamage = Math.max(0, Math.min(1, 1 - params.bossHpRatio));
+  const clearBonus = BALANCE.crystalBossClear(params.loop)
+    - Math.min(15, 10 + Math.floor(params.loop / 2)) + Math.round(Math.max(0, params.loop - 5) * 1.25);
+  const earned = Math.round(params.level * BALANCE.crystalPerLevel + params.kills * BALANCE.crystalPerKill
+    + bossDamage * BALANCE.crystalBossDamageMax);
+  if (!params.bossSlain) {
+    return Math.min(Math.floor(Math.max(16, clearBonus + BALANCE.crystalBossDamageMax) / 2), Math.max(3, earned));
+  }
+  return Math.max(16, earned + clearBonus) + timeCrystalBonus(params.timeLeft);
 }
 
 export function computeScore(params: { level: number; kills: number; bossHpRatio: number; bossSlain: boolean; loop: number; timeLeft: number }): number {
