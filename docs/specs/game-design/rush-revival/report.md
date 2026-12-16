@@ -1,5 +1,7 @@
 # Neon Rush / Chrono Rush 復活評估
 
+> **更新（2026-12-16）**：使用者已補充退件理由，兩款都是「品質未達標準」。本報告的「退件原因」與「分輪計劃」由 `20261216-132100-rush-rejection-reason.md`（repo 內為 `report-2-rejection-reason.md`）取代。
+
 ## 結論：先打磨 Chrono Rush，Neon Rush 留在網站
 - Chrono 已有 50 關、5 個世界、營地升級，較有機會讓人玩到 10 分鐘；隨意玩會卡在第 2 關，表示它有真正的難度。
 - **條件：一定要改計時機制。** 現在太像《Half-Minute Hero》，只改名字不夠。第 1 輪改完若還是像，就停下來，不再投入。
