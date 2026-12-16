@@ -1,0 +1,48 @@
+desk canvas 1280x720
+land canvas 693x390
+port canvas 390x219
+gate run 1 10.1s ["2.8 boss lv1 t31","10.1 victory lv1 kills2 boss100% t33 hp42"] 
+   meta {"shards":137,"unlockedWeapons":["sunblade"],"equippedWeapon":"sunblade","highestLoop":2,"selectedLoop":2,"upgrades":{"hourglass":0,"whetstone":0,"vitality":0,"greed":0,"swiftness":0}}
+gate run 2 10.0s ["2.3 boss lv1 t31","9.9 victory lv1 kills1 boss100% t32 hp38"] 
+   meta {"shards":325,"unlockedWeapons":["sunblade"],"equippedWeapon":"sunblade","highestLoop":3,"selectedLoop":3,"upgrades":{"hourglass":0,"whetstone":0,"vitality":0,"greed":0,"swiftness":0}}
+gate run 3 12.3s ["2.3 boss lv1 t28","12.3 victory lv1 kills1 boss100% t27 hp40"] 
+   meta {"shards":555,"unlockedWeapons":["sunblade"],"equippedWeapon":"sunblade","highestLoop":4,"selectedLoop":4,"upgrades":{"hourglass":0,"whetstone":0,"vitality":0,"greed":0,"swiftness":0}}
+gate run 4 6.4s ["2.3 boss lv1 t31","6.4 defeat lv1 kills0 boss12% t35 hp0"] 
+   meta {"shards":575,"unlockedWeapons":["sunblade"],"equippedWeapon":"sunblade","highestLoop":4,"selectedLoop":4,"upgrades":{"hourglass":0,"whetstone":0,"vitality":0,"greed":0,"swiftness":0}}
+gate errors [] total 49s
+hunt run 1 39.4s ["3.1 draft lv3","14.0 draft lv6","37.4 boss lv9 t8","39.3 victory lv9 kills65 boss100% t13 hp196"] 
+   meta {"shards":242,"unlockedWeapons":["sunblade"],"equippedWeapon":"sunblade","highestLoop":2,"selectedLoop":2,"upgrades":{"hourglass":0,"whetstone":0,"vitality":0,"greed":0,"swiftness":0}}
+hunt run 2 39.2s ["2.6 draft lv3","14.2 draft lv6","34.7 boss lv8 t6","39.1 victory lv8 kills52 boss100% t11 hp171"] 
+   meta {"shards":542,"unlockedWeapons":["sunblade"],"equippedWeapon":"sunblade","highestLoop":3,"selectedLoop":3,"upgrades":{"hourglass":0,"whetstone":0,"vitality":0,"greed":0,"swiftness":0}}
+hunt run 3 54.9s ["2.7 draft lv3","13.6 draft lv6","49.4 boss lv10 t9","54.8 victory lv10 kills81 boss100% t10 hp124"] 
+   meta {"shards":1022,"unlockedWeapons":["sunblade"],"equippedWeapon":"sunblade","highestLoop":4,"selectedLoop":4,"upgrades":{"hourglass":0,"whetstone":0,"vitality":0,"greed":0,"swiftness":0}}
+hunt run 4 33.8s ["3.0 draft lv3","15.1 draft lv6","30.3 boss lv8 t8","33.7 victory lv8 kills51 boss100% t12 hp153"] 
+   meta {"shards":1494,"unlockedWeapons":["sunblade"],"equippedWeapon":"sunblade","highestLoop":5,"selectedLoop":5,"upgrades":{"hourglass":0,"whetstone":0,"vitality":0,"greed":0,"swiftness":0}}
+hunt errors [] total 177s
+hunt-buy run 1 64.0s ["2.8 draft lv3","14.2 draft lv6","61.4 boss lv11 t6","63.9 victory lv11 kills102 boss100% t13 hp224"] 
+   bought whetstone,vitality,hourglass,swiftness,greed,whetstone,vitality,hourglass left 17 loop 2/2
+hunt-buy run 2 42.9s ["2.5 draft lv3","12.8 draft lv6","41.1 boss lv9 t6","42.9 victory lv9 kills68 boss100% t14 hp236"] 
+   bought whetstone,vitality,hourglass,swiftness,greed left 22 loop 3/3
+hunt-buy run 3 56.8s ["2.5 draft lv3","13.7 draft lv6","53.1 boss lv10 t7","56.7 victory lv10 kills87 boss100% t12 hp249"] 
+   bought whetstone,vitality,hourglass,swiftness,greed left 26 loop 4/4
+hunt-buy run 4 50.8s ["2.3 draft lv3","15.9 draft lv6","47.7 boss lv10 t6","50.7 victory lv10 kills75 boss100% t13 hp269"] 
+   bought whetstone,vitality,hourglass,swiftness left 28 loop 5/5
+hunt-buy run 5 50.4s ["2.9 draft lv3","13.5 draft lv6","47.5 boss lv10 t8","50.3 victory lv10 kills84 boss100% t13 hp234"] 
+   bought swiftness,greed,greed left 507 loop 6/6
+hunt-buy run 6 48.6s ["2.7 draft lv3","14.9 draft lv6","44.0 boss lv9 t11","48.5 victory lv9 kills68 boss100% t11 hp212"] 
+   bought  left 1971 loop 7/7
+hunt-buy run 7 16.2s ["6.0 draft lv3","16.2 defeat lv5 kills20 boss0% t35 hp0"] 
+   bought  left 2345 loop 7/7
+hunt-buy run 8 41.4s ["3.3 draft lv3","14.3 draft lv6","41.3 defeat lv9 kills66 boss0% t25 hp0"] 
+   bought  left 3324 loop 7/7
+hunt-buy run 9 67.7s ["3.7 draft lv3","15.7 draft lv6","63.7 boss lv11 t8","67.6 victory lv11 kills97 boss100% t12 hp298"] 
+   bought  left 5347 loop 8/8
+hunt-buy run 10 8.0s ["4.7 draft lv3","8.0 defeat lv3 kills8 boss0% t40 hp0"] 
+   bought  left 5552 loop 8/8
+hunt-buy run 11 9.3s ["5.1 draft lv3","9.3 defeat lv3 kills7 boss0% t38 hp0"] 
+   bought  left 5746 loop 8/8
+hunt-buy run 12 4.9s ["4.9 defeat lv2 kills4 boss0% t41 hp0"] 
+   bought  left 5868 loop 8/8
+hunt-buy errors [] total 487s
+idle run 1 20.0s [] (still running)
+idle errors [] total 20s
