@@ -181,6 +181,7 @@ export class PlayScene extends Phaser.Scene {
   private dashBarFill!: Phaser.GameObjects.Rectangle;
   private muteIcon!: Phaser.GameObjects.Image;
   private guideBox?: Phaser.GameObjects.Container;
+  private blessingReturnPhase: 'overworld' | 'boss' = 'overworld';
   private blessingOverlay: Phaser.GameObjects.GameObject[] = [];
   private pauseOverlay: Phaser.GameObjects.GameObject[] = [];
   private isMobile = false;
@@ -199,27 +200,55 @@ export class PlayScene extends Phaser.Scene {
     this.fx = this.kit.fx(this);
     this.inputCtrl = this.kit.input(this, { joystick: true, joystickRadius: 68 });
 
+    // Phaser reuses this scene instance. Drop references to objects destroyed on shutdown.
     this.ready = false;
     this.awaitingFirstInput = true;
     this.pausedByUser = false;
     this.runEnded = false;
+
+    this.heroAimAngle = -Math.PI / 2;
+    this.swingCooldown = 0;
+    this.swingCount = 0;
+    this.swingSide = 1;
+    this.dashTimer = 0;
+    this.dashCooldown = 0;
+    this.dashDir = { x: 0, y: -1 };
+    this.dashGhostAcc = 0;
+    this.invulnTimer = 0;
+    this.idleSinceKill = 0;
+    this.walkClock = 0;
+    this.hitStopTimer = 0;
+
     this.enemies = [];
     this.props = [];
     this.orbs = [];
     this.pads = [];
-    this.bossProjectiles = [];
+    this.shrineUsed = false;
+    this.shrineObj = undefined;
+    this.worldTime = 0;
+
+    this.bossLayer = undefined;
+    this.bossState = undefined;
+    this.bossX = 640;
+    this.bossY = 230;
+    this.bossContainer = undefined;
+    this.bossSprite = undefined;
+    this.bossShadow = undefined;
     this.bossStaggerStars = [];
+    this.bossAiState = 'stalk';
+    this.bossAiTimer = 1.2;
+    this.bossSlamTarget = { x: 640, y: 420 };
+    this.bossTelegraphGfx = undefined;
+    this.bossProjectiles = [];
+    this.bossHpBarGroup = undefined;
+    this.bossHpFill = undefined;
+    this.bossStaggerFill = undefined;
+    this.bossHpLabel = undefined;
+
+    this.guideBox = undefined;
+    this.blessingReturnPhase = 'overworld';
     this.blessingOverlay = [];
     this.pauseOverlay = [];
-    this.shrineUsed = false;
-    this.swingCooldown = 0;
-    this.swingCount = 0;
-    this.dashTimer = 0;
-    this.dashCooldown = 0;
-    this.dashGhostAcc = 0;
-    this.invulnTimer = 0;
-    this.idleSinceKill = 0;
-    this.hitStopTimer = 0;
     this.lastMusicSig = '';
 
     let alive = true;
@@ -1257,6 +1286,8 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private openBlessingDraft(): void {
+    const phase = this.run.phase;
+    if (phase === 'overworld' || phase === 'boss') this.blessingReturnPhase = phase;
     this.run.phase = 'blessing';
     this.clearBlessingOverlay();
     const { width, height } = this.scale;
@@ -1354,7 +1385,7 @@ export class PlayScene extends Phaser.Scene {
     this.run.blessings[id] = (this.run.blessings[id] ?? 0) + 1;
     this.kit.audio.sfx('newBest');
     this.clearBlessingOverlay();
-    this.run.phase = this.bossState ? 'boss' : 'overworld';
+    this.run.phase = this.blessingReturnPhase;
     this.popFloatingText(this.heroX, this.heroY - 58, this.kit.t(`blessing.${id}.name`), '#42f5ff', 26, this.run.phase === 'boss');
   }
 

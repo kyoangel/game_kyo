@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type Phaser from 'phaser';
-import { BLESSING_IDS, type BlessingId, type BossState, type MetaSave, type RunState } from '../games/chrono-blade/src/sim.ts';
+import { BLESSING_IDS, xpForLevel, type BlessingId, type BossState, type MetaSave, type RunState } from '../games/chrono-blade/src/sim.ts';
 import { exerciseHud } from './fixtures/chrono-controls.ts';
 import { slow } from './fixtures/slow.ts';
 
@@ -49,6 +49,8 @@ interface BladeScene {
   bossAiState: string;
   bossAiTimer: number;
   killEnemy(enemy: Enemy, isDash: boolean): void;
+  damageHero(damage: number): void;
+  spawnOrb(kind: 'gold' | 'xp', x: number, y: number, value: number): void;
   openBlessingDraft(): void;
 }
 
@@ -61,14 +63,27 @@ const enemyCount = 17;
 const metaKey = 'gk:chrono-blade:v1:chronoBlade:meta';
 const stepBudget = { timeout: slow(5000) };
 
+function waitForOverworld(page: Page) {
+  return page.waitForFunction(() => {
+    const gk = (window as BladeWindow).__gk;
+    return gk?.activeScenes.includes('Play') && gk.playScene.ready && gk.playScene.run.phase === 'overworld';
+  }, undefined, stepBudget);
+}
+
 async function startBlade(page: Page): Promise<void> {
   await page.goto('/chrono-blade/?lang=en');
   await page.waitForFunction(() => (window as BladeWindow).__gk?.activeScenes.includes('GKTitle'), undefined, stepBudget);
   await page.locator('canvas').click({ position: { x: 640, y: 353 } });
-  await page.waitForFunction(() => {
-    const gk = (window as BladeWindow).__gk;
-    return gk?.activeScenes.includes('Play') && gk.playScene.ready;
-  }, undefined, stepBudget);
+  await waitForOverworld(page);
+}
+
+async function enterBladeBoss(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const scene = (window as BladeWindow).__gk!.playScene;
+    scene.heroX = 1000;
+    scene.heroY = 210;
+  });
+  await expect.poll(async () => (await readBlade(page)).phase, stepBudget).toBe('boss');
 }
 
 function readBlade(page: Page) {
@@ -76,6 +91,7 @@ function readBlade(page: Page) {
     const { playScene: scene, gameplayPaused } = (window as BladeWindow).__gk!;
     return {
       phase: scene.run.phase,
+      level: scene.run.level,
       kills: scene.run.stats.kills,
       blessings: scene.run.blessings,
       alive: scene.enemies.filter((enemy) => enemy.alive).length,
@@ -271,12 +287,7 @@ test.describe('Chrono Blade combat and respawns', () => {
     test.setTimeout(slow(16000));
     await startBlade(page);
     await pickBlessings(page, ['thunder-dash', 'twin-echo']);
-    await page.evaluate(() => {
-      const scene = (window as BladeWindow).__gk!.playScene;
-      scene.heroX = 1000;
-      scene.heroY = 210;
-    });
-    await expect.poll(async () => (await readBlade(page)).phase, stepBudget).toBe('boss');
+    await enterBladeBoss(page);
 
     const beforeCleave = await aimAtTarget(page, 'auto', 'boss');
     await expect.poll(async () => (await readBlade(page)).bossHp, stepBudget).toBeLessThan(beforeCleave.hp);
@@ -315,5 +326,83 @@ test.describe('Chrono Blade combat and respawns', () => {
     const beforeCleave = await aimAtTarget(page, 'auto');
     await expect.poll(async () => (await readBlade(page)).enemyHp, stepBudget).toBeLessThan(beforeCleave.hp);
     expect(await page.evaluate((key) => localStorage.getItem(key), metaKey)).toBe(JSON.stringify(saved));
+  });
+});
+
+test.describe('Chrono Blade restarts after the boss', () => {
+  test.use({ viewport: { width: 1280, height: 720 } });
+
+  for (const route of ['pause menu', 'defeat results'] as const) {
+    test(`a meadow draft returns to combat after restarting from the ${route}`, async ({ page }) => {
+      test.setTimeout(slow(16000));
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await startBlade(page);
+      await enterBladeBoss(page);
+
+      if (route === 'pause menu') {
+        await page.keyboard.press('Escape');
+        await expect.poll(async () => (await readBlade(page)).gameplayPaused, stepBudget).toBe(true);
+      } else {
+        await page.evaluate(() => {
+          const scene = (window as BladeWindow).__gk!.playScene;
+          scene.damageHero(scene.run.hp);
+        });
+        await page.waitForFunction(() => (window as BladeWindow).__gk?.activeScenes.includes('GKGameOver'), undefined, stepBudget);
+      }
+      await page.keyboard.press('r');
+      await waitForOverworld(page);
+      expect((await readBlade(page)).alive).toBe(enemyCount);
+
+      // Enter the meadow shrine, then take the first card through the real input handler.
+      await page.evaluate(() => {
+        const scene = (window as BladeWindow).__gk!.playScene;
+        scene.heroX = 1580;
+        scene.heroY = 690;
+      });
+      await expect.poll(async () => (await readBlade(page)).phase, stepBudget).toBe('blessing');
+      await page.keyboard.press('1');
+      await expect.poll(async () => (await readBlade(page)).phase, stepBudget).toBe('overworld');
+      const afterDraft = await readBlade(page);
+      expect(afterDraft.bossHp).toBe(0);
+      expect(Object.keys(afterDraft.blessings)).toHaveLength(1);
+
+      await page.evaluate(() => {
+        const enemy = (window as BladeWindow).__gk!.playScene.enemies[0]!;
+        enemy.hp = enemy.maxHp = 1000;
+      });
+      const beforeAuto = await aimAtTarget(page, 'auto');
+      await expect.poll(async () => (await readBlade(page)).enemyHp, stepBudget).toBeLessThan(beforeAuto.hp);
+      await stopAutoCleave(page);
+      await waitSceneClock(page, 220);
+      const beforeDash = await aimAtTarget(page, 'dash');
+      await page.keyboard.press('Space');
+      await expect.poll(async () => (await readBlade(page)).enemyHp, stepBudget).toBeLessThan(beforeDash.hp);
+      expect((await readBlade(page)).swingCount).toBe(beforeDash.swingCount + 1);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test('a level-up draft in the boss arena returns to the boss fight', async ({ page }) => {
+    test.setTimeout(slow(12000));
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await startBlade(page);
+    await enterBladeBoss(page);
+    const bossHp = (await readBlade(page)).bossHp;
+
+    // Collect an orb through updateOrbs so the ordinary level-3 draft opens in the arena.
+    await page.evaluate((xp) => {
+      const scene = (window as BladeWindow).__gk!.playScene;
+      scene.spawnOrb('xp', scene.heroX, scene.heroY, xp);
+    }, xpForLevel(1) + xpForLevel(2));
+    await expect.poll(async () => (await readBlade(page)).phase, stepBudget).toBe('blessing');
+    expect((await readBlade(page)).level).toBe(3);
+    await page.keyboard.press('1');
+    await expect.poll(async () => (await readBlade(page)).phase, stepBudget).toBe('boss');
+    const afterDraft = await readBlade(page);
+    expect(afterDraft.bossHp).toBe(bossHp);
+    expect(Object.keys(afterDraft.blessings)).toHaveLength(1);
+    expect(errors).toEqual([]);
   });
 });
