@@ -9,6 +9,7 @@ export default defineConfig({
     timeout: 30_000,
   },
   use: {
+    locale: "zh-TW",
     baseURL: "http://localhost:5173/merge10/",
     // Adventure mode adds a start menu. The existing specs were written for the endless
     // board at "/", so every page starts with this dev-only key, which makes src/main.ts

@@ -373,10 +373,10 @@ test("Fix-Modal: clicking ❓ opens modal with all 4 powerup names", async ({ pa
   await page.goto("/");
   await page.locator("#hud-powerup-info").click();
   await expect(page.locator("#powerup-modal")).toBeVisible();
-  await expect(page.locator("#powerup-modal")).toContainText("Hammer");
-  await expect(page.locator("#powerup-modal")).toContainText("Shuffle");
-  await expect(page.locator("#powerup-modal")).toContainText("Add One");
-  await expect(page.locator("#powerup-modal")).toContainText("Bomb");
+  await expect(page.locator("#powerup-modal")).toContainText("敲除");
+  await expect(page.locator("#powerup-modal")).toContainText("洗牌");
+  await expect(page.locator("#powerup-modal")).toContainText("加一");
+  await expect(page.locator("#powerup-modal")).toContainText("炸彈");
 });
 
 test("Fix-Modal: clicking overlay closes modal", async ({ page }) => {

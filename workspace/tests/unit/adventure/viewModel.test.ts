@@ -154,7 +154,7 @@ describe("offerView / offerTitle", () => {
   it("titles the modal by phase and boss-ness", () => {
     expect(offerTitle({ ...runInBattle(gridWith([])), phase: "relicPick", battle: null })).toBe("選擇一個起始遺物");
     expect(offerTitle({ ...runInBattle(gridWith([])), phase: "reward" })).toBe("戰鬥勝利！選擇一個獎勵");
-    expect(offerTitle({ ...runInBattle(gridWith([]), {}, {}, 2), phase: "reward" })).toBe("Boss 討伐！選擇一個遺物");
+    expect(offerTitle({ ...runInBattle(gridWith([]), {}, {}, 2), phase: "reward" })).toBe("首領討伐！選擇一個遺物");
   });
 });
 

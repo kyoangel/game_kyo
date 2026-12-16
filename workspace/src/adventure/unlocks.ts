@@ -4,6 +4,7 @@
  * contract); the storage key is its own too. Each trophy unlocks exactly one
  * of the six non-starter relics.
  */
+import { t } from "../i18n";
 import { STARTER_RELIC_IDS } from "./relics";
 import type { KeyValueStore } from "./storage";
 
@@ -28,23 +29,23 @@ interface TrophyRule extends AdventureTrophyDef {
 }
 
 const RULES: readonly TrophyRule[] = [
-  { id: "adv_treeKing", name: "森林征服者", icon: "🌳", relicId: "forestHeart",
-    description: "擊敗三角樹王",
+  { id: "adv_treeKing", name: t("treeKingTrophy"), icon: "🌳", relicId: "forestHeart",
+    description: t("treeKingTrophyDesc"),
     check: (e) => e.type === "battleWon" && e.enemyId === "treeKing" },
-  { id: "adv_iceQueen", name: "冰窟征服者", icon: "❄️", relicId: "iceShard",
-    description: "擊敗六角冰后",
+  { id: "adv_iceQueen", name: t("iceQueenTrophy"), icon: "❄️", relicId: "iceShard",
+    description: t("iceQueenTrophyDesc"),
     check: (e) => e.type === "battleWon" && e.enemyId === "iceQueen" },
-  { id: "adv_clear", name: "歸零者", icon: "👑", relicId: "voidEye",
-    description: "首次通關（擊敗零之魔王）",
+  { id: "adv_clear", name: t("clearTrophy"), icon: "👑", relicId: "voidEye",
+    description: t("clearTrophyDesc"),
     check: (e) => e.type === "runWon" },
-  { id: "adv_overload3", name: "暴走大師", icon: "🔥", relicId: "surgeConduit",
-    description: "單場戰鬥觸發 3 次魔力暴走並獲勝",
+  { id: "adv_overload3", name: t("surgeTrophy"), icon: "🔥", relicId: "surgeConduit",
+    description: t("surgeTrophyDesc"),
     check: (e) => e.type === "battleWon" && e.overloads >= 3 },
-  { id: "adv_chain3", name: "連鎖法師", icon: "⚡", relicId: "inlayHammer",
-    description: "單次滑動消除 3 對以上並贏得該場戰鬥",
+  { id: "adv_chain3", name: t("chainTrophy"), icon: "⚡", relicId: "inlayHammer",
+    description: t("chainTrophyDesc"),
     check: (e) => e.type === "battleWon" && e.maxChain >= 3 },
-  { id: "adv_stones6", name: "碎石工", icon: "🪨", relicId: "magmaCore",
-    description: "單場戰鬥碎掉 6 塊石塊並獲勝",
+  { id: "adv_stones6", name: t("stonesTrophy"), icon: "🪨", relicId: "magmaCore",
+    description: t("stonesTrophyDesc"),
     check: (e) => e.type === "battleWon" && e.stonesBroken >= 6 },
 ];
 

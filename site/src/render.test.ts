@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import type { GameManifest } from '../../packages/game-kit/src/manifest.ts';
 import { buildSearchIndex, escapeHtml, renderGamePage, renderLobby, SUPPORT_URL, type LegacyGame } from './render.ts';
 
@@ -36,11 +37,18 @@ it('indexes bilingual public names, legacy links and published paths', () => {
   ]);
 });
 
+it('only lists Math Merge 10 among legacy games in the lobby and search index', () => {
+  const published: LegacyGame[] = JSON.parse(readFileSync(new URL('../legacy-games.json', import.meta.url), 'utf8'));
+  expect(published.map((entry) => entry.href)).toEqual(['./merge10/']);
+  expect(renderLobby([], published, opts)).toContain('href="./merge10/"');
+  expect(buildSearchIndex([], published, opts, '2026-12-12').items.map((item) => item.url))
+    .toEqual(['https://example.test/root/merge10/']);
+});
+
 describe('renderLobby', () => {
   const html = renderLobby([game()], legacy, opts);
   it('links each game with a relative URL and cover', () => {
     expect(html).toContain('href="./neon-rush/"');
-    expect(html).toContain('data-path="neon-rush"');
     expect(html).not.toContain('href="./dodge-drop/"');
     expect(html).toContain('src="./neon-rush/game/cover.svg"');
     expect(html).toContain('data-slug="dodge-drop"');
@@ -60,7 +68,8 @@ describe('renderLobby', () => {
     expect(timed).toContain("Math.floor(n/60)");
   });
   it('game links follow the language switch with ?lang=', () => {
-    expect(html).toContain("'/?lang='+l");
+    expect(html).toContain("querySelectorAll('a.card')");
+    expect(html).toContain("'?lang='+l");
     expect(html).toContain('gkLinks(l)');
   });
   it('puts Harbor Handoff alone in a Casual Simulation section after Action', () => {
@@ -96,9 +105,7 @@ describe('KYMI STUDIO branding', () => {
   it('shows the other-language name on each card', () => {
     expect(html).toContain('<p class="alt-name"><span lang="en" data-l="en">閃避落塊</span>');
   });
-  it('game link toggle uses data-path so published folders follow the language switch', () => {
-    expect(html).toContain("a.getAttribute('data-path')");
-  });
+
 });
 
 describe('renderGamePage', () => {

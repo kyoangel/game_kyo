@@ -1,8 +1,9 @@
 /**
  * Adventure-mode enemy data (spec 5.1 / 5.2). Pure data, no logic: every HP,
  * action cycle and countdown number lives here so balance passes only touch
- * this file. All numbers are first-draft tuning values (spec 3.2: "初稿").
+ * this file. All numbers are first-draft tuning values (spec 3.2).
  */
+import { t } from "../i18n";
 
 export type IntentKind = "attack" | "rockfall" | "freeze" | "shield" | "scramble" | "zero";
 
@@ -56,25 +57,25 @@ function slot(kind: IntentKind, amount: number, countdown: number): IntentSlot {
 /** The 9 enemies in run order (3 zones x normal, normal, boss), spec 6. */
 export const ENEMIES: readonly EnemyDef[] = [
   // Forest
-  { id: "slime", name: "圓史萊姆", zone: "forest", boss: false, maxHp: 40, shape: "circle", color: "#86efac",
+  { id: "slime", name: t("enemySlime"), zone: "forest", boss: false, maxHp: 40, shape: "circle", color: "#86efac",
     cycle: [slot("attack", 1, 4)] },
-  { id: "stoneGolem", name: "方塊石像", zone: "forest", boss: false, maxHp: 50, shape: "square", color: "#a16207",
+  { id: "stoneGolem", name: t("enemyStoneGolem"), zone: "forest", boss: false, maxHp: 50, shape: "square", color: "#a16207",
     cycle: [slot("rockfall", 2, 4)] },
-  { id: "treeKing", name: "三角樹王", zone: "forest", boss: true, maxHp: 150, shape: "triangle", color: "#15803d",
+  { id: "treeKing", name: t("enemyTreeKing"), zone: "forest", boss: true, maxHp: 150, shape: "triangle", color: "#15803d",
     cycle: [slot("attack", 2, 5), slot("rockfall", 3, 5)] },
   // Ice cave
-  { id: "snowSprite", name: "雪花精", zone: "ice", boss: false, maxHp: 55, shape: "snowflake", color: "#bae6fd",
+  { id: "snowSprite", name: t("enemySnowSprite"), zone: "ice", boss: false, maxHp: 55, shape: "snowflake", color: "#bae6fd",
     cycle: [slot("freeze", 1, 3)] },
-  { id: "crystalGuard", name: "菱晶盾衛", zone: "ice", boss: false, maxHp: 60, shape: "diamond", color: "#67e8f9",
+  { id: "crystalGuard", name: t("enemyCrystalGuard"), zone: "ice", boss: false, maxHp: 60, shape: "diamond", color: "#67e8f9",
     cycle: [slot("shield", 10, 5)] },
-  { id: "iceQueen", name: "六角冰后", zone: "ice", boss: true, maxHp: 180, shape: "hexagon", color: "#38bdf8",
+  { id: "iceQueen", name: t("enemyIceQueen"), zone: "ice", boss: true, maxHp: 180, shape: "hexagon", color: "#38bdf8",
     cycle: [slot("freeze", 1, 4), slot("shield", 15, 5)] },
   // Demon tower
-  { id: "spiralMage", name: "螺旋術士", zone: "tower", boss: false, maxHp: 65, shape: "spiral", color: "#c084fc",
+  { id: "spiralMage", name: t("enemySpiralMage"), zone: "tower", boss: false, maxHp: 65, shape: "spiral", color: "#c084fc",
     cycle: [slot("scramble", 1, 3)] },
-  { id: "shadowBlock", name: "暗影方陣", zone: "tower", boss: false, maxHp: 80, shape: "shadowSquare", color: "#475569",
+  { id: "shadowBlock", name: t("enemyShadowBlock"), zone: "tower", boss: false, maxHp: 80, shape: "shadowSquare", color: "#475569",
     cycle: [slot("attack", 2, 4), slot("freeze", 1, 3), slot("rockfall", 2, 4), slot("shield", 8, 4)] },
-  { id: "zeroLord", name: "零之魔王", zone: "tower", boss: true, maxHp: 250, shape: "ring", color: "#f43f5e",
+  { id: "zeroLord", name: t("enemyZeroLord"), zone: "tower", boss: true, maxHp: 250, shape: "ring", color: "#f43f5e",
     cycle: [slot("attack", 3, 5), slot("zero", 2, 4), slot("rockfall", 2, 4), slot("scramble", 1, 3), slot("shield", 15, 5)] },
 ];
 

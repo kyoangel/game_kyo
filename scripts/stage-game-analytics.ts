@@ -5,7 +5,7 @@ import { analyticsHead } from '../site/src/analytics.ts';
 
 const publicDir = process.argv[2];
 if (!publicDir) throw new Error('需要部署目錄');
-for (const path of ['404.html', 'merge10/index.html', 'merge10x/index.html', 'pixel-squad/index.html']) {
+for (const path of ['404.html', 'merge10/index.html']) {
   const file = join(publicDir, path);
   if (path === '404.html' && !existsSync(file)) continue;
   const html = readFileSync(file, 'utf8').replace(/<!-- ga:start -->[\s\S]*?<!-- ga:end -->\n?/g, '');

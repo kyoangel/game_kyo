@@ -8,6 +8,7 @@
  * Relics plug in through `BattleHooks` (all optional, default no-op); nothing in
  * this file knows about individual relics.
  */
+import { t } from "../i18n";
 import {
   COMPLEMENT_BIAS,
   STONE,
@@ -51,7 +52,7 @@ export const PAIR_MANA = 1;
 export const BASE_CHAIN_MULTIPLIER = 1.5;
 export const OVERLOAD_HP_LOSS = 2;
 
-// ── spells (spec 4.2; upgrades: spec 6, "初版 4 個法術各 1 級強化") ───────────
+// ── spells (spec 4.2 and spec 6) ───────────
 
 /** Spell ids are the powerup ids, so the pure effects in powerups.ts are shared. */
 export type SpellId = PowerupId;
@@ -65,10 +66,10 @@ export interface SpellDef {
 }
 
 export const SPELLS: Record<SpellId, SpellDef> = {
-  hammer: { name: "碎石", cost: 2, upgradedCost: 1 },
-  addOne: { name: "增幅", cost: 2, upgradedCost: 1 },
-  bomb: { name: "爆裂", cost: 4, upgradedCost: 3 },
-  shuffle: { name: "洗牌", cost: 3, upgradedCost: 2 },
+  hammer: { name: t("hammer"), cost: 2, upgradedCost: 1 },
+  addOne: { name: t("addOne"), cost: 2, upgradedCost: 1 },
+  bomb: { name: t("bomb"), cost: 4, upgradedCost: 3 },
+  shuffle: { name: t("shuffle"), cost: 3, upgradedCost: 2 },
 };
 
 export type SpellUpgrades = Record<SpellId, boolean>;
@@ -154,7 +155,7 @@ export interface HookEffect {
 }
 
 export interface OverloadResponse extends HookEffect {
-  /** True = the hero does not lose the usual 2 HP (暴走之心). */
+  /** True = the hero does not lose the usual 2 HP (Surge Heart). */
   cancelHpLoss?: boolean;
 }
 
@@ -172,7 +173,7 @@ export interface BattleHooks {
   /** Final mana cost of a spell (base cost already reflects the upgrade). Default: unchanged. */
   spellCost(state: BattleState, spell: SpellId, baseCost: number): number;
   onBattleStart(state: BattleState): HookEffect | void;
-  /** After the damage/mana of a pair group is applied. A 9 hit by 增幅 counts as 1 pair, chain false. */
+  /** After the damage/mana of a pair group is applied. A 9 hit by Add One counts as 1 pair, chain false. */
   onPairCleared(state: BattleState, info: PairInfo): HookEffect | void;
   /** `cells` were just broken (pair adjacency, or a spell that removed stones). */
   onStoneBroken(state: BattleState, cells: CellPosition[], cause: StoneBreakCause): HookEffect | void;
@@ -482,7 +483,7 @@ export function shouldOverload(state: BattleState, hooks: BattleHooksInput = {})
 }
 
 /**
- * 魔力暴走: the hero loses 2 HP (unless a hook cancels it), floor(occupied / 2)
+ * Surge: the hero loses 2 HP (unless a hook cancels it), floor(occupied / 2)
  * random occupied cells are cleared (freezes ignored), and the `onOverload`
  * hook effect is applied. `tickEnemy` is true when the overload is not already
  * part of a turn that ran the enemy phase (spell cast, safety-net swipe), so the

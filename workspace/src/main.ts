@@ -7,7 +7,14 @@ import { seededRngFromSearch } from "./adventure/rng";
 import { createAdventureView } from "./adventure/view";
 import { installParentalGate } from "./parentalGate";
 
+import { localizePage } from "./i18n";
+import { installIosHint, installNativeControls, installOfflineWorker } from "./host";
+
+localizePage();
 installParentalGate();
+installNativeControls();
+installIosHint();
+installOfflineWorker();
 
 const dev = import.meta.env.DEV;
 
@@ -29,3 +36,4 @@ installFlow(() => {
   if (getScreen() === "adventure") adventure.startNew();
   else restartEndless();
 }, devStart === null);
+document.body.removeAttribute("data-localizing");

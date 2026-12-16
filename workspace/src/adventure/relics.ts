@@ -5,6 +5,7 @@
  * Six relics are in the opening pool (`starter: true`); the other six are
  * unlocked one-to-one by adventure trophies (see unlocks.ts).
  */
+import { t } from "../i18n";
 import { COMPLEMENT_BIAS, type SpawnStrategy } from "../grid";
 import {
   BASE_CHAIN_MULTIPLIER,
@@ -29,48 +30,48 @@ export interface RelicDef {
 
 export const RELICS: readonly RelicDef[] = [
   // ── opening pool (spec 7) ──
-  { id: "manaCrystal", name: "魔力水晶", icon: "💎", starter: true,
-    description: "每場戰鬥開始時魔力 +2",
+  { id: "manaCrystal", name: t("manaCrystalName"), icon: "💎", starter: true,
+    description: t("manaCrystalDesc"),
     hooks: { onBattleStart: () => ({ mana: 2 }) } },
-  { id: "chainRing", name: "連鎖之戒", icon: "💍", starter: true,
-    description: "連鎖倍率由 ×1.5 變為 ×2",
+  { id: "chainRing", name: t("chainRingName"), icon: "💍", starter: true,
+    description: t("chainRingDesc"),
     hooks: { chainMultiplier: () => 2 } },
-  { id: "lifeStaff", name: "生命之杖", icon: "🪄", starter: true,
-    description: "每場戰鬥勝利後回 2 血",
+  { id: "lifeStaff", name: t("lifeStaffName"), icon: "🪄", starter: true,
+    description: t("lifeStaffDesc"),
     hooks: { onBattleEnd: (_state, result) => (result === "victory" ? { heroHp: 2 } : undefined) } },
-  { id: "surgeHeart", name: "暴走之心", icon: "🔥", starter: true,
-    description: "魔力暴走時不扣血，改為對敵人造成 20 傷害",
+  { id: "surgeHeart", name: t("surgeHeartName"), icon: "🔥", starter: true,
+    description: t("surgeHeartDesc"),
     hooks: { onOverload: () => ({ cancelHpLoss: true, enemyDamage: 20 }) } },
-  { id: "complementCharm", name: "補數護符", icon: "🧿", starter: true,
-    description: "預防層在任何空格數下都有 30% 機率生效",
+  { id: "complementCharm", name: t("complementCharmName"), icon: "🧿", starter: true,
+    description: t("complementCharmDesc"),
     hooks: { spawnStrategy: () => ({ emptyThreshold: 4, probability: 0.5, baseProbability: 0.3 }) } },
-  { id: "masonGloves", name: "石匠手套", icon: "🧤", starter: true,
-    description: "每碎一塊石塊，對敵人造成 5 傷害",
+  { id: "masonGloves", name: t("masonGlovesName"), icon: "🧤", starter: true,
+    description: t("masonGlovesDesc"),
     hooks: { onStoneBroken: (_state, cells) => ({ enemyDamage: 5 * cells.length }) } },
 
   // ── unlocked by adventure trophies ──
-  { id: "forestHeart", name: "森林之心", icon: "🌳", starter: false,
-    description: "每場戰鬥第一次消除時回 1 血",
+  { id: "forestHeart", name: t("forestHeartName"), icon: "🌳", starter: false,
+    description: t("forestHeartDesc"),
     hooks: {
       onPairCleared: (state) =>
         state.relicData?.forestHeartUsed ? undefined : { heroHp: 1, relicData: { forestHeartUsed: 1 } },
     } },
-  { id: "iceShard", name: "冰晶棱鏡", icon: "🔷", starter: false,
-    description: "每消除一對，額外對敵人造成 2 傷害",
+  { id: "iceShard", name: t("iceShardName"), icon: "🔷", starter: false,
+    description: t("iceShardDesc"),
     hooks: { onPairCleared: (_state, info) => ({ enemyDamage: 2 * info.count }) } },
-  { id: "voidEye", name: "虛無之眼", icon: "👁️", starter: false,
-    description: "連鎖倍率變為 ×2.5（與連鎖之戒不疊加，取較高者）",
+  { id: "voidEye", name: t("voidEyeName"), icon: "👁️", starter: false,
+    description: t("voidEyeDesc"),
     hooks: { chainMultiplier: () => 2.5 } },
-  { id: "surgeConduit", name: "暴走導管", icon: "🔌", starter: false,
-    description: "魔力暴走時魔力 +3",
+  { id: "surgeConduit", name: t("surgeConduitName"), icon: "🔌", starter: false,
+    description: t("surgeConduitDesc"),
     hooks: { onOverload: () => ({ mana: 3 }) } },
-  { id: "inlayHammer", name: "鑲嵌鎚", icon: "🔨", starter: false,
-    description: "碎石與增幅的魔力消耗 -1",
+  { id: "inlayHammer", name: t("inlayHammerName"), icon: "🔨", starter: false,
+    description: t("inlayHammerDesc"),
     hooks: {
       spellCost: (_state, spell, baseCost) => (spell === "hammer" || spell === "addOne" ? baseCost - 1 : baseCost),
     } },
-  { id: "magmaCore", name: "熔岩核心", icon: "🌋", starter: false,
-    description: "每碎一塊石塊，魔力 +1",
+  { id: "magmaCore", name: t("magmaCoreName"), icon: "🌋", starter: false,
+    description: t("magmaCoreDesc"),
     hooks: { onStoneBroken: (_state, cells) => ({ mana: cells.length }) } },
 ];
 

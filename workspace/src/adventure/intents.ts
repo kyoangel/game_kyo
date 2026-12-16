@@ -1,5 +1,5 @@
 /**
- * The enemy intents (spec 5.1) and the zero-lord's 歸零 as pure functions.
+ * The enemy intents (spec 5.1) and the zero-lord's Zero as pure functions.
  * Each takes an `IntentBoard` (the slice of battle state an intent may touch)
  * and returns a new board plus an `IntentEffect` describing what happened, for
  * the view layer's events. Randomness is an injected `Rng`; inputs are never mutated.
@@ -194,7 +194,7 @@ export function resolveScramble(board: IntentBoard, count: number, rng: Rng): In
   return { board: { ...board, grid }, effect: { kind: "scramble", changed } };
 }
 
-/** ⭕ 歸零 (zero lord only): `count` random 1-9 tiles become 0, which can never pair with 1-9. */
+/** ⭕ Zero (zero lord only): `count` random 1-9 tiles become 0, which can never pair with 1-9. */
 export function resolveZero(board: IntentBoard, count: number, rng: Rng): IntentResolution {
   const candidates = cellsWhere(board.grid, (cell) => cell !== null && cell >= 1 && cell <= 9);
   const zeroed = pickDistinct(candidates, count, rng);

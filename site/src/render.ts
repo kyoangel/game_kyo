@@ -8,21 +8,18 @@ export interface LegacyGame {
   icon: string;
   title: Record<string, string>;
   description: Record<string, string>;
-  category: 'puzzle' | 'strategy';
+  category: 'puzzle';
   tags: Tag[];
   recordKeys: string[];
-  recordFormat?: 'stars';
 }
 
 type Category = 'action' | 'casualSim' | LegacyGame['category'];
-type Tag = 'touch' | 'advanced' | 'endless' | 'bosses' | 'upgrades' | 'turnBased' | 'twoBoards';
-type RecordFormat = ScoreFormat | 'stars';
+type Tag = 'touch' | 'advanced' | 'endless' | 'bosses' | 'upgrades';
 
 const CATEGORIES = {
   action: { en: 'Action', 'zh-TW': '動作' },
   casualSim: { en: 'Casual Simulation', 'zh-TW': '休閒模擬' },
   puzzle: { en: 'Puzzle', 'zh-TW': '益智' },
-  strategy: { en: 'Strategy', 'zh-TW': '策略' },
 } satisfies Record<Category, Record<string, string>>;
 
 const TAGS = {
@@ -31,8 +28,6 @@ const TAGS = {
   endless: { en: 'Endless mode', 'zh-TW': '無盡模式' },
   bosses: { en: 'Boss fights', 'zh-TW': '首領戰' },
   upgrades: { en: 'Upgrades', 'zh-TW': '可強化' },
-  turnBased: { en: 'Turn-based', 'zh-TW': '回合制' },
-  twoBoards: { en: 'Two board sizes', 'zh-TW': '兩種盤面' },
 } satisfies Record<Tag, Record<string, string>>;
 
 /** Lobby copy, tags and section for native games; games not listed here go to Action. */
@@ -90,7 +85,6 @@ const UI: Record<string, Record<string, string>> = {
   best: { en: 'Best', 'zh-TW': '最高分' },
   bestTime: { en: 'Best time', 'zh-TW': '最佳時間' },
   bestProgress: { en: 'Best progress', 'zh-TW': '最佳進度' },
-  bestStars: { en: 'Best stars', 'zh-TW': '最多星星' },
   startHere: { en: 'Start here', 'zh-TW': '新手先玩這款' },
   howTo: { en: 'How to play', 'zh-TW': '玩法' },
   back: { en: '← All games', 'zh-TW': '← 回遊戲大廳' },
@@ -120,7 +114,7 @@ const LANG_BOOT =
 
 const LANG_TOGGLE =
   // Game links carry the chosen language (?lang=) so the choice survives sharing and any stale storage.
-  "function gkLinks(l){document.querySelectorAll('a.card[data-slug]').forEach(function(a){a.href='./'+(a.getAttribute('data-path')||a.getAttribute('data-slug'))+'/?lang='+l;});}" +
+  "function gkLinks(l){document.querySelectorAll('a.card').forEach(function(a){a.href=a.getAttribute('href').split('?')[0]+'?lang='+l;});}" +
   "gkLinks(document.documentElement.getAttribute('data-lang')||'en');" +
   "document.querySelectorAll('[data-set-lang]').forEach(function(b){b.addEventListener('click',function(){" +
   "var l=b.getAttribute('data-set-lang');document.documentElement.setAttribute('data-lang',l);document.documentElement.lang=l;gkLinks(l);" +
@@ -134,13 +128,6 @@ const LOBBY_SCRIPT = `
     var values = JSON.parse(record.dataset.recordKeys).map(function (key) {
       try {
         var raw = localStorage.getItem(key);
-        if (format === 'stars') {
-          var ratings = JSON.parse(raw)?.bestStarRatings;
-          if (!ratings || typeof ratings !== 'object' || Array.isArray(ratings)) return 0;
-          return Object.values(ratings).reduce(function (sum, value) {
-            return sum + (Number.isInteger(value) && value >= 1 && value <= 3 ? value : 0);
-          }, 0);
-        }
         var value = Number(raw);
         return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
       } catch (_) { return 0; }
@@ -271,8 +258,8 @@ function altName(title: Record<string, string>): string {
   return `<p class="alt-name">${bilingual({ en: zh, 'zh-TW': en })}</p>`;
 }
 
-function recordLine(keys: string[], format: RecordFormat, legacy = false, bestLabelKey?: string): string {
-  const label = { points: UI.best, time: UI.bestTime, progress: UI.bestProgress, stars: UI.bestStars }[format]!;
+function recordLine(keys: string[], format: ScoreFormat, legacy = false, bestLabelKey?: string): string {
+  const label = { points: UI.best, time: UI.bestTime, progress: UI.bestProgress }[format]!;
   const values = LANGS.map((lang) => `<b lang="${lang}" data-l="${lang}"></b>`).join('');
   const extra = bestLabelKey ? ` data-best-label-key="${escapeHtml(bestLabelKey)}"` : '';
   return `<p class="best" hidden data-record-format="${format}" data-record-keys="${escapeHtml(JSON.stringify(keys))}" data-legacy="${legacy}"${extra}>${bilingual(label)} · ${values}</p>`;
@@ -299,7 +286,7 @@ function gameCard(g: GameManifest, opts: RenderOptions): string {
   const listing = NATIVE_GAMES[g.slug];
   const tags: Tag[] = [...(listing?.tags ?? [])];
   if (g.controls.includes('touch')) tags.unshift('touch');
-  return `<a class="card" data-ga-event="game_click" data-ga-name="${escapeHtml(pick(g.title, 'zh-TW'))}" href="./${path}/" data-slug="${g.slug}" data-path="${path}" data-best="${key}">
+  return `<a class="card" data-ga-event="game_click" data-ga-name="${escapeHtml(pick(g.title, 'zh-TW'))}" href="./${path}/" data-slug="${g.slug}" data-best="${key}">
 <img src="./${path}/game/${escapeHtml(g.cover)}" alt="" loading="lazy" width="320" height="180">
 ${cardText({ title: g.title, description: listing?.copy ?? g.description }, tags, record, g.slug === RECOMMENDED)}
 </a>`;
@@ -308,7 +295,7 @@ ${cardText({ title: g.title, description: listing?.copy ?? g.description }, tags
 function legacyCard(g: LegacyGame): string {
   return `<a class="card legacy" data-ga-event="game_click" data-ga-name="${escapeHtml(pick(g.title, 'zh-TW'))}" href="${escapeHtml(g.href)}">
 <div class="icon" aria-hidden="true">${escapeHtml(g.icon)}</div>
-${cardText(g, g.tags, recordLine(g.recordKeys, g.recordFormat ?? 'points', true))}
+${cardText(g, g.tags, recordLine(g.recordKeys, 'points', true))}
 </a>`;
 }
 
@@ -338,7 +325,6 @@ export function renderLobby(games: GameManifest[], legacy: LegacyGame[], opts: R
     action: [],
     casualSim: [],
     puzzle: [],
-    strategy: [],
   };
   const native = [...games].sort((a, b) => Number(b.slug === RECOMMENDED) - Number(a.slug === RECOMMENDED));
   for (const game of native) cards[NATIVE_GAMES[game.slug]?.category ?? 'action'].push(gameCard(game, opts));

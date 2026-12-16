@@ -1,6 +1,6 @@
 /**
- * The start menu (spec 2): 冒險 (default) / 繼續冒險 (only when a valid save
- * exists) / 修練 (the unchanged endless mode) / 冒險獎盃. Also owns switching
+ * The start menu (spec 2): Adventure (default) / Continue Adventure (only when a valid save
+ * exists) / Training (endless mode) / Adventure Trophies. Also owns switching
  * between the three screens through `setScreen`.
  */
 import { setScreen } from "../mode";

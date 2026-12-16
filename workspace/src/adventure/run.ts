@@ -31,7 +31,7 @@ import type { AdventureTrophyEvent } from "./unlocks";
 /** Enemy ids in fight order: forest, ice cave, demon tower; normal, normal, boss. */
 export const BATTLE_ORDER: readonly string[] = ENEMIES.map((enemy) => enemy.id);
 export const TOTAL_BATTLES = BATTLE_ORDER.length;
-/** Heal offered by the "回 3 血" reward. */
+/** Heal offered by the "Restore 3 HP" reward. */
 export const HEAL_OPTION_AMOUNT = 3;
 export const OPENING_RELIC_CHOICES = 3;
 export const BOSS_RELIC_CHOICES = 3;
@@ -106,7 +106,7 @@ export function createRun(rng: Rng, pool: readonly string[]): RunState {
 
 /**
  * Offers after a win. Normal fight: one random unowned relic, one random
- * not-yet-upgraded spell, and "回 3 血" (missing kinds are skipped, the heal
+ * not-yet-upgraded spell, and "Restore 3 HP" (missing kinds are skipped, the heal
  * is always there). Boss: up to three different unowned relics; if none are
  * left it falls back to the normal offers. rng order: relics, then the spell.
  */

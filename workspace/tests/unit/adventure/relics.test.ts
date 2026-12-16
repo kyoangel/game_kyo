@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { en } from "../../../src/i18n/en";
 import { STONE } from "../../../src/grid";
 import { applyTurn, castSpell, createBattle, spellCost, type BattleState } from "../../../src/adventure/battle";
 import {
@@ -78,6 +79,14 @@ describe("mergeRelicHooks: the composer", () => {
       probability: 0.5,
       baseProbability: 0,
     });
+  });
+
+  it("describes the Pair Charm's minimum complement probability in English", () => {
+    const strategy = mergeRelicHooks(["complementCharm"]).spawnStrategy(fresh());
+    const percent = (strategy.baseProbability ?? 0) * 100;
+    expect(en.complementCharmDesc).toBe(
+      `New tiles have at least a ${percent}% chance to help make a pair, even with plenty of open spaces`,
+    );
   });
 
   it("spell cost deltas add up and never go below 0", () => {

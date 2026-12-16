@@ -1,8 +1,9 @@
 /**
  * Pure helpers for the adventure screen: text, icons, sizes and swipe maths.
  * No DOM, no Canvas, so all of it is unit-tested; `view.ts` only wires these
- * into elements. All player-facing text is Traditional Chinese.
+ * into elements. Text comes from the active dictionary.
  */
+import { t } from "../i18n";
 import { canMove, type Direction } from "../grid";
 import {
   SPELLS,
@@ -56,16 +57,16 @@ export function boardPixelSize(viewportWidth: number, viewportHeight: number): n
   return Math.max(ADV_BOARD_MIN, Math.floor(size));
 }
 
-export const ZONE_NAMES: Record<Zone, string> = { forest: "森林", ice: "冰窟", tower: "魔王塔" };
+export const ZONE_NAMES: Record<Zone, string> = { forest: t("forest"), ice: t("ice"), tower: t("tower") };
 export const SPELL_ICONS: Record<SpellId, string> = { hammer: "🔨", addOne: "➕", bomb: "💣", shuffle: "🔀" };
 export const SPELL_HELP: Record<SpellId, string> = {
-  hammer: "點一格打碎（數字、石塊、0 都可以）",
-  addOne: "點一格數字 +1（9 直接消除，算一對）",
-  bomb: "點一格，清除它和上下左右共 5 格",
-  shuffle: "重新排列盤面上的格子（冰凍格不動）",
+  hammer: t("hammerHelp"),
+  addOne: t("addOneHelp"),
+  bomb: t("bombHelp"),
+  shuffle: t("shuffleHelp"),
 };
 
-/** "森林 1/3": zone name and the fight's place within the zone. */
+/** "Forest 1/3": zone name and the fight's place within the zone. */
 export function stageLabel(battleIndex: number): string {
   const enemy = ENEMIES[battleIndex];
   return `${ZONE_NAMES[enemy.zone]} ${(battleIndex % 3) + 1}/3`;
@@ -88,17 +89,17 @@ export function progressPips(run: RunState): Pip[] {
 export function intentView(intent: Intent): { icon: string; text: string } {
   switch (intent.kind) {
     case "attack":
-      return { icon: "⚔", text: `攻擊 ${intent.amount}` };
+      return { icon: "⚔", text: t("intentAttack", { n: intent.amount }) };
     case "rockfall":
-      return { icon: "🪨", text: `落石 ${intent.amount}` };
+      return { icon: "🪨", text: t("intentRockfall", { n: intent.amount }) };
     case "freeze":
-      return { icon: "❄", text: intent.amount > 1 ? `冰凍 ×${intent.amount}` : "冰凍" };
+      return { icon: "❄", text: intent.amount > 1 ? t("intentFreezeMany", { n: intent.amount }) : t("intentFreeze") };
     case "shield":
-      return { icon: "🛡", text: `護盾 ${intent.amount}` };
+      return { icon: "🛡", text: t("intentShield", { n: intent.amount }) };
     case "scramble":
-      return { icon: "🌀", text: "擾亂" };
+      return { icon: "🌀", text: t("intentScramble") };
     case "zero":
-      return { icon: "⭕", text: "歸零" };
+      return { icon: "⭕", text: t("intentZero") };
   }
 }
 
@@ -106,38 +107,38 @@ export function intentView(intent: Intent): { icon: string; text: string } {
 export function describeEvent(event: BattleEvent): string | null {
   switch (event.type) {
     case "pairCleared":
-      if (event.source === "addOne") return "增幅消除 1 對";
-      return event.chain ? `連鎖！消除 ${event.count} 對，每對 ${event.damagePerPair} 傷害` : `消除 ${event.count} 對`;
+      if (event.source === "addOne") return t("logAddOne");
+      return event.chain ? t("logChain", { n: event.count, damage: event.damagePerPair }) : t(event.count === 1 ? "logPairsOne" : "logPairs", { n: event.count });
     case "stoneBroken":
-      return "石塊碎裂";
+      return t("logStone");
     case "thawed":
-      return event.cause === "expired" ? "冰凍解除" : null;
+      return event.cause === "expired" ? t("logThawed") : null;
     case "intentFired": {
       const effect = event.effect;
       switch (effect.kind) {
         case "attack":
-          return `敵人攻擊！-${effect.damage} 血`;
+          return t("logAttack", { n: effect.damage });
         case "rockfall":
-          return `落石！${effect.placed.length} 塊石頭掉落`;
+          return t(effect.placed.length === 1 ? "logRockfallOne" : "logRockfall", { n: effect.placed.length });
         case "freeze":
-          return `冰凍！${effect.frozen.length} 格被凍住`;
+          return t(effect.frozen.length === 1 ? "logFreezeOne" : "logFreeze", { n: effect.frozen.length });
         case "shield":
-          return `敵人獲得 ${effect.gained} 點護盾`;
+          return t("logShield", { n: effect.gained });
         case "scramble":
-          return `擾亂！${effect.changed.length} 格數字改變`;
+          return t(effect.changed.length === 1 ? "logScrambleOne" : "logScramble", { n: effect.changed.length });
         case "zero":
-          return `歸零！${effect.zeroed.length} 格變成 0`;
+          return t(effect.zeroed.length === 1 ? "logZeroOne" : "logZero", { n: effect.zeroed.length });
       }
       return null;
     }
     case "spellCast":
-      return `施放${SPELLS[event.spell].name}`;
+      return t("logCast", { spell: SPELLS[event.spell].name });
     case "overload":
       return event.hpLost > 0
-        ? `魔力暴走！-${event.hpLost} 血，清除 ${event.cleared.length} 格`
-        : `魔力暴走！清除 ${event.cleared.length} 格`;
+        ? t(event.cleared.length === 1 ? "logSurgeHurtOne" : "logSurgeHurt", { hp: event.hpLost, n: event.cleared.length })
+        : t(event.cleared.length === 1 ? "logSurgeOne" : "logSurge", { n: event.cleared.length });
     case "battleEnded":
-      return event.result === "victory" ? "勝利！" : "你被擊敗了…";
+      return event.result === "victory" ? t("logVictory") : t("logDefeat");
     default:
       return null;
   }
@@ -224,59 +225,59 @@ export function offerView(option: RewardOption): OfferView {
   switch (option.kind) {
     case "relic": {
       const relic = getRelic(option.relicId);
-      return { icon: relic?.icon ?? "❓", title: relic?.name ?? option.relicId, desc: relic?.description ?? "" };
+      return { icon: relic?.icon ?? "❓", title: relic?.name ?? t("unknownRelic"), desc: relic?.description ?? "" };
     }
     case "upgrade": {
       const spell = SPELLS[option.spell];
       return {
         icon: SPELL_ICONS[option.spell],
-        title: `${spell.name}強化`,
-        desc: `魔力消耗 ${spell.cost} → ${spell.upgradedCost}`,
+        title: t("upgradeTitle", { spell: spell.name }),
+        desc: t("upgradeCost", { cost: spell.cost, next: spell.upgradedCost }),
       };
     }
     case "heal":
-      return { icon: "❤️", title: `回復 ${option.amount} 血`, desc: "回復血量（不超過上限）" };
+      return { icon: "❤️", title: t("healTitle", { n: option.amount }), desc: t("healDesc") };
   }
 }
 
 /** Modal heading for the pending choice. */
 export function offerTitle(run: RunState): string {
-  if (run.phase === "relicPick") return "選擇一個起始遺物";
+  if (run.phase === "relicPick") return t("offerStarter");
   const boss = Boolean(getEnemy(run.battle?.enemyId ?? "")?.boss);
-  return boss ? "Boss 討伐！選擇一個遺物" : "戰鬥勝利！選擇一個獎勵";
+  return boss ? t("offerBoss") : t("offerReward");
 }
 
 /** A hint under the board when the player is stuck (spec 4.3 / plan 2 risk 8). */
 export function stuckHint(state: BattleState, hooks: BattleHooksInput = {}): string | null {
   if (state.status !== "ongoing") return null;
   if (canMove(state.grid, freezeMask(state.grid.length, state.freezes))) return null;
-  if (shouldOverload(state, hooks)) return "魔力不足，再滑動會觸發魔力暴走";
-  return hasPlayableSpell(state, hooks) ? "盤面卡住了，請施放法術" : null;
+  if (shouldOverload(state, hooks)) return t("stuckSurge");
+  return hasPlayableSpell(state, hooks) ? t("stuckHint") : null;
 }
 
 export function resultView(run: RunState): { title: string; lines: string[] } {
   const relics = run.relics.map((id) => getRelic(id)).flatMap((r) => (r ? [`${r.icon}${r.name}`] : []));
-  const relicLine = relics.length > 0 ? `遺物：${relics.join(" ")}` : "沒有取得遺物";
+  const relicLine = relics.length > 0 ? t("resultRelics", { relics: relics.join(" ") }) : t("resultNoRelics");
   if (run.phase === "victory") {
-    return { title: "🏆 通關！", lines: ["你擊敗了零之魔王！", relicLine] };
+    return { title: t("resultVictory"), lines: [t("resultVictoryDetail"), relicLine] };
   }
   const enemy = getEnemy(run.battle?.enemyId ?? "");
   return {
-    title: "💀 冒險失敗",
+    title: t("resultDefeat"),
     lines: [
-      `到達第 ${run.battleIndex + 1} 場（${stageLabel(run.battleIndex)}）`,
-      enemy ? `敗給了${enemy.name}` : "",
+      t("resultBattle", { n: run.battleIndex + 1, stage: stageLabel(run.battleIndex) }),
+      enemy ? t("resultEnemy", { enemy: enemy.name }) : "",
       relicLine,
     ].filter((line) => line !== ""),
   };
 }
 
-/** One-line summary for the "繼續冒險" button on the menu. */
+/** One-line summary for the "Continue Adventure" button on the menu. */
 export function continueSummary(run: RunState): string {
-  return `第 ${run.battleIndex + 1}/${TOTAL_BATTLES} 場 · ${stageLabel(run.battleIndex)} · ❤ ${run.heroHp}/${run.heroMaxHp}`;
+  return t("continueSummary", { n: run.battleIndex + 1, total: TOTAL_BATTLES, stage: stageLabel(run.battleIndex), hp: run.heroHp, max: run.heroMaxHp });
 }
 
-export const STUCK_BANNER_TEXT = "🧱 盤面卡住了！施放法術解圍";
+export const STUCK_BANNER_TEXT = t("stuckBanner");
 
 /** Spells to highlight while the board is stuck but a spell can still help (overload would NOT fire). */
 export function stuckSpells(state: BattleState, hooks: BattleHooksInput = {}): SpellId[] {

@@ -1,22 +1,15 @@
-import { readFileSync, writeFileSync } from "fs";
-import { join, dirname } from "path";
-import { fileURLToPath } from "url";
+import { readFileSync, writeFileSync } from "node:fs";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const manifestPath = join(__dirname, "../dist-ios/manifest.json");
-const manifest = JSON.parse(readFileSync(manifestPath, "utf-8"));
-
-// dist-ios/manifest.json is copied verbatim from public/manifest.json,
-// which hardcodes the web deploy path (/merge10/) —
-// required there for the live PWA's start_url/scope, and asserted by
-// tests/unit/manifest.test.ts. That path doesn't exist inside the
-// Capacitor-bundled app, so rewrite this build-output copy only.
 const prefix = "/merge10/";
-const stripPrefix = (p) => (p.startsWith(prefix) ? "./" + p.slice(prefix.length) : p);
+const stripPrefix = (path) => (path.startsWith(prefix) ? "./" + path.slice(prefix.length) : path);
 
-manifest.start_url = "./";
-manifest.scope = "./";
-manifest.icons = manifest.icons.map((icon) => ({ ...icon, src: stripPrefix(icon.src) }));
-
-writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
-console.log("Fixed dist-ios/manifest.json paths for native bundling");
+// The public manifests point to the deployed PWA. Capacitor needs bundle-relative paths.
+for (const name of ["manifest.json", "manifest-en.json"]) {
+  const path = new URL(`../dist-ios/${name}`, import.meta.url);
+  const manifest = JSON.parse(readFileSync(path, "utf-8"));
+  manifest.start_url = "./";
+  manifest.scope = "./";
+  manifest.icons = manifest.icons.map((icon) => ({ ...icon, src: stripPrefix(icon.src) }));
+  writeFileSync(path, JSON.stringify(manifest, null, 2) + "\n");
+  console.log(`Fixed dist-ios/${name} paths for native bundling`);
+}

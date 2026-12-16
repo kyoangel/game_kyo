@@ -17,11 +17,8 @@ echo "[stage] platform build (lobby + new games)"
 npm ci
 npm run build:site
 
-for pair in "workspace:merge10" "workspace-merge10x:merge10x" "workspace-pixel-squad:pixel-squad"; do
-  dir="${pair%%:*}"
-  echo "[stage] legacy build $dir"
-  (cd "$dir" && npm ci && npm run test:unit && npm run build)
-done
+echo "[stage] legacy build workspace"
+(cd workspace && npm ci && npm run test:unit && npm run build)
 
 PUBLIC="$DEST/public"
 echo "[stage] copy into $PUBLIC"
@@ -31,10 +28,8 @@ mkdir -p "$PUBLIC"
 test -s dist/site/search-index.json
 rsync -a --delete --exclude='/404.html' --exclude='/_headers' \
   --exclude='/sitemap.xml' --exclude='/robots.txt' dist/site/ "$PUBLIC/"
-mkdir -p "$PUBLIC/merge10" "$PUBLIC/merge10x" "$PUBLIC/pixel-squad"
+mkdir -p "$PUBLIC/merge10"
 cp -R workspace/dist/. "$PUBLIC/merge10/"
-cp -R workspace-merge10x/dist/. "$PUBLIC/merge10x/"
-cp -R workspace-pixel-squad/dist/. "$PUBLIC/pixel-squad/"
 
 node scripts/stage-game-analytics.ts "$PUBLIC"
 

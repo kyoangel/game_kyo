@@ -3,8 +3,16 @@
  * A multiplication question an adult answers instantly but a 6-10 year old
  * can't easily do. The pure logic is exported for unit tests; installParentalGate
  * wires the #parental-gate overlay and exposes window.askParentalGate, which the
- * inline tip-jar script in index.html calls (it is a classic script and cannot import).
+ * native tip jar calls.
  */
+import { t } from "./i18n";
+
+declare global {
+  interface Window {
+    askParentalGate(cb: (passed: boolean | null) => void): number;
+  }
+}
+
 export interface GateQuestion {
   a: number;
   b: number;
@@ -16,7 +24,7 @@ export interface GateQuestion {
 export function createGateQuestion(rng: () => number = Math.random): GateQuestion {
   const a = 6 + Math.floor(rng() * 4);
   const b = 6 + Math.floor(rng() * 4);
-  return { a, b, answer: a * b, prompt: `請家長作答：${a} × ${b} = ?` };
+  return { a, b, answer: a * b, prompt: t("gateQuestion", { a, b }) };
 }
 
 export function checkGateAnswer(question: GateQuestion, input: string): boolean {
@@ -62,7 +70,7 @@ export function installParentalGate(): void {
     gateEl!.setAttribute("hidden", "");
     const cb = onResult;
     onResult = null;
-    question = null; // a second click on 確認 must not fire the callback again
+    question = null; // a second click on Confirm must not fire the callback again
     if (passed === false) cooldown.recordWrong();
     if (cb) cb(passed);
   }
@@ -77,7 +85,7 @@ export function installParentalGate(): void {
   });
 
   // Returns the cooldown seconds left; when > 0 the gate is not opened and cb is never called.
-  (window as unknown as { askParentalGate: (cb: (passed: boolean | null) => void) => number }).askParentalGate = (cb) => {
+  window.askParentalGate = (cb) => {
     const wait = cooldown.remainingSeconds();
     if (wait > 0) return wait;
     question = createGateQuestion();

@@ -1,0 +1,30 @@
+{
+  "name": "Math Merge 10",
+  "short_name": "Math Merge 10",
+  "description": "Slide neighboring numbers together to make 10 in this puzzle game for school-age kids.",
+  "start_url": "/merge10/",
+  "scope": "/merge10/",
+  "display": "standalone",
+  "background_color": "#111827",
+  "theme_color": "#1a1a2e",
+  "icons": [
+    {
+      "src": "/merge10/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/merge10/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/merge10/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { getScreen } from "./mode";
 import { storage } from "./storage";
 
@@ -25,8 +26,8 @@ export function installFlow(restart: () => void, tutorial: boolean): void {
   });
 
   guide.querySelector("p")!.textContent = matchMedia("(pointer: coarse)").matches
-    ? "在棋盤上滑動，讓相鄰數字湊成 10。冒險中可點選法術與目標。"
-    : "用方向鍵或 WASD 滑動棋盤，讓相鄰數字湊成 10。冒險中可點選法術與目標。";
+    ? t("controlsTouch")
+    : t("controlsKeyboard");
   if (tutorial && storage.getItem("mathMerge10ControlsSeen") !== "1") {
     guide.open = true;
     storage.setItem("mathMerge10ControlsSeen", "1");

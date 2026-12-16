@@ -1,4 +1,3 @@
-import { isPaused } from "../flow";
 /**
  * The adventure screen (spec 9.3 `view.ts`): wires the pure run/battle layer
  * to the DOM and to the shared `BoardRenderer`. All rules live in run.ts and
@@ -11,6 +10,8 @@ import { isPaused } from "../flow";
  * and the spawned tile is held back until it ends; otherwise (no pairs, or
  * frozen walls the animation does not model) the simple slide animation plays.
  */
+import { t } from "../i18n";
+import { isPaused } from "../flow";
 import type { AudioEngine } from "../audio";
 import { BoardRenderer, canAnimateElimination } from "../boardRenderer";
 import type { Direction, GameGrid, Rng } from "../grid";
@@ -179,7 +180,7 @@ export function createAdventureView(deps: AdventureViewDeps): AdventureView {
     screenEl.dataset.phase = run.phase;
     screenEl.dataset.battleIndex = String(run.battleIndex);
 
-    stageEl.textContent = `${stageLabel(run.battleIndex)}${run.phase === "relicPick" ? " · 準備出發" : ""}`;
+    stageEl.textContent = `${stageLabel(run.battleIndex)}${run.phase === "relicPick" ? t("readySuffix") : ""}`;
     progressEl.innerHTML = "";
     progressPips(run).forEach((pip) => {
       const div = document.createElement("div");
@@ -189,6 +190,8 @@ export function createAdventureView(deps: AdventureViewDeps): AdventureView {
       progressEl.appendChild(div);
     });
 
+    hpEl.setAttribute("aria-label", t("hpLabel", { hp: run.heroHp, max: run.heroMaxHp }));
+    manaEl.setAttribute("aria-label", t("manaLabel", { n: battle?.mana ?? 0 }));
     hpEl.textContent = `❤ ${run.heroHp}/${run.heroMaxHp}`;
     manaEl.textContent = `🔷 ${battle?.mana ?? 0}`;
 
@@ -203,7 +206,7 @@ export function createAdventureView(deps: AdventureViewDeps): AdventureView {
         intentEl.textContent = `${view.icon} ${view.text} · ${battle.countdown}`;
         intentEl.dataset.kind = currentIntent(battle).kind;
       } else {
-        intentEl.textContent = battle.status === "victory" ? "已擊敗" : "—";
+        intentEl.textContent = battle.status === "victory" ? t("enemyDefeated") : "—";
         intentEl.dataset.kind = "";
       }
     } else {
@@ -221,14 +224,15 @@ export function createAdventureView(deps: AdventureViewDeps): AdventureView {
       const button = document.createElement("button");
       button.className = "adv-relic";
       button.dataset.relic = id;
-      button.title = `${relic.name}：${relic.description}`;
+      button.title = t("relicTitle", { name: relic.name, desc: relic.description });
       button.textContent = relic.icon;
       button.addEventListener("click", () => {
-        relicInfoEl.textContent = `${relic.icon} ${relic.name}：${relic.description}`;
+        relicInfoEl.textContent = `${relic.icon} ${button.title}`;
       });
       relicsEl.appendChild(button);
     });
     muteEl.textContent = audio.isMuted ? "🔇" : "🔊";
+    muteEl.setAttribute("aria-label", t(audio.isMuted ? "unmute" : "mute"));
   }
 
   function updateSpellBar(battle: BattleState | null): void {
@@ -237,6 +241,7 @@ export function createAdventureView(deps: AdventureViewDeps): AdventureView {
       const spell = button.dataset.spell as SpellId;
       const cost = battle ? spellCost(battle, spell, hooks()) : SPELLS[spell].cost;
       const costEl = button.querySelector(".adv-spell-cost");
+      button.setAttribute("aria-label", t("spellLabel", { name: SPELLS[spell].name, cost }));
       if (costEl) costEl.textContent = String(cost);
       button.disabled = !inBattle || battle.mana < cost;
       button.dataset.active = String(activeSpell === spell);
@@ -253,7 +258,7 @@ export function createAdventureView(deps: AdventureViewDeps): AdventureView {
   }
 
   function setLog(lines: string[]): void {
-    logEl.textContent = lines.slice(-3).join("　"); // the stuck state has its own banner
+    logEl.textContent = lines.slice(-3).join(t("logSeparator")); // the stuck state has its own banner
   }
 
   // ── feedback: popups, sound, toasts ────────────────────────────────────────
@@ -352,7 +357,7 @@ export function createAdventureView(deps: AdventureViewDeps): AdventureView {
         const trophy = getAdventureTrophy(id);
         const relic = trophy ? getRelic(trophy.relicId) : undefined;
         if (!trophy) return;
-        toastQueue.push(`🏆 ${trophy.icon} ${trophy.name}！解鎖遺物「${relic?.name ?? ""}」（下一局起）`);
+        toastQueue.push(t("newRelicToast", { icon: trophy.icon, name: trophy.name, relic: relic?.name ?? "" }));
       });
     });
     if (!toastBusy && toastQueue.length > 0) drainToasts();
@@ -431,7 +436,7 @@ export function createAdventureView(deps: AdventureViewDeps): AdventureView {
     const step = runCast(run, spell, target, rng);
     activeSpell = null;
     if (!step.applied) {
-      setLog([step.reason === "notEnoughMana" ? "魔力不足" : "這裡不能施放"]);
+      setLog([step.reason === "notEnoughMana" ? t("noMana") : t("invalidTarget")]);
       updateSpellBar(run.battle);
       return;
     }
@@ -446,7 +451,7 @@ export function createAdventureView(deps: AdventureViewDeps): AdventureView {
       return;
     }
     activeSpell = activeSpell === spell ? null : spell;
-    setLog(activeSpell ? [`${SPELLS[spell].name}：${SPELL_HELP[spell]}`] : []);
+    setLog(activeSpell ? [t("spellHint", { name: SPELLS[spell].name, help: SPELL_HELP[spell] })] : []);
     updateSpellBar(run.battle);
   }
 
@@ -538,7 +543,7 @@ export function createAdventureView(deps: AdventureViewDeps): AdventureView {
       li.className = `tm-single${got ? "" : " locked"}`;
       li.dataset.trophy = trophy.id;
       li.dataset.unlocked = String(got);
-      li.innerHTML = `<span class="tm-single-ico">${trophy.icon}</span><div class="tm-single-body"><strong>${trophy.name}</strong><small>${trophy.description}</small><small>解鎖遺物：${relic?.icon ?? ""} ${relic?.name ?? ""}</small></div>`;
+      li.innerHTML = `<span class="tm-single-ico">${trophy.icon}</span><div class="tm-single-body"><strong>${trophy.name}</strong><small>${trophy.description}</small><small>${t("relicUnlock", { icon: relic?.icon ?? "", name: relic?.name ?? "" })}</small></div>`;
       trophyListEl.appendChild(li);
     });
     trophyModalEl.hidden = false;
@@ -585,6 +590,7 @@ export function createAdventureView(deps: AdventureViewDeps): AdventureView {
   muteEl.addEventListener("click", () => {
     audio.toggleMute();
     muteEl.textContent = audio.isMuted ? "🔇" : "🔊";
+    muteEl.setAttribute("aria-label", t(audio.isMuted ? "unmute" : "mute"));
   });
   el<HTMLButtonElement>("adv-result-home").addEventListener("click", () => deps.goHome());
   el<HTMLButtonElement>("adv-result-again").addEventListener("click", () => startNew());

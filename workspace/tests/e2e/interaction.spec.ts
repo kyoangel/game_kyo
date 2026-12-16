@@ -156,7 +156,7 @@ test("two simultaneous eliminations set the combo badge text and add the animate
   const badgeText = await page.evaluate(
     () => document.getElementById("combo-badge")?.textContent
   );
-  expect(badgeText).toBe("COMBO ×2");
+  expect(badgeText).toBe("連鎖 ×2");
 });
 
 // Invalid move — no WASD key should change state when no valid slide exists

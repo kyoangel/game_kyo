@@ -124,7 +124,7 @@ test("killing the tree king grants a boss reward of three relics and heals half 
   await pickOffer(page, 0);
   await setRun(page, runAt(2, { enemyHp: 10, heroHp: 3, grid: gridOf({ "0,0": 4, "0,1": 6 }) }));
   await playBattleOut(page);
-  await expect(page.locator("#adv-offers-title")).toHaveText("Boss 討伐！選擇一個遺物");
+  await expect(page.locator("#adv-offers-title")).toHaveText("首領討伐！選擇一個遺物");
   await expect(page.locator('.adv-offer[data-kind="relic"]')).toHaveCount(3);
   const run = await getRun(page);
   expect(run.heroHp).toBe(8);

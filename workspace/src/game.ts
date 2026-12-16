@@ -1,3 +1,4 @@
+import { formatNumber, t } from "./i18n";
 import { storage, readObject, readBestScore, saveBestScore, readNonNegativeNumber } from "./storage";
 import { isPaused } from "./flow";
 import {
@@ -72,6 +73,7 @@ export const audio = new AudioEngine();
 
 function updateMuteButton(): void {
   hudMuteEl.textContent = audio.isMuted ? "🔇" : "🔊";
+  hudMuteEl.setAttribute("aria-label", t(audio.isMuted ? "unmute" : "mute"));
 }
 
 hudMuteEl.addEventListener("click", () => {
@@ -101,8 +103,8 @@ trophyModalCloseEl.addEventListener("click", () => {
 });
 
 function updateHudScore(): void {
-  hudScoreEl.textContent = `Score: ${state.score}`;
-  hudBestEl.textContent = `Best: ${bestScore}`;
+  hudScoreEl.textContent = t("hudScore", { n: formatNumber(state.score) });
+  hudBestEl.textContent = t("hudBest", { n: formatNumber(bestScore) });
 }
 
 function loadBestScore(): number {
@@ -123,11 +125,13 @@ function savePowerups(): void {
 }
 
 const POWERUP_UNLOCK_TIPS: Record<PowerupId, string> = {
-  hammer:  "每 2 局隨機獲得",
-  shuffle: "每 2 局隨機獲得",
-  addOne:  "每 3 局獲得",
-  bomb:    "每累計消除 30 對獲得一顆",
+  hammer:  t("powerupEveryTwo"),
+  shuffle: t("powerupEveryTwo"),
+  addOne:  t("powerupEveryThree"),
+  bomb:    t("powerupEveryThirty"),
 };
+
+const POWERUP_NAMES = { hammer: "powerHammer", shuffle: "powerShuffle", addOne: "powerAddOne", bomb: "powerBomb" } as const;
 
 function renderHudPowerups(): void {
   const container = document.getElementById("hud-powerups")!;
@@ -155,6 +159,9 @@ function renderHudPowerups(): void {
       ? `<span class="powerup-tooltip">${POWERUP_UNLOCK_TIPS[id]}</span>`
       : "";
 
+    btn.setAttribute("aria-label", locked
+      ? t("powerupLocked", { name: t(POWERUP_NAMES[id]), tip: POWERUP_UNLOCK_TIPS[id] })
+      : t("powerupCount", { name: t(POWERUP_NAMES[id]), n: count }));
     btn.innerHTML = `${icon}${badge}${tooltip}`;
 
     btn.addEventListener("click", (e) => {
@@ -286,8 +293,8 @@ function render(): void {
     const gameOver = isGameOver(state.grid);
     gameOverEl.hidden = !gameOver;
     if (gameOver) {
-      gameOverScoreEl.textContent = `本次分數：${state.score}`;
-      gameOverBestEl.textContent = `最高分：${bestScore}`;
+      gameOverScoreEl.textContent = t("scoreResult", { n: formatNumber(state.score) });
+      gameOverBestEl.textContent = t("bestResult", { n: formatNumber(bestScore) });
       gameOverBadgeEl.classList.toggle("hidden", !isNewRecord(state.score, bestScore));
     }
   }
@@ -313,7 +320,7 @@ function showScorePopup(amount: number): void {
 
 function showComboBadge(count: number): void {
   audio.play("combo", { comboCount: count });
-  comboBadgeEl.textContent = `COMBO ×${count}`;
+  comboBadgeEl.textContent = t("comboBadge", { n: count });
   comboBadgeEl.classList.remove("animate");
   void comboBadgeEl.offsetWidth;
   comboBadgeEl.classList.add("animate");
@@ -331,7 +338,7 @@ function drainTrophyToastQueue(): void {
   if (id === undefined) { trophyToastTimer = null; return; }
   const def = getTrophyDef(id);
   if (!def) { drainTrophyToastQueue(); return; }
-  trophyToastEl.textContent = `${def.icon} ${def.name}！`;
+  trophyToastEl.textContent = t("trophyToast", { icon: def.icon, name: def.name });
   trophyToastEl.classList.remove("animate");
   void trophyToastEl.offsetWidth;
   trophyToastEl.classList.add("animate");
@@ -372,7 +379,7 @@ function renderTrophyModal(): void {
           </div>
           <div class="tm-medals">
             ${group.tiers!.map((t) => `<div class="tm-tier"><span class="tm-ico">${t.def.icon}</span></div>`).join("")}
-            <span class="tm-beyond-tag">全數解鎖 ✦</span>
+            <span class="tm-beyond-tag">${t("allTrophies")}</span>
           </div>
           <div class="tm-bar"><div class="tm-fill tm-fill-cyan" style="width:100%"></div></div>
           <div class="tm-beyond-sub">${group.beyondSubDisplay ?? ""}</div>

@@ -1,16 +1,17 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Math Merge 10</title>
-  <link rel="manifest" href="%BASE_URL%manifest.json" />
+  <link rel="manifest" data-base="%BASE_URL%" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="Math Merge 10" />
+  <meta name="apple-mobile-web-app-title" data-i18n-content="appName" />
   <link rel="apple-touch-icon" href="%BASE_URL%icons/apple-touch-icon.png" />
   <link rel="icon" type="image/svg+xml" href="%BASE_URL%icons/icon.svg" />
   <style>
+    body[data-localizing] { visibility: hidden; }
     html, body {
       overscroll-behavior: none;
       overflow-x: hidden;
@@ -288,12 +289,14 @@
     }
     #powerup-modal-card {
       position: relative;
+      max-height: 90dvh;
+      overflow: auto;
       background: #1f2937;
       border: 1px solid #374151;
       border-radius: 12px;
       padding: 20px 24px;
-      max-width: 320px;
-      width: 90%;
+      box-sizing: border-box;
+      width: min(370px, 90vw);
       color: #e5e7eb;
       font-family: sans-serif;
       z-index: 1;
@@ -431,8 +434,8 @@
       border: 1px solid #374151;
       border-radius: 12px;
       padding: 20px 24px;
-      max-width: 320px;
-      width: 90%;
+      box-sizing: border-box;
+      width: min(370px, 90vw);
       color: #e5e7eb;
       font-family: sans-serif;
       text-align: center;
@@ -494,8 +497,8 @@
       border: 1px solid #374151;
       border-radius: 12px;
       padding: 20px 24px;
-      max-width: 320px;
-      width: 90%;
+      box-sizing: border-box;
+      width: min(370px, 90vw);
       max-height: 80vh;
       overflow-y: auto;
       color: #e5e7eb;
@@ -544,9 +547,9 @@
     }
     /* Progress card row */
     .tm-prog-row { padding: 6px 0; border-bottom: 1px solid #1f2937; }
-    .tm-prog-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+    .tm-prog-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
     .tm-prog-label { color: #e5e7eb; font-size: 12px; font-weight: 600; }
-    .tm-prog-val { color: #9ca3af; font-size: 10px; }
+    .tm-prog-val { text-align: end; color: #9ca3af; font-size: 10px; }
     .tm-medals { display: flex; margin-bottom: 4px; }
     .tm-tier { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 1px; }
     .tm-tier .tm-ico { font-size: 16px; }
@@ -565,7 +568,7 @@
     .tm-single { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid #1f2937; }
     .tm-single-ico { font-size: 20px; }
     .tm-single-body strong { color: #e5e7eb; font-size: 12px; display: block; }
-    .tm-single-body small { color: #6b7280; font-size: 10px; }
+    .tm-single-body small { color: #6b7280; font-size: 10px; display: block; }
     .tm-single.locked .tm-single-ico { filter: grayscale(1) opacity(0.25); }
     .tm-single.locked .tm-single-body strong { color: #4b5563; }
     #ios-hint {
@@ -717,7 +720,7 @@
     #adv-mana { color: #93c5fd; }
     #adv-spells { display: flex; gap: 6px; }
     .adv-spell {
-      position: relative; flex: 1; min-height: 52px; border-radius: 8px;
+      position: relative; flex: 1; min-width: 0; min-height: 52px; padding-inline: 2px; border-radius: 8px;
       background: rgba(255,255,255,0.10); border: 1px solid rgba(255,255,255,0.25);
       color: #fff; font-size: 12px; cursor: pointer;
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
@@ -733,7 +736,7 @@
     #adv-toast {
       position: fixed; top: calc(env(safe-area-inset-top, 0px) + 54px); left: 50%; transform: translateX(-50%); z-index: 60;
       background: #fde047; color: #422006; font-weight: bold; font-size: 13px;
-      border-radius: 8px; padding: 8px 14px; pointer-events: none; opacity: 0; white-space: nowrap;
+      border-radius: 8px; padding: 8px 14px; pointer-events: none; opacity: 0; width: max-content; max-width: calc(100% - 24px); box-sizing: border-box; text-align: center;
     }
     #adv-toast.animate { animation: trophy-toast-appear 2400ms ease-out forwards; }
     .adv-modal { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; }
@@ -760,7 +763,7 @@
     #adv-trophy-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
   </style>
 </head>
-<body>
+<body data-localizing>
   <div id="ios-hint" style="display:none"></div>
   <div id="game-wrapper">
     <div id="game-container">
@@ -770,76 +773,76 @@
       <div id="trophy-toast"></div>
       <div id="game-over" hidden>
         <div id="game-over-card">
-          <h2>Game Over</h2>
+          <h2 data-i18n="gameOver"></h2>
           <p id="game-over-score"></p>
           <p id="game-over-best"></p>
-          <p id="game-over-badge" class="hidden">★ 新紀錄！</p>
-          <button id="play-again">再玩一次</button>
-          <a class="lobby-link" href="../">返回遊戲大廳</a>
+          <p id="game-over-badge" class="hidden" data-i18n="newRecord"></p>
+          <button id="play-again" data-i18n="playAgain"></button>
+          <a class="lobby-link" href="../" data-i18n="lobby"></a>
         </div>
       </div>
     </div>
     <div id="hud">
       <div id="hud-scores">
-        <span id="hud-score">Score: 0</span>
-        <span id="hud-best">Best: 0</span>
+        <span id="hud-score"></span>
+        <span id="hud-best"></span>
       </div>
       <div id="hud-buttons">
         <div id="hud-powerups"></div>
-        <button id="hud-powerup-info" aria-label="道具說明">❓</button>
-        <button id="hud-trophy" aria-label="生涯獎盃">🏆</button>
-        <button id="hud-gamecenter" aria-label="Game Center 排行榜" style="display:none">🎮</button>
-        <button id="hud-palette-toggle" aria-label="切換配色">🎨</button>
-        <button id="hud-mute" aria-label="靜音">🔊</button>
+        <button id="hud-powerup-info" data-i18n-aria-label="powerupHelp">❓</button>
+        <button id="hud-trophy" data-i18n-aria-label="endlessTrophies">🏆</button>
+        <button id="hud-gamecenter" data-i18n-aria-label="leaderboard" style="display:none">🎮</button>
+        <button id="hud-palette-toggle" data-i18n-aria-label="palette">🎨</button>
+        <button id="hud-mute" data-i18n-aria-label="mute">🔊</button>
       </div>
     </div>
     <div id="powerup-modal" hidden>
       <div id="powerup-modal-overlay"></div>
       <div id="powerup-modal-card">
-        <button id="powerup-modal-close" aria-label="關閉">✕</button>
-        <h3>道具說明</h3>
+        <button id="powerup-modal-close" data-i18n-aria-label="close">✕</button>
+        <h3 data-i18n="powerupHelp"></h3>
         <ul id="powerup-modal-list">
           <li>
             <span class="pm-icon">🔨</span>
             <span class="pm-body">
-              <strong>Hammer</strong> — 點選任一格直接刪除
-              <small>每 2 局隨機獲得</small>
+              <strong data-i18n="powerHammer"></strong> <span data-i18n="powerHammerDesc"></span>
+              <small data-i18n="powerupEveryTwo"></small>
             </span>
           </li>
           <li>
             <span class="pm-icon">🔀</span>
             <span class="pm-body">
-              <strong>Shuffle</strong> — 隨機重排全盤數字
-              <small>每 2 局隨機獲得</small>
+              <strong data-i18n="powerShuffle"></strong> <span data-i18n="powerShuffleDesc"></span>
+              <small data-i18n="powerupEveryTwo"></small>
             </span>
           </li>
           <li>
             <span class="pm-icon">➕</span>
             <span class="pm-body">
-              <strong>Add One</strong> — 點選格子 +1（9 直接消除，得 10 分）
-              <small>每 3 局獲得</small>
+              <strong data-i18n="powerAddOne"></strong> <span data-i18n="powerAddOneDesc"></span>
+              <small data-i18n="powerupEveryThree"></small>
             </span>
           </li>
           <li>
             <span class="pm-icon">💣</span>
             <span class="pm-body">
-              <strong>Bomb</strong> — 點選清除該格及上下左右共 5 格
-              <small>每累計消除 30 對獲得一顆</small>
+              <strong data-i18n="powerBomb"></strong> <span data-i18n="powerBombDesc"></span>
+              <small data-i18n="powerupEveryThirty"></small>
             </span>
           </li>
         </ul>
         <div id="powerup-modal-donate">
           <hr>
-          <p>❤️ 喜歡這個遊戲嗎？</p>
-          <a href="https://p.ecpay.com.tw/17369E9" data-sponsor-location="games_merge10" target="_blank" rel="noopener noreferrer">☕ 贊助開發者</a>
+          <p data-i18n="donatePrompt"></p>
+          <a href="https://p.ecpay.com.tw/17369E9" data-sponsor-location="games_merge10" target="_blank" rel="noopener noreferrer" data-i18n="donate"></a>
         </div>
         <div id="powerup-modal-tipjar" hidden>
           <hr>
-          <p>❤️ 喜歡這個遊戲嗎？透過 App Store 支持開發者</p>
+          <p data-i18n="tipPrompt"></p>
           <div id="tipjar-buttons">
-            <button class="tipjar-btn" data-product-id="com.kyoangel.mathmerge10.tip.small">☕ 小額贊助</button>
-            <button class="tipjar-btn" data-product-id="com.kyoangel.mathmerge10.tip.medium">🍰 中額贊助</button>
-            <button class="tipjar-btn" data-product-id="com.kyoangel.mathmerge10.tip.large">🎁 大力贊助</button>
+            <button class="tipjar-btn" data-product-id="com.kyoangel.mathmerge10.tip.small" data-i18n="tipSmall"></button>
+            <button class="tipjar-btn" data-product-id="com.kyoangel.mathmerge10.tip.medium" data-i18n="tipMedium"></button>
+            <button class="tipjar-btn" data-product-id="com.kyoangel.mathmerge10.tip.large" data-i18n="tipLarge"></button>
           </div>
           <p id="tipjar-status" class="hidden"></p>
         </div>
@@ -849,50 +852,50 @@
       <div id="parental-gate-overlay"></div>
       <div id="parental-gate-card">
         <p id="parental-gate-question"></p>
-        <input id="parental-gate-input" type="text" inputmode="numeric" autocomplete="off" aria-label="家長驗證答案">
+        <input id="parental-gate-input" type="text" inputmode="numeric" autocomplete="off" data-i18n-aria-label="gateAnswer">
         <div id="parental-gate-buttons">
-          <button type="button" id="parental-gate-ok">確認</button>
-          <button type="button" id="parental-gate-cancel">取消</button>
+          <button type="button" id="parental-gate-ok" data-i18n="gateConfirm"></button>
+          <button type="button" id="parental-gate-cancel" data-i18n="gateCancel"></button>
         </div>
       </div>
     </div>
     <div id="trophy-modal" hidden>
       <div id="trophy-modal-overlay"></div>
       <div id="trophy-modal-card">
-        <button id="trophy-modal-close" aria-label="關閉">✕</button>
-        <h3>生涯獎盃</h3>
+        <button id="trophy-modal-close" data-i18n-aria-label="close">✕</button>
+        <h3 data-i18n="endlessTrophies"></h3>
         <ul id="trophy-modal-list"></ul>
       </div>
     </div>
   </div>
-  <dialog id="pause-menu" aria-label="暫停">
-    <form method="dialog"><button class="mm-btn" autofocus>繼續</button></form>
-    <button class="mm-btn" type="button" data-restart>重新開始</button>
-    <a class="lobby-link" href="../">返回遊戲大廳</a>
+  <dialog id="pause-menu" data-i18n-aria-label="pause">
+    <form method="dialog"><button class="mm-btn" autofocus data-i18n="resume"></button></form>
+    <button class="mm-btn" type="button" data-restart data-i18n="restart"></button>
+    <a class="lobby-link" href="../" data-i18n="lobby"></a>
   </dialog>
-  <button id="endless-pause" class="adv-icon-btn" data-pause aria-label="暫停">⏸</button>
-  <button id="endless-home" aria-label="回首頁" hidden>🏠</button>
+  <button id="endless-pause" class="adv-icon-btn" data-pause data-i18n-aria-label="pause">⏸</button>
+  <button id="endless-home" data-i18n-aria-label="home" hidden>🏠</button>
   <div id="mode-menu" hidden>
     <div id="mode-menu-card">
-      <h1>Math Merge 10</h1>
-      <p id="mode-menu-sub">湊 10，施展魔法</p>
-      <details id="control-guide"><summary>操作提示</summary><p></p></details>
-      <button id="mode-adventure" class="mm-btn mm-primary">⚔ 冒險<small>回合制戰鬥 · 魔法師對決怪物</small></button>
-      <button id="mode-continue" class="mm-btn" hidden>▶ 繼續冒險<small id="mode-continue-info"></small></button>
-      <button id="mode-endless" class="mm-btn">🎯 修練<small>無盡模式 · 挑戰最高分</small></button>
-      <button id="mode-trophies" class="mm-link">🏆 冒險獎盃</button>
-      <a class="lobby-link" href="../">返回遊戲大廳</a>
+      <h1 data-i18n="appName"></h1>
+      <p id="mode-menu-sub" data-i18n="menuSubtitle"></p>
+      <details id="control-guide"><summary data-i18n="controls"></summary><p></p></details>
+      <button id="mode-adventure" class="mm-btn mm-primary"><span data-i18n="adventure"></span><small data-i18n="adventureDesc"></small></button>
+      <button id="mode-continue" class="mm-btn" hidden><span data-i18n="continueAdventure"></span><small id="mode-continue-info"></small></button>
+      <button id="mode-endless" class="mm-btn"><span data-i18n="endless"></span><small data-i18n="endlessDesc"></small></button>
+      <button id="mode-trophies" class="mm-link" data-i18n="adventureTrophiesButton"></button>
+      <a class="lobby-link" href="../" data-i18n="lobby"></a>
     </div>
   </div>
   <div id="adv-screen" hidden>
     <div id="adv-top">
-      <button id="adv-home" class="adv-icon-btn" aria-label="回首頁">🏠</button>
+      <button id="adv-home" class="adv-icon-btn" data-i18n-aria-label="home">🏠</button>
       <div id="adv-stage-wrap">
         <div id="adv-stage"></div>
         <div id="adv-progress"></div>
       </div>
-      <button class="adv-icon-btn" data-pause aria-label="暫停">⏸</button>
-      <button id="adv-mute" class="adv-icon-btn" aria-label="靜音">🔊</button>
+      <button class="adv-icon-btn" data-pause data-i18n-aria-label="pause">⏸</button>
+      <button id="adv-mute" class="adv-icon-btn" data-i18n-aria-label="mute">🔊</button>
     </div>
     <div id="adv-enemy-card">
       <canvas id="adv-enemy" width="192" height="192"></canvas>
@@ -915,10 +918,10 @@
       <div id="adv-hero-pop" class="adv-pop"></div>
     </div>
     <div id="adv-spells">
-      <button class="adv-spell" data-spell="hammer"><span class="adv-spell-ico">🔨</span><span>碎石</span><span class="adv-spell-cost"></span></button>
-      <button class="adv-spell" data-spell="addOne"><span class="adv-spell-ico">➕</span><span>增幅</span><span class="adv-spell-cost"></span></button>
-      <button class="adv-spell" data-spell="bomb"><span class="adv-spell-ico">💣</span><span>爆裂</span><span class="adv-spell-cost"></span></button>
-      <button class="adv-spell" data-spell="shuffle"><span class="adv-spell-ico">🔀</span><span>洗牌</span><span class="adv-spell-cost"></span></button>
+      <button class="adv-spell" data-spell="hammer"><span class="adv-spell-ico">🔨</span><span data-i18n="hammer"></span><span class="adv-spell-cost"></span></button>
+      <button class="adv-spell" data-spell="addOne"><span class="adv-spell-ico">➕</span><span data-i18n="addOne"></span><span class="adv-spell-cost"></span></button>
+      <button class="adv-spell" data-spell="bomb"><span class="adv-spell-ico">💣</span><span data-i18n="bomb"></span><span class="adv-spell-cost"></span></button>
+      <button class="adv-spell" data-spell="shuffle"><span class="adv-spell-ico">🔀</span><span data-i18n="shuffle"></span><span class="adv-spell-cost"></span></button>
     </div>
     <div id="adv-relics"></div>
     <div id="adv-relic-info"></div>
@@ -934,8 +937,8 @@
     <div class="adv-modal-card">
       <h3 id="adv-offers-title"></h3>
       <div id="adv-offers-list"></div>
-      <button class="mm-link" type="button" data-pause>暫停</button>
-      <button id="adv-offers-home" class="mm-link" type="button">回首頁</button>
+      <button class="mm-link" type="button" data-pause data-i18n="pause"></button>
+      <button id="adv-offers-home" class="mm-link" type="button" data-i18n="home"></button>
     </div>
   </div>
   <div id="adv-result" class="adv-modal" hidden>
@@ -944,114 +947,20 @@
       <h2 id="adv-result-title"></h2>
       <div id="adv-result-lines"></div>
       <div class="adv-result-buttons">
-        <button id="adv-result-again" class="mm-btn mm-primary">再來一次</button>
-        <button id="adv-result-home" class="mm-btn">回首頁</button>
-        <a class="lobby-link" href="../">返回遊戲大廳</a>
+        <button id="adv-result-again" class="mm-btn mm-primary" data-i18n="adventureAgain"></button>
+        <button id="adv-result-home" class="mm-btn" data-i18n="home"></button>
+        <a class="lobby-link" href="../" data-i18n="lobby"></a>
       </div>
     </div>
   </div>
   <div id="adv-trophy-modal" class="adv-modal" hidden>
     <div id="adv-trophy-overlay" class="adv-modal-overlay"></div>
     <div class="adv-modal-card">
-      <button id="adv-trophy-close" class="adv-close" aria-label="關閉">✕</button>
-      <h3>冒險獎盃</h3>
+      <button id="adv-trophy-close" class="adv-close" data-i18n-aria-label="close">✕</button>
+      <h3 data-i18n="adventureTrophies"></h3>
       <ul id="adv-trophy-list"></ul>
     </div>
   </div>
   <script type="module" src="/src/main.ts"></script>
-  <script>
-    // Native Capacitor shell injects window.Capacitor automatically; the web
-    // build never has it. Hide the external donation link only inside the
-    // App Store build (Guideline 3.1.1 — avoid an external payment link in
-    // a reviewed app) and show the StoreKit tip jar instead; the web version
-    // keeps the external link and never sees the tip jar.
-    if (window.Capacitor) {
-      var donateEl = document.getElementById("powerup-modal-donate");
-      if (donateEl) donateEl.style.display = "none";
-
-      var gcBtn = document.getElementById("hud-gamecenter");
-      if (gcBtn) {
-        gcBtn.style.display = "";
-        gcBtn.addEventListener("click", function () {
-          var gc = window.Capacitor.Plugins && window.Capacitor.Plugins.GameCenter;
-          if (gc) gc.showLeaderboard().catch(function () {});
-        });
-      }
-
-      var tipJar = window.Capacitor.Plugins && window.Capacitor.Plugins.TipJar;
-      var tipJarEl = document.getElementById("powerup-modal-tipjar");
-      var tipJarStatus = document.getElementById("tipjar-status");
-      if (tipJar && tipJarEl) {
-        tipJarEl.hidden = false;
-        var tipButtons = tipJarEl.querySelectorAll(".tipjar-btn");
-        tipJar.getProducts().then(function (result) {
-          (result.products || []).forEach(function (product) {
-            tipButtons.forEach(function (btn) {
-              if (btn.dataset.productId === product.id) {
-                btn.textContent = btn.textContent.replace(/\s*\(.*\)$/, "") + " (" + product.price + ")";
-              }
-            });
-          });
-        }).catch(function () {});
-
-        tipButtons.forEach(function (btn) {
-          btn.addEventListener("click", function () {
-            // Parental gate (src/parentalGate.ts): children must not start a purchase.
-            tipJarStatus.className = "hidden";
-            var wait = window.askParentalGate(function (passed) {
-              if (passed === null) return;
-              if (!passed) {
-                tipJarStatus.textContent = "答案不正確，已取消";
-                tipJarStatus.className = "";
-                return;
-              }
-              tipButtons.forEach(function (b) { b.disabled = true; });
-              tipJar.purchase({ productId: btn.dataset.productId }).then(function (result) {
-                if (result.success) {
-                  tipJarStatus.textContent = "🙏 感謝你的支持！";
-                } else if (result.reason !== "cancelled") {
-                  tipJarStatus.textContent = "購買未完成，請稍後再試";
-                }
-                tipJarStatus.className = "";
-              }).catch(function () {
-                tipJarStatus.textContent = "購買失敗，請稍後再試";
-                tipJarStatus.className = "";
-              }).finally(function () {
-                tipButtons.forEach(function (b) { b.disabled = false; });
-              });
-            });
-            if (wait > 0) {
-              tipJarStatus.textContent = "請稍後再試（剩 " + wait + " 秒）";
-              tipJarStatus.className = "";
-            }
-          });
-        });
-      }
-    }
-  </script>
-  <script>
-    if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => {
-        navigator.serviceWorker.register("%BASE_URL%sw.js");
-      });
-    }
-  </script>
-  <script>
-    (function () {
-      var isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
-      var isStandalone = ('standalone' in navigator) && navigator.standalone;
-      var shown = localStorage.getItem('iosHintShown');
-      if (!isIOS || isStandalone || shown) return;
-      localStorage.setItem('iosHintShown', '1');
-      setTimeout(function () {
-        var el = document.getElementById('ios-hint');
-        if (!el) return;
-        el.textContent = '💡 用 Safari 分享 → 加入主畫面，可離線遊玩（點擊關閉）';
-        el.style.display = 'block';
-        el.addEventListener('click', function () { el.style.display = 'none'; });
-        setTimeout(function () { el.style.display = 'none'; }, 6000);
-      }, 2000);
-    }());
-  </script>
 </body>
 </html>
