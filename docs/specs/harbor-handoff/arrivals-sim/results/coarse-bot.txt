@@ -1,0 +1,16 @@
+line3+1L express L1 smart med153 B100 S100 G93 P35 | wait med117 B100 S100 G0 P0 | eager med147 B100 S100 G73 P20 | slow med116 B100 S98 G0 P0 | near med113 B100 S88 G0 P0 | crowd med114 B100 S98 G0 P0 | seeds smart>wait 40 smart>eager 28 of 40
+line3+1L express L3 smart med193 B100 S100 G100 P100 | wait med162 B100 S100 G100 P75 | eager med185 B100 S100 G100 P100 | slow med155 B100 S100 G88 P43 | near med148 B100 S100 G68 P20 | crowd med148 B100 S100 G75 P20 | seeds smart>wait 40 smart>eager 35 of 40
+line3+1L express upgrade gangway others L0 136 (mean 135.0) -> 142 (mean 140.8) -> 142 (mean 140.1) -> 141 (mean 142.1)
+line3+1L express upgrade gangway others L3 167 (mean 166.7) -> 171 (mean 170.4) -> 179 (mean 177.1) -> 193 (mean 192.9)
+line3+1L market L1 smart med157 B100 S100 G98 P23 | wait med122 B100 S100 G0 P0 | eager med142 B100 S100 G43 P0 | slow med118 B100 S100 G0 P0 | near med114 B100 S95 G0 P0 | crowd med114 B100 S100 G0 P0 | seeds smart>wait 40 smart>eager 36 of 40
+line3+1L market L3 smart med197 B100 S100 G100 P100 | wait med166 B100 S100 G100 P73 | eager med184 B100 S100 G100 P100 | slow med159 B100 S100 G95 P38 | near med152 B100 S100 G80 P13 | crowd med152 B100 S100 G83 P13 | seeds smart>wait 40 smart>eager 37 of 40
+line3+1L market upgrade gangway others L0 137 (mean 135.4) -> 144 (mean 144.6) -> 144 (mean 144.6) -> 147 (mean 145.5)
+line3+1L market upgrade gangway others L3 170 (mean 171.0) -> 175 (mean 175.0) -> 182 (mean 181.9) -> 196 (mean 196.2)
+line4+1L express L1 smart med155 B100 S100 G93 P38 | wait med117 B100 S100 G0 P0 | eager med149 B100 S100 G75 P23 | slow med116 B100 S98 G0 P0 | near med114 B100 S88 G0 P0 | crowd med115 B100 S98 G0 P0 | seeds smart>wait 40 smart>eager 28 of 40
+line4+1L express L3 smart med194 B100 S100 G100 P100 | wait med162 B100 S100 G100 P75 | eager med185 B100 S100 G100 P100 | slow med155 B100 S100 G90 P43 | near med148 B100 S100 G68 P23 | crowd med148 B100 S100 G75 P20 | seeds smart>wait 40 smart>eager 35 of 40
+line4+1L express upgrade gangway others L0 140 (mean 138.9) -> 142 (mean 141.1) -> 142 (mean 140.1) -> 143 (mean 142.4)
+line4+1L express upgrade gangway others L3 170 (mean 169.3) -> 172 (mean 172.0) -> 180 (mean 179.0) -> 196 (mean 195.0)
+line4+1L market L1 smart med158 B100 S100 G98 P35 | wait med123 B100 S100 G0 P0 | eager med145 B100 S100 G60 P3 | slow med119 B100 S100 G0 P0 | near med114 B100 S95 G0 P0 | crowd med114 B100 S100 G0 P0 | seeds smart>wait 40 smart>eager 36 of 40
+line4+1L market L3 smart med202 B100 S100 G100 P100 | wait med166 B100 S100 G100 P73 | eager med184 B100 S100 G100 P100 | slow med159 B100 S100 G95 P38 | near med152 B100 S100 G80 P15 | crowd med152 B100 S100 G83 P13 | seeds smart>wait 40 smart>eager 36 of 40
+line4+1L market upgrade gangway others L0 144 (mean 142.2) -> 146 (mean 145.3) -> 144 (mean 144.1) -> 147 (mean 145.5)
+line4+1L market upgrade gangway others L3 173 (mean 173.7) -> 177 (mean 177.2) -> 184 (mean 183.6) -> 200 (mean 199.2)

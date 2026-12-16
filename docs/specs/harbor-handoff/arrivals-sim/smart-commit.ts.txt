@@ -1,0 +1,23 @@
+import { P, Shift, WHARVES, type Sailing, type Wharf } from './games/harbor-handoff/src/shift.ts'; import type { Loadout } from './games/harbor-handoff/src/tuning.ts';
+function clone(s:any){const c=Object.create(Shift.prototype);Object.assign(c,s);c.docks=s.docks.map((d:any)=>({queue:{...d.queue},ferry:d.ferry&&{...d.ferry},departing:null}));c.came=[...s.came];return c;}
+// Sees only what the board shows: ferries in port and the next one per dock.
+function pick(sh:any,sail:readonly Sailing[],seen:(s:Sailing)=>boolean):number|null{
+ let best:number|null=null,br=Infinity,bf=false;
+ for(let d=0;d<3;d++){const f=sh.docks[d].ferry;if(!f)continue;const n=Math.min(f.sailing.seats-f.boarded,sh.availableCrowd(d,f.sailing.route));if(n<=0)continue;const q=sh.fillAt(d);if(q&&!q.canBoard)continue;const c=q?.canFill??false;if(c!==bf?c:f.sailing.leave<br){best=d;br=f.sailing.leave;bf=c;}}
+ if(best!==null)return best;const n=sail.find(s=>s.at>sh.elapsed&&seen(s));return n?n.dock:null;}
+const FINE=process.env.FINE==='1';const STEP=400,HOLDS=FINE?[400,1000,1800,2600,3600,5000]:[600,1400,2400,3600,5000];
+export function smart(w:Wharf,lo:Loadout,sail:readonly Sailing[],reaction=400,horizon=12000,blind=false){
+ const sh:any=new Shift(sail,lo,WHARVES[w].sharedPools);let pend:number|null=null,since=0,left=0;
+ const val=(c:any)=>{let v=c.score;for(const d of c.docks)if(d.ferry){const q=c.fillAt(d);v+=d.ferry.boarded+(d.ferry.boarded===d.ferry.sailing.seats?5:0);}return v;};
+ while(!sh.finished){
+  if(sh.elapsed%STEP===0&&(pend===null||pend===sh.targetDock)){const board=new Set(blind?[]:[0,1,2].map(d=>sail.find(s=>s.dock===d&&s.at>sh.elapsed)));const seen=(s:Sailing)=>board.has(s);
+   let bd=sh.targetDock,bv=-1;
+   for(const hold of HOLDS)for(const d of [0,1,2]){if(blind&&!sh.docks[d].ferry)continue;const c=clone(sh);if(blind)c.next=sail.length;c.moveTo(d);c.advance(hold);const end=Math.min(99980,sh.elapsed+horizon);
+     while(c.elapsed<end&&!c.finished){const g=pick(c,sail,seen);if(g!==null&&g!==c.targetDock)c.moveTo(g);c.advance(200);}
+     const v=val(c)+(d===sh.targetDock?0.5:0);if(v>bv){bv=v;bd=d;}}
+   if(bd!==pend){pend=bd;since=sh.elapsed;}
+  }
+  if(pend!==null&&pend!==sh.targetDock&&sh.elapsed-since>=reaction){const f=sh.connectedDock!==null&&sh.docks[sh.connectedDock].ferry;if(f&&f.boarded<f.sailing.seats)left++;sh.moveTo(pend);}
+  sh.advance(20);
+ }
+ return{score:sh.score,delivered:sh.delivered,full:sh.fullFerries,left};}

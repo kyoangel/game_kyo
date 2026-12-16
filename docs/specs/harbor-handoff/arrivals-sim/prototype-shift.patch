@@ -1,0 +1,118 @@
+--- a/games/harbor-handoff/src/shift.ts
++++ b/games/harbor-handoff/src/shift.ts
+@@ -229,7 +229,13 @@
+   return clamped < 0.5 ? 2 * clamped * clamped : 1 - Math.pow(-2 * clamped + 2, 2) / 2;
+ }
+ 
++export const P = { lead: 8000, lined: 3, last: 600 };
++
+ export class Shift {
++  lined = 0;
++  private people: { t: number; i: number }[] = [];
++  private person = 0;
++  private came: number[] = [];
+   readonly docks: Dock[] = ROUTES.map(() => ({
+     queue: { triangle: 0, circle: 0, square: 0 },
+     ferry: null,
+@@ -264,6 +270,15 @@
+     this.capacity = TUNING.upgrades.shelter.values[loadout.shelter];
+     this.lanes = TUNING.upgrades.boarding.lanes[loadout.boarding];
+     this.sharedPools = sharedPools;
++    this.came = sailings.map(() => 0);
++    sailings.forEach((v, i) => {
++      for (let k = 0; k < v.crowd; k++) {
++        // Even spacing with a small fixed wobble; everyone has come 0.6 s before the ferry.
++        const span = P.lead - P.last, w = ((i * 7 + k * 13) % 10) / 10 - 0.5;
++        this.people.push({ t: Math.max(0, v.at - P.last - span * (1 - (k + 0.5 + w * 0.7) / v.crowd)), i });
++      }
++    });
++    this.people.sort((a, b) => a.t - b.t);
+     this.arrive();
+   }
+ 
+@@ -406,17 +421,46 @@
+     this.target = Math.max(0, Math.min(2, Math.round(this.position)));
+   }
+ 
++  private walkIn(): void {
++    for (let p = this.people[this.person]; p && p.t <= this.elapsed; p = this.people[++this.person]) {
++      const v = this.sailings[p.i]!;
++      if (v.at <= this.elapsed) continue;
++      const dock = this.docks[v.dock]!;
++      const total = dock.queue.triangle + dock.queue.circle + dock.queue.square;
++      if (total >= this.capacity) {
++        // Someone with no ferry in port makes room; otherwise the newcomer waits outside until the ferry docks.
++        const spare = ROUTES.find((r) => r !== v.route && r !== dock.ferry?.sailing.route && dock.queue[r] > 0);
++        if (!spare) continue;
++        dock.queue[spare]--;
++      }
++      dock.queue[v.route]++;
++      this.came[p.i]!++;
++    }
++  }
++
++  private lineUp(ms: number): void {
++    const c = this.connectedDock;
++    const next = c === null ? undefined : this.sailings.find((v, i) => i >= this.next && v.dock === c);
++    if (c === null || this.docks[c]!.ferry || !next || next.at - this.elapsed > P.lead) { this.lined = 0; return; }
++    const cap = Math.min(P.lined, next.seats, this.availableCrowd(c, next.route));
++    if (this.lined >= cap) { this.progress = 0; return; }
++    this.progress += ms;
++    if (this.progress >= this.boardMs) { this.progress = 0; this.lined++; }
++  }
++
+   advance(ms: number, boarded: number[] = []): number[] {
+     this.remainder += ms;
+     while (!this.finished && this.remainder >= TUNING.tickMs) {
+       const moving = this.target !== this.position;
+       const eventTick = boardingTicks(this.nextEventMs);
+-      const ticks = moving ? 1 : Math.min(Math.floor(this.remainder / TUNING.tickMs), eventTick);
++      const ticks = true ? 1 : Math.min(Math.floor(this.remainder / TUNING.tickMs), eventTick);
+       const step = ticks * TUNING.tickMs;
+       this.remainder -= step;
+       this.elapsed += step;
+       if (moving) this.updateGangway(boarded);
+       else this.boardFor(step, boarded);
++      this.walkIn();
++      this.lineUp(step);
+       if (ticks < eventTick) continue;
+       for (const dock of this.docks) {
+         const ferry = dock.ferry;
+@@ -458,7 +502,7 @@
+     const ferry = dock?.ferry;
+     const route = ferry?.sailing.route;
+     if (!dock || !ferry || !route || connected === null || ferry.boarded >= ferry.sailing.seats) {
+-      this.progress = 0;
++      if (ferry || connected === null) this.progress = 0;
+       return;
+     }
+     this.progress += ms;
+@@ -481,13 +525,18 @@
+       const dock = this.docks[sailing.dock]!;
+       dock.ferry = { sailing, boarded: 0, fillableOnArrival: false };
+       const { route } = sailing;
+-      dock.queue[route] = Math.min(this.capacity, dock.queue[route] + sailing.crowd);
++      dock.queue[route] = Math.min(this.capacity, dock.queue[route] + sailing.crowd - this.came[this.next]!);
+       let remaining = this.capacity - dock.queue[route];
+       for (const other of ROUTES) {
+         if (other === route) continue;
+         dock.queue[other] = Math.min(remaining, dock.queue[other]);
+         remaining -= dock.queue[other];
+       }
++      if (this.connectedDock === sailing.dock) {
++        const n = Math.min(this.lined, sailing.seats, this.availableCrowd(sailing.dock, route));
++        for (let k = 0; k < n; k++) { this.docks[this.sourceDockFor(sailing.dock, route)!]!.queue[route]--; dock.ferry.boarded++; }
++        this.progress = 0; this.lined = 0;
++      }
+       this.next++;
+     }
+     for (let i = firstArrival; i < this.next; i++) {
+@@ -496,7 +545,7 @@
+       ferry.fillableOnArrival = canFillFerry({
+         timeLeft: boardingTicks(sailing.leave - this.elapsed) * TUNING.tickMs,
+         seatsLeft: sailing.seats,
+-        crowd: this.availableCrowd(sailing.dock, sailing.route),
++        crowd: this.availableCrowd(sailing.dock, sailing.route) + ferry.boarded,
+         boardingMs: 0,
+         slideMs: 0,
+         personMs: this.boardMs,

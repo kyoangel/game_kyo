@@ -1,0 +1,20 @@
+express upgrade boarding others L0 140 (mean 139.3) -> 143 (mean 143.0) -> 145 (mean 144.0) -> 149 (mean 148.9)
+express upgrade boarding others L3 155 (mean 155.6) -> 163 (mean 164.2) -> 171 (mean 170.6) -> 190 (mean 189.4)
+express upgrade gangway others L0 140 (mean 139.3) -> 142 (mean 141.2) -> 142 (mean 140.6) -> 142 (mean 141.6)
+express upgrade gangway others L3 171 (mean 169.2) -> 169 (mean 168.9) -> 175 (mean 175.0) -> 190 (mean 189.4)
+express L0 smart med141 B100 S100 G39 P0 | wait med103 B99 S60 G0 P0 | eager med123 B100 S100 G0 P0 | slow med102 B100 S59 G0 P0 | near med95 B83 S26 G0 P0 | crowd med98 B95 S34 G0 P0 | seeds smart>wait 100 smart>eager 90 of 100
+express L1 smart med155 B100 S100 G93 P38 | wait med116 B100 S100 G0 P0 | eager med150 B100 S100 G78 P19 | slow med114 B100 S98 G0 P0 | near med111 B100 S91 G0 P0 | crowd med113 B100 S99 G0 P0 | seeds smart>wait 100 smart>eager 70 of 100
+express L2 smart med163 B100 S100 G100 P80 | wait med135 B100 S100 G11 P0 | eager med159 B100 S100 G94 P60 | slow med129 B100 S100 G2 P0 | near med126 B100 S100 G2 P0 | crowd med127 B100 S100 G2 P0 | seeds smart>wait 100 smart>eager 61 of 100
+express L3 smart med190 B100 S100 G100 P100 | wait med161 B100 S100 G100 P70 | eager med183 B100 S100 G100 P100 | slow med154 B100 S100 G87 P37 | near med146 B100 S100 G65 P7 | crowd med147 B100 S100 G67 P6 | seeds smart>wait 100 smart>eager 81 of 100
+express upgrade shelter others L0 140 (mean 139.3) -> 148 (mean 146.9) -> 148 (mean 148.4) -> 149 (mean 150.1)
+express upgrade shelter others L3 166 (mean 166.0) -> 176 (mean 176.3) -> 184 (mean 183.8) -> 190 (mean 189.4)
+market upgrade boarding others L0 144 (mean 142.4) -> 146 (mean 146.5) -> 147 (mean 146.9) -> 154 (mean 154.0)
+market upgrade boarding others L3 158 (mean 158.2) -> 168 (mean 167.2) -> 176 (mean 175.9) -> 194 (mean 192.4)
+market upgrade gangway others L0 144 (mean 142.4) -> 146 (mean 145.6) -> 144 (mean 144.3) -> 147 (mean 147.0)
+market upgrade gangway others L3 174 (mean 173.7) -> 175 (mean 174.4) -> 179 (mean 179.7) -> 194 (mean 192.4)
+market L0 smart med143 B100 S100 G48 P1 | wait med104 B97 S52 G0 P0 | eager med119 B100 S100 G1 P0 | slow med102 B100 S42 G0 P0 | near med97 B79 S22 G0 P0 | crowd med99 B88 S30 G0 P0 | seeds smart>wait 100 smart>eager 94 of 100
+market L1 smart med157 B100 S100 G95 P24 | wait med121 B100 S99 G0 P0 | eager med143 B100 S100 G46 P1 | slow med118 B100 S99 G0 P0 | near med115 B100 S95 G0 P0 | crowd med116 B100 S97 G0 P0 | seeds smart>wait 100 smart>eager 90 of 100
+market L2 smart med168 B100 S100 G100 P80 | wait med140 B100 S100 G33 P0 | eager med155 B100 S100 G88 P32 | slow med135 B100 S100 G12 P0 | near med130 B100 S100 G9 P0 | crowd med131 B100 S100 G8 P0 | seeds smart>wait 100 smart>eager 87 of 100
+market L3 smart med193 B100 S100 G100 P100 | wait med164 B100 S100 G100 P63 | eager med180 B100 S100 G100 P99 | slow med158 B100 S100 G97 P35 | near med151 B100 S100 G80 P12 | crowd med151 B100 S100 G82 P11 | seeds smart>wait 100 smart>eager 93 of 100
+market upgrade shelter others L0 144 (mean 142.4) -> 149 (mean 147.5) -> 150 (mean 147.3) -> 151 (mean 149.1)
+market upgrade shelter others L3 170 (mean 169.6) -> 181 (mean 180.9) -> 188 (mean 187.8) -> 194 (mean 192.4)

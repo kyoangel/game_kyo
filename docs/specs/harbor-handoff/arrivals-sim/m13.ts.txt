@@ -1,0 +1,12 @@
+import { P, type Sailing, type Wharf } from './games/harbor-handoff/src/shift.ts'; import { TUNING } from './games/harbor-handoff/src/tuning.ts'; import { generateTimetable } from '/Users/kyolai/Projects/Personal/game-factory/games/harbor-handoff/src/timetable.ts'; import { play } from './bots.ts'; import { smart } from './smart3.ts'; import { runBot } from './games/harbor-handoff/src/shiftBots.ts';
+const B=Number(process.argv[6]),K=Number(process.argv[7]??1);const med=(a:number[])=>[...a].sort((x,y)=>x-y)[a.length>>1]!;P.lined=4;const N=60;const C=Number(process.argv[5]??0);
+export const quick=(t:readonly Sailing[],board:number,slide=560)=>{let k=0;return t.map((s,i)=>i===0||s.at<20000||k++%3===0?s:{...s,at:Math.round(Math.max(s.at,Math.min(s.at+4*board-C*(560-slide),s.leave-2000))/20)*20}).sort((a,b)=>a.at-b.at);};
+const [w,what,arg]=process.argv.slice(2) as [Wharf,string,string];const table=(s:number,lo:any)=>{P.lined=B<0?0:B+Math.round(K*lo.gangway);return (B<0?((t:any)=>t):quick)(generateTimetable(w,s,lo).sailings,TUNING.upgrades.boarding.values[lo.boarding as 0],TUNING.upgrades.gangway.values[lo.gangway as 0]);};
+
+const N2=80;
+if(what==='best'){const l=Number(arg),lo:any={gangway:l,boarding:l,shelter:l};row('L'+l,lo);}
+else for(const v of [0,1,2,3]){const o=Number(what);row('gangway'+v+' others'+o,{gangway:v,boarding:o,shelter:o});}
+function row(name:string,lo:any){const r:any={};const add=(k:string,x:any)=>(r[k]??=[]).push(x.score);
+for(let s=0;s<N2;s++){const t=table(s,lo);add('E:ahead',play(w,'ahead',lo,t));add('E:eager',play(w,'eager',lo,t));add('E:smart',smart(w,lo,t));add('R:react400',play(w,'react',lo,t));add('R:react700',play(w,'react',lo,t,700));if(what==='best')add('R:wait',smart(w,lo,t,400,12000,true));}
+const mean=(a:number[])=>a.reduce((x,y)=>x+y)/a.length;const e=Object.entries(r).map(([k,a]:any)=>[k,med(a),mean(a)] as any);const top=(p:string)=>e.filter((x:any)=>x[0].startsWith(p)).sort((a:any,b:any)=>b[2]-a[2])[0];
+console.log('line'+B+'+'+K,w,name,e.map((x:any)=>x[0]+' '+x[1]+'/'+x[2].toFixed(1)).join(' '),'=> best early vs best reactive +'+((top('E')[2]/top('R')[2]-1)*100).toFixed(0)+'%',top('E')[0],top('R')[0]);}

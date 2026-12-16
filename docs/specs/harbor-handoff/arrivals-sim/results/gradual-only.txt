@@ -1,0 +1,7 @@
+# gradual arrival only (N0) and line lengths, 100 seeds
+N0 L8000 market L0 react s139 d88 f10 | ahead s145 d89 f11 | eager s138 d84 f11 adv d 1.1% s 4.2%
+N0 L8000 market L1 react s161 d97 f13 | ahead s164 d98 f13 | eager s154 d93 f12 adv d 1.0% s 1.3%
+N0 L8000 market L3 react s196 d111 f17 | ahead s196 d112 f17 | eager s188 d108 f16 adv d 0.0% s 0.0%
+N0 L8000 express L0 react s138 d84 f11 | ahead s142 d84 f12 | eager s135 d80 f11 adv d 1.2% s 0.7%
+N0 L8000 express L1 react s155 d92 f13 | ahead s158 d93 f13 | eager s150 d89 f12 adv d 1.1% s 1.4%
+N0 L8000 express L3 react s190 d105 f17 | ahead s191 d106 f17 | eager s189 d105 f17 adv d 0.0% s 0.0%

@@ -1,0 +1,30 @@
+import { P, Shift, WHARVES, type Sailing, type Wharf } from './games/harbor-handoff/src/shift.ts';
+import { TUNING, type Loadout } from './games/harbor-handoff/src/tuning.ts';
+export type Mode = 'react' | 'ahead' | 'eager';
+// react = shipped planner logic. ahead = same, but with nothing worth loading it walks to the best upcoming ferry on the board.
+// eager = always runs to whichever ferry arrives next, even away from one still loading.
+export function play(wharf: Wharf, mode: Mode, loadout: Loadout, sailings: readonly Sailing[], reaction = 400, opts: { look?: number } = {}) {
+  const shift: any = new Shift(sailings, loadout, WHARVES[wharf].sharedPools); const look = opts.look ?? 8000;
+  let pending: number | null = null, noticed = 0; const boarded: number[] = [];
+  while (!shift.finished) {
+    let pref: number | null = null, rank = Infinity, dist = Infinity, fillC = false;
+    const pos = shift.visualPosition;
+    for (let d = 0; d < 3; d++) {
+      const f = shift.docks[d].ferry; if (!f) continue;
+      const n = Math.min(f.sailing.seats - f.boarded, shift.availableCrowd(d, f.sailing.route)); if (n <= 0) continue;
+      const fill = shift.fillAt(d); if (fill && !fill.canBoard) continue;
+      const c = fill?.canFill ?? false, r = f.sailing.leave, p = Math.abs(d - pos);
+      if (c !== fillC ? c : r < rank || (r === rank && p < dist)) { pref = d; rank = r; dist = p; fillC = c; }
+    }
+    if (mode !== 'react') {
+      const next = sailings.filter((s) => s.at > shift.elapsed && s.at - shift.elapsed <= look && !shift.docks[s.dock].ferry)
+        .filter((s) => mode === 'eager' || (s.leave - s.at + Math.min(P.lined, s.seats) * shift.boardMs >= s.seats * shift.boardMs && s.seats <= shift.capacity));
+      const go = mode === 'eager' ? next[0] : next.sort((a, b) => a.at - b.at || a.leave - b.leave)[0];
+      if (go && (mode === 'eager' ? go.at - shift.elapsed < 1500 || pref === null : pref === null)) pref = go.dock;
+    }
+    if (pref !== pending) { pending = pref; noticed = shift.elapsed; }
+    if (pref !== null && pref !== shift.targetDock && shift.elapsed - noticed >= reaction) shift.moveTo(pref);
+    shift.advance(TUNING.tickMs, boarded); boarded.length = 0;
+  }
+  return { score: shift.score, delivered: shift.delivered, full: shift.fullFerries };
+}
