@@ -328,3 +328,13 @@ Deployed 2026-12-16 as kymistudio/games `5cc95f5` (Harbor only). Live check: ful
 Passengers walk from the houses to the pier before their ferry docks. Presentation only; scores, timetables and Daily Shift match 0.5.2 exactly. Spec and lead changes in [round8-implementation.md](round8-implementation.md), simulation behind the choice in [round8-arrivals.md](round8-arrivals.md), verification in [verify-round8.md](verify-round8.md), screenshots `shots/r8-*.png`.
 
 Deployed 2026-12-16 as kymistudio/games `8b81245` (Harbor only). Live check: full real-time shifts on desktop and an emulated phone, a seeded older save kept, no errors.
+
+## Round 9 (0.5.4): boarding count
+
+A player saw five people walk onto a 4-seat ferry. From boarding crew level 1 the gangway has two lanes, and the view kept drawing each passenger for one more interval after the simulation had already seated them. A full 4-seat ferry showed four people aboard and one still walking, for 500 to 660 ms. Every ferry size was affected; crew level 0 was not.
+
+The walkers now come from `boarding.ts`: each reaches the ferry on the tick that seats them, and nobody sets off without a seat, a place in the queue and enough time. `crowd.ts` takes people on the gangway out of their own route's places on the pier. Presentation only: 1,280,000 ticks over 256 timetables match 0.5.3.
+
+Independent verification failed twice and passed on the third run: [1](verify-round9-1.md), [2](verify-round9-2.md), [3](verify-round9-3.md). It found a crossing passenger hiding someone from another route, and a 20 ms flash on the pier. Both are fixed and tested. Screenshots: `shots/r9-*.png`.
+
+Known limits, seen only in hand-built timetables and in none of 9,000 runs on generated ones: a new crowd that replaces a shared queue removes a passenger who is halfway across, because the rules drop them; and waiting people of another route can shift places while a shared queue empties.

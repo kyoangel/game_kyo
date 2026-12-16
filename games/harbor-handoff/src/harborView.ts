@@ -1,5 +1,7 @@
 import Phaser from 'phaser';
 import { arrivalsAt, type Walker } from './arrivals.ts';
+import { boardingWalkers, type BoardingWalker } from './boarding.ts';
+import { FRONT_ROW, activeSlot, crowdSlots } from './crowd.ts';
 import { departurePose, ferryGeometry, FUNNEL, resultOffset, WHEELHOUSE } from './ferryGeometry.ts';
 import { dockColumnAt, dockLayoutMetrics, type DockLayoutMetrics } from './input.ts';
 import { medalFor, ROUTES, ROUTE_SYMBOLS, RUN_MS, type Ferry, type Route, type Shift, type Wharf, WHARF_NAMES } from './shift.ts';
@@ -70,32 +72,6 @@ function bakePeople(scene: Phaser.Scene): void {
   g.destroy();
 }
 
-const CROWD_SLOTS = 8;
-const FRONT_ROW = 4;
-
-function crowdSlots(queue: Readonly<Record<Route, number>>, activeRoute: Route | null, crossingRoute: Route | null): (Route | undefined)[] {
-  const slots = new Array<Route | undefined>(CROWD_SLOTS);
-  const max = CROWD_SLOTS - Number(crossingRoute !== null);
-  const active = activeRoute ? queue[activeRoute] - Number(crossingRoute === activeRoute) : 0;
-  // However many others wait, the route of the current or next ferry keeps the front row.
-  const backMax = max - Math.min(FRONT_ROW, active);
-  let back = 0;
-  for (const route of ROUTES) {
-    if (route === activeRoute) continue;
-    const count = queue[route] - Number(crossingRoute === route);
-    for (let i = 0; i < count && back < backMax; i++) slots[back++] = route;
-  }
-  if (activeRoute) {
-    // Start at the rail-side corner so each new passenger can take a slot without shifting the line.
-    for (let i = 0; i < Math.min(max - back, active); i++) slots[activeSlot(i)] = activeRoute;
-  }
-  return slots;
-}
-
-function activeSlot(index: number): number {
-  return CROWD_SLOTS - 1 - index;
-}
-
 function crowdPoint(x: number, rowStart: number, slot: number, portrait: boolean) {
   return {
     x: x + (slot % 4 - 1.5) * (portrait ? 23 : 21),
@@ -122,6 +98,7 @@ export class HarborView {
   private readonly dockLabels: Phaser.GameObjects.Text[];
   private readonly shownWaiting: number[] = [];
   private readonly walkers: Walker[][] = [];
+  private boarding: BoardingWalker[] = [];
   private readonly queueIconRight = [0, 0, 0];
   private readonly queueLabels: Phaser.GameObjects.Text[];
   private readonly overflowLabels: Phaser.GameObjects.Text[];
@@ -291,7 +268,8 @@ export class HarborView {
     const arrivalAge = arrival ? (shift.elapsed - arrival.at) / 220 : 1;
     const arrivalActive = !reduced && arrival !== undefined && arrivalAge >= 0 && arrivalAge < 1;
 
-    const sourceDock = shift.boardingSourceDock();
+    const boarding = boardingWalkers(shift);
+    const boardingRoute = shift.connectedDock === null ? null : shift.docks[shift.connectedDock]!.ferry?.sailing.route ?? null;
     const arrivals = arrivalsAt(shift);
     for (const [i, dock] of shift.docks.entries()) {
       const x = docks[i]!;
@@ -332,14 +310,13 @@ export class HarborView {
       });
 
       const activeRoute = dock.ferry?.sailing.route ?? next?.route ?? null;
-      const crossingRoute = sourceDock === i && shift.connectedDock !== null
-        ? shift.docks[shift.connectedDock]?.ferry?.sailing.route ?? null
-        : null;
-      const visibleCrowd = crowdSlots(queue, activeRoute, crossingRoute);
+      const crossing = boarding.filter(({ source }) => source === i).length;
+      const visibleCrowd = crowdSlots(queue, activeRoute, crossing, boardingRoute);
+      const standing = visibleCrowd.filter(Boolean).length;
       const personScale = portrait ? 1 : 0.86;
       const rowStart = shore - (portrait ? 78 : 57);
       const rowStep = portrait ? 24 : 19;
-      const hidden = Math.max(0, crowd - CROWD_SLOTS);
+      const hidden = crowd - crossing - standing;
       this.overflowLabels[i]!.setText(hidden > 0 ? (portrait ? `+${hidden}` : `+${hidden} more`) : '')
         .setPosition(x + (portrait ? 62 : 76), rowStart + rowStep / 2);
       visibleCrowd.forEach((route, slot) => {
@@ -472,20 +449,15 @@ export class HarborView {
       : 0;
     this.drawGangway(x, rail, shift.connectedDock !== null, showHint, pulse, bounce, shift.sliding, shift.lanes);
 
-    const ferry = shift.connectedDock === null ? null : shift.docks[shift.connectedDock]?.ferry;
-    if (ferry) {
+    if (boardingRoute) {
       const walkSpan = Math.max(36, (fleetY - 42) - (rail + 10));
-      const walker = (index: number, t: number) => {
-        const lane = shift.lanes === 2 ? (index % 2 ? 13 : -13) : 0;
-        person(g, x + lane, rail + 10 + t * walkSpan + (reduced ? 0 : Math.sin(t * 30) * 2), ferry.sailing.route, index);
-      };
-      if (shift.boardingProgress > 0) walker(ferry.boarded, shift.boardingProgress / shift.lanes);
-      // The crossing animation spans one interval on either side of the boarding tick.
-      if (shift.lanes === 2 && ferry.lastBoardedAt !== undefined) {
-        const elapsed = shift.elapsed - ferry.lastBoardedAt;
-        if (elapsed < shift.boardMs) walker(ferry.boarded - 1, 0.5 + elapsed / (2 * shift.boardMs));
+      for (const { seat, progress } of boarding) {
+        const lane = shift.lanes === 2 ? (seat % 2 ? 13 : -13) : 0;
+        const bob = reduced ? 0 : Math.sin(progress * 30) * 2;
+        person(g, x + lane, rail + 10 + progress * walkSpan + bob, boardingRoute, seat);
       }
     }
+    if (__GK_TEST_HOOKS__) this.boarding = boarding;
 
     // Over the water: people walking in fill the pier above from the first second.
     const hintX = portrait ? Math.min(width - 124, Math.max(124, x + 46)) : x;
@@ -533,6 +505,7 @@ export class HarborView {
     return {
       shownWaiting: this.shownWaiting,
       walkers: this.walkers,
+      boardingWalkers: this.boarding,
       fillCues: this.seatsLabels.map(visibleText),
       queueIconGaps: this.queueLabels.map((label, i) => label.getLeftCenter().x - this.queueIconRight[i]!),
       cueWidths: this.seatsLabels.map((chip) => chip.displayWidth),

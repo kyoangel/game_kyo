@@ -33,6 +33,7 @@ interface HarborState {
   records: Record<'market' | 'express', WharfRecord>;
   allTimeBest: number;
   seed: number;
+  boardingWalkers: { seat: number; source: number; progress: number }[];
   attempts: number;
   fallback: boolean;
   sailings: Sailing[];
@@ -710,3 +711,36 @@ test('grows the waiting crowd without drawing walkers in reduced motion', async 
   expect(harbor.shownWaiting[1]).toBeLessThan(8);
   expect(harbor.waiting[1]).toBe(0);
 });
+
+for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }]) {
+  test(`walks four people onto a 4-seat ferry at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.addInitScript((key) => localStorage.setItem(key, JSON.stringify({
+      shifts: 2, introSeen: true, expressWharf: true, levels: { gangway: 3, boarding: 3, shelter: 3 },
+    })), progressKey);
+    await boot(page);
+    await page.getByRole('button', { name: 'Regular shift' }).click();
+    await forceSeed(page, 18);
+    const { sailings, wharf } = await state(page);
+    expect(wharf).toBe('express');
+    const ferry = sailings.find(({ seats, at }) => seats === 4 && at > 30_000)!;
+    await advanceTo(page, Math.max(0, ferry.at - 1_000));
+    await page.keyboard.press(String(ferry.dock + 1));
+    await advanceTo(page, ferry.at);
+    expect((await state(page)).waiting[ferry.dock]).toBeGreaterThan(4);
+
+    const setOff = new Set<number>();
+    for (let now = ferry.at + 100; now < ferry.leave; now += 100) {
+      await advanceTo(page, now);
+      const { boarded, boardingWalkers } = await state(page);
+      boardingWalkers.forEach(({ seat }) => setOff.add(seat));
+      expect(boarded[ferry.dock]! + boardingWalkers.length).toBeLessThanOrEqual(4);
+      if (boarded[ferry.dock] === 4) break;
+    }
+    const full = await state(page);
+    expect([...setOff]).toEqual([0, 1, 2, 3]);
+    expect(full.boarded[ferry.dock]).toBe(4);
+    expect(full.boardingWalkers).toEqual([]);
+    expect(full.fillCues[ferry.dock]).toBe('4/4 aboard');
+  });
+}

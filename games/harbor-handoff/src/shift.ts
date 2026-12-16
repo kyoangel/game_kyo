@@ -369,12 +369,10 @@ export class Shift {
     return pool.docks.reduce((sum, idx) => sum + (this.docks[idx]?.queue[route] ?? 0), 0);
   }
 
-  boardingSourceDock(): number | null {
-    const connected = this.connectedDock;
-    if (connected === null || this.progress <= 0) return null;
-    const ferry = this.docks[connected]?.ferry;
-    if (!ferry) return null;
-    return this.sourceDockFor(connected, ferry.sailing.route);
+  /** Docks that can send passengers of this route to the ferry, in the order they are used. */
+  sourceDocks(dockIndex: number, route: Route): number[] {
+    const pool = this.sharedPools.find((entry) => entry.route === route && entry.docks.includes(dockIndex));
+    return [dockIndex, ...(pool?.docks.filter((dock) => dock !== dockIndex) ?? [])];
   }
 
   lift(): void {
@@ -448,13 +446,7 @@ export class Shift {
   }
 
   private sourceDockFor(dockIndex: number, route: Route): number | null {
-    if ((this.docks[dockIndex]?.queue[route] ?? 0) > 0) return dockIndex;
-    const pool = this.sharedPools.find((entry) => entry.route === route && entry.docks.includes(dockIndex));
-    if (!pool) return null;
-    for (const idx of pool.docks) {
-      if ((this.docks[idx]?.queue[route] ?? 0) > 0) return idx;
-    }
-    return null;
+    return this.sourceDocks(dockIndex, route).find((dock) => this.docks[dock]!.queue[route] > 0) ?? null;
   }
 
   private updateGangway(boarded: number[]): void {

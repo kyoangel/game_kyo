@@ -1,17 +1,17 @@
 # Harbor Handoff: CrazyGames Basic Launch checklist
 
-Package version 0.5.3 (2026-12-16). Nothing has been registered, uploaded or submitted.
+Package version 0.5.4 (2026-12-16). Nothing has been registered, uploaded or submitted.
 
-0.5.3 shows passengers walking in before their ferry docks, moves the first-shift hint just below the gangway, and has both videos recorded again. Rules, scoring, timetables, saves, sound and covers are the same as 0.5.2. Old zips are in `archive/`; do not upload them.
+0.5.4 fixes the boarding animation, which could show one person more than the ferry had seats, and has both videos recorded again. Rules, scoring, timetables, saves, sound and covers are the same as 0.5.3. Old zips are in `archive/`; do not upload them.
 
 Platform rules come from docs.crazygames.com (intro, technical, gameplay, game-covers, automatic progress save, Basic Launch metrics), read on 2026-12-16. "Form note" means this repo's own notes from the developer portal on 2026-11-22; check those again in the form.
-Evidence: `docs/specs/harbor-handoff/verify-submission.md` (independent check of the 0.5.0 zip), `verify-round6.md` (0.5.1 sound, inputs, saves and layout) and `verify-round7.md` (0.5.2 ferries, exit, horn, package, covers and videos) and `verify-round8.md` (0.5.3 scores, arrivals, saves) in the same folder. Checks not marked with a version were made on earlier packages and not all repeated.
+Evidence: `docs/specs/harbor-handoff/verify-submission.md` (independent check of the 0.5.0 zip), `verify-round6.md` (0.5.1 sound, inputs, saves and layout) and `verify-round7.md` (0.5.2 ferries, exit, horn, package, covers and videos) and `verify-round8.md` (0.5.3 scores, arrivals, saves) and `verify-round9-3.md` (0.5.4 boarding count and scores) in the same folder. Checks not marked with a version were made on earlier packages and not all repeated.
 
 ## Package
 
 | Requirement | Result | Status |
 |---|---|---|
-| Total size at most 50 MB without the SDK, 20 MB for the mobile home page | 1.60 MB unpacked, 382 KB zip | Verified |
+| Total size at most 50 MB without the SDK, 20 MB for the mobile home page | 1.60 MB unpacked, 383 KB zip | Verified |
 | At most 1,500 files | 3 files | Verified |
 | Relative paths only | Runs from a deep subpath in a cross-origin iframe | Verified |
 | SDK optional in Basic Launch | No SDK included | Verified |
@@ -41,7 +41,7 @@ Evidence: `docs/specs/harbor-handoff/verify-submission.md` (independent check of
 |---|---|---|
 | Covers 1920x1080, 800x1200, 800x800 | Exact sizes | Verified |
 | Only the title as text; no border, icon or logo | Title only. The studio name was left out for this reason | Verified |
-| Landscape 16:9 and portrait 2:3 videos, 15-20 s, at most 50 MB | 17.2 s, 1920x1080 and 1080x1620, 1.9 and 2.0 MB; recorded again for 0.5.3 | Verified |
+| Landscape 16:9 and portrait 2:3 videos, 15-20 s, at most 50 MB | 17.2 s, 1920x1080 and 1080x1620, 1.9 and 2.0 MB; recorded again for 0.5.4 | Verified |
 | No sound, mouse cursor, promotional text or fast-forward | None; real game speed | Verified |
 | Opens on the cover | Yes, 0.7 s then a short fade | Verified |
 | No black bars | None. Portrait has 19 px tinted margins from the game's own background | Verified |
