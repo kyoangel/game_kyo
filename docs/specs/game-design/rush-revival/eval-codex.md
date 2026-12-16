@@ -1,0 +1,32 @@
+# CrazyGames retry evaluation
+
+Scores run from 1 (weakest) to 5 (strongest). Higher means safer for QA and cheaper for round cost. Scores and forecasts are guesses. First-run timings come from scripted inputs, with the parallel captures used only for layout (dist/rushrevival/FACTS.md:5–7).
+
+| Criterion | Neon Rush | Chrono Rush |
+|---|---|---|
+| QA rejection risk | **3/5.** The rejected build was v2.8.4. The current game has a documented visual and gameplay overhaul, but the covers still depict the old game (games/dodge-drop/game.json:49–54, docs/specs/dodge-drop/v3-resubmit-notes.md:63–90, covers.png). | **1/5.** The reported rejection has no recorded reason. The Half-Minute Hero resemblance is a plausible fresh rejection risk under the originality criterion (dist/rushrevival/FACTS.md:4,11–12). |
+| Originality | **3/5.** Falling-obstacle survival is familiar (guess). Charging a shield by deliberately grazing storm clouds gives players a reason to take risks (games/dodge-drop/src/PlayScene.ts:1247–1266). | **2/5.** The combination of 30-second leveling, village equipment, a demon boss and a paid Time Goddess rewind is unusually close to Half-Minute Hero (guess). Arena combos and chapter rotation offer differentiation (dist/rushrevival/FACTS.md:12, games/chrono-rush/src/balance.ts:30–41,62–64, games/chrono-rush/src/strings.ts:17–35, games/chrono-rush/src/chapters.ts:81–103,371–387). |
+| First 30 seconds | **2/5.** Scripted deaths at 6s desktop and 12s phone precede 15s Bronze and lead to a revive prompt. Existing assist takes repeated losses to activate (dist/rushrevival/FACTS.md:6, games/dodge-drop/src/progression.ts:45–57, realsheet-dodge-drop-phone.png). | **2/5.** Desktop auto-enters a shop with 10 gold against a 13 minimum. Phone beats the boss around 12s and reaches credits that wait for input. Skip exists and progression continues through results (dist/rushrevival/FACTS.md:6, games/chrono-rush/src/PlayScene.ts:1163–1176,2953–2959,3018–3027, games/chrono-rush/src/results.ts:317–322). |
+| Chance of 10 minutes per play | **2/5.** Medals, tier starts and workshop upgrades can chain retries. Sustaining ten minutes after repeated short deaths is a guess (games/dodge-drop/src/medals.ts:4–10, games/dodge-drop/src/progression.ts:61–74, games/dodge-drop/src/workshop.ts:60–74). | **3/5.** The campaign, escalating bosses and Camp upgrades give a stronger route to ten minutes if early stage transitions become immediate (guess, games/chrono-rush/src/balance.ts:43–48,71–86, games/chrono-rush/game.json:9). |
+| D1 hooks | **3/5.** Replacement missions, rank and upgrade progress (games/dodge-drop/src/missions.ts:104–125, games/dodge-drop/src/workshop.ts:60–74). | **4/5.** Saved stage medals, next-stage unlocks and eventual Boss Rush (games/chrono-rush/src/meta.ts:469–489). |
+| Thumbnail | **2/5.** Readable title at small size, obsolete block-and-square art (covers.png, realsheet-dodge-drop-phone.png). | **4/5.** Hero, boss and clock communicate the premise. Small tagline fades (covers.png). |
+| Mobile | **4/5.** Portrait fills most of the screen and landscape retains a centered lane (sheet-dodge-drop-phone.png, sheet-dodge-drop-land.png, games/dodge-drop/src/main.ts:14–21). | **2/5.** Landscape has more usable controls. Portrait compresses the HUD and Dash into a narrow strip. Manifest declares landscape (sheet-chrono-rush-land.png, realsheet-chrono-rush-phone.png, games/chrono-rush/game.json:17–18). |
+| Cost | **4/5.** Three rounds, with an optional fourth (guess). | **1/5.** At least four rounds for a distinct core mechanic, opening, mobile presentation and regression pass (guess). |
+
+Source grep found no daily reward or daily challenge in either. Neon's legacy day field is ignored (games/dodge-drop/src/missions.ts:151–167, dist/rushrevival/FACTS.md:10).
+
+## Must fix before retry
+
+- **Neon.** Replace stale store media. In the CrazyGames build, fix gameplay signaling during the revive decision. The kit pauses the scene immediately but defers gameplayStop until settlement when revive is offered (covers.png, packages/game-kit/src/kit.ts:128–163, packages/game-kit/src/session.ts:56–61).
+- **Chrono.** Make a signature mechanic that changes first-stage decisions, address the shop and credits interruptions, and verify the landscape mobile entry and controls. Treat originality and first-run quality as submission gates (guess, dist/rushrevival/FACTS.md:6,11–12, sheet-chrono-rush-land.png).
+
+## Pick and plan
+
+**Polish Neon Rush first. Confidence 78% (guess).** Its documented overhaul gives it the shorter retry path (guess, docs/specs/dodge-drop/v3-resubmit-notes.md:63–90). The strongest counterargument is Chrono's deeper progression, which could sustain longer sessions once transitions improve (guess, games/chrono-rush/src/meta.ts:469–489). Park Chrono for an originality prototype built around spending seconds on alternate routes and arena moves (guess). Switch if that prototype tests as distinct, seven of eight fresh players reach stage two unaided, and matched sessions outlast polished Neon (guess, docs/specs/dodge-drop/v3-resubmit-notes.md:63–90, games/chrono-rush/src/meta.ts:469–489).
+
+Each future round includes implementation, verification and a staging deploy (guess).
+
+1. **QA.** Trace start/stop through revive decline, timeout, success and ad failure. Pass with balanced callbacks that report active play only while the player has control, one settlement per completed run and saves surviving reload. Verify portrait, landscape and rotation with the CrazyGames build (guess).
+2. **QA and opening metrics.** Replace square and landscape covers and gameplay footage. Each shows the current plane and storm clouds. At least six of eight viewers identify the plane and hazard in the 160px preview. Teach grazing early and offer immediate retry after the first death. At least six of eight fresh testers earn Bronze by attempt two (guess).
+3. **Metrics.** Add a short storm route with three distinct patterns and a visible completion reward. Pilot it against the prior build. Target at least 80% reaching one minute and 10 minutes of average play before retry. Judge live cover CTR against the category’s top 20% benchmark (guess, dist/rushrevival/FACTS.md:11).
+4. **Optional metrics.** If D1 trails 10%, pilot a daily storm seed. Verify one reward per date across reloads and measure D1 in a fresh cohort (guess, dist/rushrevival/FACTS.md:11).
