@@ -40,6 +40,8 @@ interface HarborState {
   levels: Loadout;
   lanes: number;
   waiting: number[];
+  shownWaiting: number[];
+  walkers: { route: Sailing['route']; index: number; progress: number }[][];
   crowdOverflow: string[];
   cueSize: number;
   cueWidths: number[];
@@ -670,4 +672,41 @@ test('spaces portrait chips and the two-digit Express queue with three icons', a
   };
   assertGaps(harbor.forecasts, harbor.forecastWidths);
   assertGaps(harbor.fillCues, harbor.cueWidths);
+});
+
+test('shows passengers before the second ferry without boarding them early', async ({ page }) => {
+  await boot(page);
+  await page.keyboard.press('2');
+  await advanceTo(page, 1_000);
+  const walking = await state(page);
+  expect(walking.connected).toBe(1);
+  expect(walking.walkers[1]!.length).toBeGreaterThan(0);
+  expect(walking.waiting[1]).toBe(0);
+  expect(walking.shownWaiting[1]).toBe(0);
+
+  await advanceTo(page, 4_000);
+  const growing = await state(page);
+  expect(growing.shownWaiting[1]).toBeGreaterThan(0);
+  expect(growing.shownWaiting[1]).toBeLessThan(8);
+  expect(growing.waiting[1]).toBe(0);
+  expect(growing.boarded[1]).toBe(0);
+  expect(growing.fillCues[1]).toBe('');
+
+  await advanceTo(page, 8_000);
+  const docked = await state(page);
+  expect(docked.shownWaiting[1]).toBe(docked.waiting[1]);
+  expect(docked.waiting[1]).toBe(8);
+  expect(docked.walkers[1]).toEqual([]);
+});
+
+test('grows the waiting crowd without drawing walkers in reduced motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await boot(page);
+  await advanceTo(page, 4_000);
+  const harbor = await state(page);
+  expect(harbor.reducedMotion).toBe(true);
+  expect(harbor.walkers).toEqual([[], [], []]);
+  expect(harbor.shownWaiting[1]).toBeGreaterThan(0);
+  expect(harbor.shownWaiting[1]).toBeLessThan(8);
+  expect(harbor.waiting[1]).toBe(0);
 });

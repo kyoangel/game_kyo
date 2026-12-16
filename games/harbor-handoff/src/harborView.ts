@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { arrivalsAt, type Walker } from './arrivals.ts';
 import { departurePose, ferryGeometry, FUNNEL, resultOffset, WHEELHOUSE } from './ferryGeometry.ts';
 import { dockColumnAt, dockLayoutMetrics, type DockLayoutMetrics } from './input.ts';
 import { medalFor, ROUTES, ROUTE_SYMBOLS, RUN_MS, type Ferry, type Route, type Shift, type Wharf, WHARF_NAMES } from './shift.ts';
@@ -49,38 +50,57 @@ function person(g: Phaser.GameObjects.Graphics, x: number, y: number, route: Rou
   g.fillRoundedRect(x - 7 * scale, y - 13 * scale, 14 * scale, 5 * scale, 2 * scale);
 }
 
-function crowdSlots(queue: Record<Route, number>, activeRoute: Route | null, crossingRoute: Route | null): Route[] {
-  const max = 8 - Number(crossingRoute !== null);
-  const remaining: Record<Route, number> = {
-    triangle: Math.max(0, queue.triangle - Number(crossingRoute === 'triangle')),
-    circle: Math.max(0, queue.circle - Number(crossingRoute === 'circle')),
-    square: Math.max(0, queue.square - Number(crossingRoute === 'square')),
-  };
-  const order: Route[] = activeRoute
-    ? [activeRoute, ...ROUTES.filter((r) => r !== activeRoute)]
-    : [...ROUTES];
-  const present = order.filter((route) => remaining[route] > 0);
-  const picked: Route[] = [];
-  // Interleave routes so mismatched crowds remain clearly visible even when queues are large.
-  while (picked.length < max && present.length > 0) {
-    for (let i = 0; i < present.length && picked.length < max; i++) {
-      const route = present[i]!;
-      if (remaining[route] > 0) {
-        picked.push(route);
-        remaining[route]--;
-      }
-    }
-    for (let i = present.length - 1; i >= 0; i--) {
-      if (remaining[present[i]!] <= 0) present.splice(i, 1);
+// People on the pier are baked sprites: redrawing each as vectors every frame cost weak phones about 10%.
+const PERSON = { width: 28, height: 32, x: 12, y: 15, resolution: 2, looks: 6 };
+
+const personKey = (route: Route, look: number) => `harbor-person-${route}-${look}`;
+
+function bakePeople(scene: Phaser.Scene): void {
+  const { width, height, x, y, resolution, looks } = PERSON;
+  const g = scene.make.graphics({}, false);
+  for (const route of ROUTES) {
+    for (let look = 0; look < looks; look++) {
+      const key = personKey(route, look);
+      if (scene.textures.exists(key)) continue;
+      g.clear();
+      person(g, x * resolution, y * resolution, route, look, resolution);
+      g.generateTexture(key, width * resolution, height * resolution);
     }
   }
-  // Place mismatched routes on the back row and matching route on the front row near the gangway.
+  g.destroy();
+}
+
+const CROWD_SLOTS = 8;
+const FRONT_ROW = 4;
+
+function crowdSlots(queue: Readonly<Record<Route, number>>, activeRoute: Route | null, crossingRoute: Route | null): (Route | undefined)[] {
+  const slots = new Array<Route | undefined>(CROWD_SLOTS);
+  const max = CROWD_SLOTS - Number(crossingRoute !== null);
+  const active = activeRoute ? queue[activeRoute] - Number(crossingRoute === activeRoute) : 0;
+  // However many others wait, the route of the current or next ferry keeps the front row.
+  const backMax = max - Math.min(FRONT_ROW, active);
+  let back = 0;
+  for (const route of ROUTES) {
+    if (route === activeRoute) continue;
+    const count = queue[route] - Number(crossingRoute === route);
+    for (let i = 0; i < count && back < backMax; i++) slots[back++] = route;
+  }
   if (activeRoute) {
-    const mismatched = picked.filter((r) => r !== activeRoute);
-    const matching = picked.filter((r) => r === activeRoute);
-    return [...mismatched, ...matching];
+    // Start at the rail-side corner so each new passenger can take a slot without shifting the line.
+    for (let i = 0; i < Math.min(max - back, active); i++) slots[activeSlot(i)] = activeRoute;
   }
-  return picked;
+  return slots;
+}
+
+function activeSlot(index: number): number {
+  return CROWD_SLOTS - 1 - index;
+}
+
+function crowdPoint(x: number, rowStart: number, slot: number, portrait: boolean) {
+  return {
+    x: x + (slot % 4 - 1.5) * (portrait ? 23 : 21),
+    y: rowStart + Math.floor(slot / 4) * (portrait ? 24 : 19),
+  };
 }
 
 export interface HarborRenderExtras {
@@ -93,10 +113,15 @@ export interface HarborRenderExtras {
 
 export class HarborView {
   private readonly backdrop: Phaser.GameObjects.Graphics;
+  private readonly crowdLayer: Phaser.GameObjects.Container;
+  private readonly people: Phaser.GameObjects.Image[] = [];
+  private peopleShown = 0;
   private readonly props: Phaser.GameObjects.Graphics;
   private readonly title: Phaser.GameObjects.Text;
   private readonly tagline: Phaser.GameObjects.Text;
   private readonly dockLabels: Phaser.GameObjects.Text[];
+  private readonly shownWaiting: number[] = [];
+  private readonly walkers: Walker[][] = [];
   private readonly queueIconRight = [0, 0, 0];
   private readonly queueLabels: Phaser.GameObjects.Text[];
   private readonly overflowLabels: Phaser.GameObjects.Text[];
@@ -123,6 +148,8 @@ export class HarborView {
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
     this.backdrop = scene.add.graphics();
+    bakePeople(scene);
+    this.crowdLayer = scene.add.container();
     this.props = scene.add.graphics();
     this.title = this.text('Harbor Handoff', 44, '#173f40', SERIF).setOrigin(0, 0);
     this.tagline = this.text('ONE GANGWAY  /  TIMED DEPARTURES', 16, '#285654').setOrigin(0, 0);
@@ -138,7 +165,7 @@ export class HarborView {
     // Phones scale the canvas to about 0.72, so this key cue stays at 17 units or more.
     this.seatsLabels = ROUTES.map(() => this.text('', 17, '#173f40').setPadding(7, 2));
     this.hint = this.text('Tap a dock or drag', 20, '#173f40')
-      .setBackgroundColor('#ffe28a').setPadding(12, 6);
+      .setBackgroundColor('#ffe28a').setPadding(12, 4);
     this.feedback = this.text('', 16, '#173f40').setBackgroundColor('#ffdf80').setPadding(10, 5);
     this.shiftLabel = this.text('', 15, '#a6d7c6');
     this.shiftClock = this.text('', 31, '#fff1d2');
@@ -191,6 +218,7 @@ export class HarborView {
     const { width, height, shore, fleetY, docks, rail, portrait } = this.frame;
     const g = this.props;
     g.clear();
+    this.peopleShown = 0;
     const reduced = this.reducedMotion.matches;
     const pulse = reduced ? 0.5 : 0.5 + 0.5 * Math.sin(shift.elapsed / (shift.rush ? 110 : 210));
     const shiftSeconds = Math.ceil((RUN_MS - shift.elapsed) / 1000);
@@ -264,14 +292,23 @@ export class HarborView {
     const arrivalActive = !reduced && arrival !== undefined && arrivalAge >= 0 && arrivalAge < 1;
 
     const sourceDock = shift.boardingSourceDock();
+    const arrivals = arrivalsAt(shift);
     for (const [i, dock] of shift.docks.entries()) {
       const x = docks[i]!;
-      const crowd = ROUTES.reduce((sum, route) => sum + dock.queue[route], 0);
+      const { queue, walkers } = arrivals[i]!;
+      const crowd = ROUTES.reduce((sum, route) => sum + queue[route], 0);
+      const next = shift.nextSailing(i);
+      if (__GK_TEST_HOOKS__) {
+        this.shownWaiting[i] = crowd;
+        this.walkers[i] = reduced ? [] : walkers;
+      }
       this.dockLabels[i]!.setText(isExpress && i === 1 ? 'EXPRESS' : `DOCK 0${i + 1}`);
 
       const isConnected = shift.connectedDock === i;
       const isTarget = shift.sliding && shift.targetDock === i;
       const labelBoxY = shore - (portrait ? 143 : 116);
+      g.fillStyle(INK);
+      g.fillRoundedRect(x - 42, labelBoxY, 84, 24, 7);
       if (isConnected) {
         g.lineStyle(3, GOLD, arrivalActive && arrival.dock === i ? 1 : 0.85);
         g.strokeRoundedRect(x - 44, labelBoxY - 2, 88, 28, 8);
@@ -280,7 +317,7 @@ export class HarborView {
         g.strokeRoundedRect(x - 45, labelBoxY - 3, 90, 30, 9);
       }
 
-      const presentRoutes = ROUTES.filter((route) => dock.queue[route] > 0);
+      const presentRoutes = ROUTES.filter((route) => queue[route] > 0);
       const queueLabel = this.queueLabels[i]!;
       queueLabel.setText(`${crowd} waiting`);
       const iconWidth = 22;
@@ -294,24 +331,37 @@ export class HarborView {
         badge(g, left + iconWidth / 2 + idx * iconStep, queueLabel.y, route, 7.5);
       });
 
-      const activeRoute = dock.ferry?.sailing.route ?? null;
+      const activeRoute = dock.ferry?.sailing.route ?? next?.route ?? null;
       const crossingRoute = sourceDock === i && shift.connectedDock !== null
         ? shift.docks[shift.connectedDock]?.ferry?.sailing.route ?? null
         : null;
-      const visibleCrowd = crowdSlots(dock.queue, activeRoute, crossingRoute);
+      const visibleCrowd = crowdSlots(queue, activeRoute, crossingRoute);
       const personScale = portrait ? 1 : 0.86;
       const rowStart = shore - (portrait ? 78 : 57);
       const rowStep = portrait ? 24 : 19;
-      const hidden = crowd - visibleCrowd.length - Number(crossingRoute !== null);
+      const hidden = Math.max(0, crowd - CROWD_SLOTS);
       this.overflowLabels[i]!.setText(hidden > 0 ? (portrait ? `+${hidden}` : `+${hidden} more`) : '')
         .setPosition(x + (portrait ? 62 : 76), rowStart + rowStep / 2);
-      visibleCrowd.forEach((route, shown) => {
-        const dx = x + (shown % 4 - 1.5) * (portrait ? 23 : 21);
-        const dy = rowStart + Math.floor(shown / 4) * rowStep;
-        person(g, dx, dy, route, shown, personScale);
+      visibleCrowd.forEach((route, slot) => {
+        if (!route) return;
+        const point = crowdPoint(x, rowStart, slot, portrait);
+        this.placePerson(point.x, point.y, route, slot, personScale);
       });
+      if (!reduced) {
+        const side = i === 0 ? -1 : 1;
+        // Clear of the overflow label on the right of the crowd; dock 1 uses its free left side.
+        const laneX = x + side * (portrait ? 84 : 114);
+        for (const walker of walkers) {
+          const others = crowd - queue[walker.route];
+          const slot = activeSlot(walker.index);
+          const visible = walker.index < FRONT_ROW || slot >= others;
+          const end = visible
+            ? crowdPoint(x, rowStart, slot, portrait)
+            : { x: side === 1 ? laneX : x - 56, y: rowStart + rowStep / 2 };
+          this.drawWalker(x, side, laneX, end, walker, visible ? slot : walker.index, personScale);
+        }
+      }
 
-      const next = shift.nextSailing(i);
       this.nextLabels[i]!.setVisible(Boolean(next)).setText(next
         ? `Next ${ROUTE_SYMBOLS[next.route]} · ${next.seats} seats · ${Math.ceil((next.at - shift.elapsed) / 1000)}s`
         : '');
@@ -366,6 +416,8 @@ export class HarborView {
         }
       }
     }
+
+    for (let i = this.peopleShown; i < this.people.length; i++) this.people[i]!.setVisible(false);
 
     const x = this.railX(shift.visualPosition);
 
@@ -435,8 +487,9 @@ export class HarborView {
       }
     }
 
+    // Over the water: people walking in fill the pier above from the first second.
     const hintX = portrait ? Math.min(width - 124, Math.max(124, x + 46)) : x;
-    this.hint.setPosition(hintX, rail - (portrait ? 66 : 48)).setVisible(showHint);
+    this.hint.setPosition(hintX, rail + (portrait ? 50 : 42)).setVisible(showHint && shift.connectedDock === null);
     if (showHint) {
       g.fillStyle(0xffe28a);
       g.fillTriangle(x - 8, rail - (portrait ? 38 : 26), x + 8, rail - (portrait ? 38 : 26), x, rail - 20);
@@ -478,6 +531,8 @@ export class HarborView {
   feedbackState() {
     const visibleText = (label: Phaser.GameObjects.Text) => label.visible ? label.text : '';
     return {
+      shownWaiting: this.shownWaiting,
+      walkers: this.walkers,
       fillCues: this.seatsLabels.map(visibleText),
       queueIconGaps: this.queueLabels.map((label, i) => label.getLeftCenter().x - this.queueIconRight[i]!),
       cueWidths: this.seatsLabels.map((chip) => chip.displayWidth),
@@ -531,8 +586,6 @@ export class HarborView {
       g.fillRoundedRect(x - 43, shore - 24, 86, 59, 9);
       g.lineStyle(2, 0xaa774d);
       for (let post = -27; post <= 27; post += 18) g.lineBetween(x + post, shore - 15, x + post, shore + 30);
-      g.fillStyle(INK);
-      g.fillRoundedRect(x - 42, shore - (portrait ? 143 : 116), 84, 24, 7);
     }
 
     g.lineStyle(8, 0xac814f);
@@ -555,6 +608,33 @@ export class HarborView {
     g.fillRoundedRect(width * 0.06, panelY, width * 0.88, portrait ? 96 : 74, 16);
     g.lineStyle(2, 0x6bb9a4, 0.7);
     g.strokeRoundedRect(width * 0.06, panelY, width * 0.88, portrait ? 96 : 74, 16);
+  }
+
+  private placePerson(x: number, y: number, route: Route, index: number, scale: number): void {
+    const i = this.peopleShown++;
+    let image = this.people[i];
+    if (!image) {
+      image = this.scene.add.image(0, 0, personKey(route, 0)).setOrigin(PERSON.x / PERSON.width, PERSON.y / PERSON.height);
+      this.people.push(image);
+      this.crowdLayer.add(image);
+    }
+    image.setTexture(personKey(route, index % PERSON.looks)).setPosition(x, y).setScale(scale / PERSON.resolution).setVisible(true);
+  }
+
+  private drawWalker(
+    x: number, side: -1 | 1, laneX: number, end: { x: number; y: number }, walker: Walker, index: number, scale: number,
+  ): void {
+    const { portrait, shore } = this.frame;
+    const houseScale = portrait ? 1.25 : 0.83;
+    const doorX = x + (side === -1 ? -31 : 21.2) * houseScale;
+    const doorY = shore - (portrait ? 153 : 120) + (side === -1 ? 0 : 2);
+    const { progress } = walker;
+    const across = Math.min(1, progress / 0.32);
+    const down = Phaser.Math.Clamp((progress - 0.32) / 0.38, 0, 1);
+    const into = Phaser.Math.Clamp((progress - 0.7) / 0.3, 0, 1);
+    const bob = Math.sin(progress * Math.PI * 8) ** 2 * 2;
+    this.placePerson(Phaser.Math.Linear(Phaser.Math.Linear(doorX, laneX, across), end.x, into),
+      Phaser.Math.Linear(doorY, end.y, down) - bob, walker.route, index, scale);
   }
 
   private house(g: Phaser.GameObjects.Graphics, x: number, base: number, s: number, roof: number): void {

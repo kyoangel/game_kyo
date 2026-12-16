@@ -31,6 +31,18 @@ export interface Sailing {
   crowd: number;
 }
 
+export function joinQueue(queue: Readonly<Dock['queue']>, { route, crowd }: Sailing, capacity: number): Dock['queue'] {
+  const joined = { ...queue };
+  joined[route] = Math.min(capacity, joined[route] + crowd);
+  let remaining = capacity - joined[route];
+  for (const other of ROUTES) {
+    if (other === route) continue;
+    joined[other] = Math.min(remaining, joined[other]);
+    remaining -= joined[other];
+  }
+  return joined;
+}
+
 export interface Ferry {
   sailing: Sailing;
   boarded: number;
@@ -250,12 +262,12 @@ export class Shift {
   private remainder = 0;
   private next = 0;
 
-  private readonly sailings: readonly Sailing[];
+  readonly sailings: readonly Sailing[];
   readonly slideMs: number;
   readonly boardMs: number;
   readonly capacity: number;
   readonly lanes: number;
-  private readonly sharedPools: readonly SharedPool[];
+  readonly sharedPools: readonly SharedPool[];
 
   constructor(sailings: readonly Sailing[], loadout: Loadout, sharedPools: readonly SharedPool[] = []) {
     this.sailings = sailings;
@@ -480,14 +492,7 @@ export class Shift {
     for (let sailing = this.sailings[this.next]; sailing && sailing.at <= this.elapsed; sailing = this.sailings[this.next]) {
       const dock = this.docks[sailing.dock]!;
       dock.ferry = { sailing, boarded: 0, fillableOnArrival: false };
-      const { route } = sailing;
-      dock.queue[route] = Math.min(this.capacity, dock.queue[route] + sailing.crowd);
-      let remaining = this.capacity - dock.queue[route];
-      for (const other of ROUTES) {
-        if (other === route) continue;
-        dock.queue[other] = Math.min(remaining, dock.queue[other]);
-        remaining -= dock.queue[other];
-      }
+      Object.assign(dock.queue, joinQueue(dock.queue, sailing, this.capacity));
       this.next++;
     }
     for (let i = firstArrival; i < this.next; i++) {

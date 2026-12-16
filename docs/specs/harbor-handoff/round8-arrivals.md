@@ -1,4 +1,6 @@
-# Harbor Handoff round 8: gradual arrivals and early gangway (simulated, NOT implemented)
+# Harbor Handoff round 8: gradual arrivals and early gangway (simulation)
+
+> The owner chose gradual arrival as presentation only. It shipped in 0.5.3: [round8-implementation.md](round8-implementation.md). The early-gangway rules below were not implemented.
 
 Date: 2026-12-16. Shipped version stays 0.5.2.
 
