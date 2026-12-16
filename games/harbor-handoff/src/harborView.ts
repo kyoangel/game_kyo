@@ -4,7 +4,8 @@ import { boardingWalkers, type BoardingWalker } from './boarding.ts';
 import { FRONT_ROW, activeSlot, crowdSlots } from './crowd.ts';
 import { departurePose, ferryGeometry, FUNNEL, resultOffset, WHEELHOUSE } from './ferryGeometry.ts';
 import { dockColumnAt, dockLayoutMetrics, type DockLayoutMetrics } from './input.ts';
-import { medalFor, ROUTES, ROUTE_SYMBOLS, RUN_MS, type Ferry, type Route, type Shift, type Wharf, WHARF_NAMES } from './shift.ts';
+import { medalFor, ROUTES, ROUTE_SYMBOLS, RUN_MS, type Ferry, type Route, type Shift, type Wharf } from './shift.ts';
+import type { Say } from './strings.ts';
 import { TUNING } from './tuning.ts';
 
 const INK = 0x173f40;
@@ -120,33 +121,37 @@ export class HarborView {
   private chipWidthLimit = 158;
 
   private readonly scene: Phaser.Scene;
+  private readonly say: Say;
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-  constructor(scene: Phaser.Scene) {
+  constructor(scene: Phaser.Scene, say: Say) {
     this.scene = scene;
+    this.say = say;
+    // Chinese characters need more pixels than capitals at the smallest sizes.
+    const small = say('lang') === 'zh-TW' ? 14 : 11;
     this.backdrop = scene.add.graphics();
     bakePeople(scene);
     this.crowdLayer = scene.add.container();
     this.props = scene.add.graphics();
     this.title = this.text('Harbor Handoff', 44, '#173f40', SERIF).setOrigin(0, 0);
-    this.tagline = this.text('ONE GANGWAY  /  TIMED DEPARTURES', 16, '#285654').setOrigin(0, 0);
-    this.dockLabels = ROUTES.map((_, i) => this.text(`DOCK 0${i + 1}`, 15, '#ffedc9'));
+    this.tagline = this.text(say('hud.tagline'), 16, '#285654').setOrigin(0, 0);
+    this.dockLabels = ROUTES.map(() => this.text('', 15, '#ffedc9'));
     this.queueLabels = ROUTES.map(() => this.text('', 16, '#173f40'));
     this.overflowLabels = ROUTES.map(() => this.text('', 14, '#173f40'));
-    this.sharedLabel = this.text('SHARED ▲', 11, '#173f40').setVisible(false);
+    this.sharedLabel = this.text(say('dock.shared'), small, '#173f40').setVisible(false);
     this.nextLabels = ROUTES.map(() => this.text('', 15, '#ffedc9')
       .setBackgroundColor('#104d4d').setPadding(6, 3));
     this.departureStamps = ROUTES.map(() => this.text('', 22, '#173f40').setPadding(9, 4));
-    this.fullBadges = ROUTES.map(() => this.text('FULL', 13, '#ffcc54').setVisible(false));
+    this.fullBadges = ROUTES.map(() => this.text(say('ferry.full'), 13, '#ffcc54').setVisible(false));
     this.boatClocks = ROUTES.map(() => this.text('', 23, '#173f40'));
     // Phones scale the canvas to about 0.72, so this key cue stays at 17 units or more.
     this.seatsLabels = ROUTES.map(() => this.text('', 17, '#173f40').setPadding(7, 2));
-    this.hint = this.text('Tap a dock or drag', 20, '#173f40')
+    this.hint = this.text(say('hud.hint'), 20, '#173f40')
       .setBackgroundColor('#ffe28a').setPadding(12, 4);
     this.feedback = this.text('', 16, '#173f40').setBackgroundColor('#ffdf80').setPadding(10, 5);
     this.shiftLabel = this.text('', 15, '#a6d7c6');
     this.shiftClock = this.text('', 31, '#fff1d2');
-    this.targetLabel = this.text('', 11, '#a6d7c6');
+    this.targetLabel = this.text('', small, '#a6d7c6');
     this.points = this.text('', 18, '#fff1d2');
     this.stamps = this.text('', 19, '#fff1d2');
   }
@@ -193,6 +198,7 @@ export class HarborView {
 
   render(shift: Shift, wharf: Wharf, balance: number, showHint: boolean, extras: HarborRenderExtras = {}): void {
     const { width, height, shore, fleetY, docks, rail, portrait } = this.frame;
+    const { say } = this;
     const g = this.props;
     g.clear();
     this.peopleShown = 0;
@@ -201,12 +207,12 @@ export class HarborView {
     const shiftSeconds = Math.ceil((RUN_MS - shift.elapsed) / 1000);
     const clock = `${Math.floor(shiftSeconds / 60)}:${String(shiftSeconds % 60).padStart(2, '0')}`;
     const rushIn = shift.rushIn;
-    const status = shift.rush ? 'DEPARTURE RUSH' : rushIn !== null ? `Rush in ${rushIn}` : WHARF_NAMES[wharf].toUpperCase();
+    const status = shift.rush ? say('hud.rush') : rushIn !== null ? say('hud.rushIn', { n: rushIn }) : say(`hud.wharf.${wharf}`);
     const showRush = shift.rush || rushIn !== null;
     this.shiftLabel.setText(showRush ? status : extras.dailyLabel ?? status)
       .setColor(showRush ? '#ffcc54' : '#a6d7c6');
     this.shiftClock.setText(clock).setVisible(!extras.idle).setColor(shift.rush ? '#ffcc54' : '#fff1d2');
-    this.tagline.setText(extras.dailyLabel ?? 'ONE GANGWAY  /  TIMED DEPARTURES').setVisible(!showHint);
+    this.tagline.setText(extras.dailyLabel ?? say('hud.tagline')).setVisible(!showHint);
     if (shift.rush) {
       const panelY = height - (portrait ? 139 : 84);
       g.fillStyle(0x534431);
@@ -214,21 +220,21 @@ export class HarborView {
       g.lineStyle(3, GOLD, 0.65 + pulse * 0.35);
       g.strokeRoundedRect(width * 0.06, panelY, width * 0.88, portrait ? 96 : 74, 16);
     }
-    this.stamps.setText(`${balance} stamps`);
+    this.stamps.setText(say('hud.stamps', { n: balance }));
 
     // Shift target & live medal progress in bottom-left HUD
     const targets = TUNING.targets[wharf];
     const currentMedal = medalFor(shift.score, targets);
     const goals = [
-      { name: 'BRONZE', value: targets.bronze, color: BRONZE },
-      { name: 'SILVER', value: targets.silver, color: SILVER },
-      { name: 'GOLD', value: targets.gold, color: GOLD },
-      { name: 'PLATINUM', value: targets.platinum, color: PLATINUM },
-    ];
+      { medal: 'bronze', value: targets.bronze, color: BRONZE },
+      { medal: 'silver', value: targets.silver, color: SILVER },
+      { medal: 'gold', value: targets.gold, color: GOLD },
+      { medal: 'platinum', value: targets.platinum, color: PLATINUM },
+    ] as const;
     const goal = goals.find(({ value }) => shift.score < value);
     const goalColor = { none: '#a6d7c6', bronze: '#f0b17a', silver: '#dce6e8', gold: '#ffcc54', platinum: '#bad5ff' };
-    this.targetLabel.setText(goal ? `${goal.name} GOAL · ${goal.value}` : '◆ PLATINUM MEDAL').setColor(goalColor[currentMedal]);
-    this.points.setText(goal ? `${shift.score} / ${goal.value} pts` : `${shift.score} pts`);
+    this.targetLabel.setText(goal ? say(`hud.goal.${goal.medal}`, { n: goal.value }) : say('hud.goal.done')).setColor(goalColor[currentMedal]);
+    this.points.setText(goal ? say('hud.pointsOf', { score: shift.score, goal: goal.value }) : say('hud.points', { score: shift.score }));
 
     const foot = height - (portrait ? 91 : 43);
     const leftX = width * (portrait ? 0.21 : 0.23);
@@ -239,7 +245,7 @@ export class HarborView {
     g.fillStyle(0x0b3436);
     g.fillRoundedRect(barX, barY, barW, 8, 4);
     if (fillRatio > 0) {
-      g.fillStyle(goals.find(({ name }) => name.toLowerCase() === currentMedal)?.color ?? 0x67c5ac);
+      g.fillStyle(goals.find(({ medal }) => medal === currentMedal)?.color ?? 0x67c5ac);
       g.fillRoundedRect(barX, barY, Math.max(6, barW * fillRatio), 8, 4);
     }
     for (const m of goals) {
@@ -280,7 +286,7 @@ export class HarborView {
         this.shownWaiting[i] = crowd;
         this.walkers[i] = reduced ? [] : walkers;
       }
-      this.dockLabels[i]!.setText(isExpress && i === 1 ? 'EXPRESS' : `DOCK 0${i + 1}`);
+      this.dockLabels[i]!.setText(isExpress && i === 1 ? say('dock.express') : say('dock.name', { n: i + 1 }));
 
       const isConnected = shift.connectedDock === i;
       const isTarget = shift.sliding && shift.targetDock === i;
@@ -297,7 +303,7 @@ export class HarborView {
 
       const presentRoutes = ROUTES.filter((route) => queue[route] > 0);
       const queueLabel = this.queueLabels[i]!;
-      queueLabel.setText(`${crowd} waiting`);
+      queueLabel.setText(say('dock.waiting', { n: crowd }));
       const iconWidth = 22;
       const iconStep = 23;
       const gap = 8;
@@ -317,7 +323,7 @@ export class HarborView {
       const rowStart = shore - (portrait ? 78 : 57);
       const rowStep = portrait ? 24 : 19;
       const hidden = crowd - crossing - standing;
-      this.overflowLabels[i]!.setText(hidden > 0 ? (portrait ? `+${hidden}` : `+${hidden} more`) : '')
+      this.overflowLabels[i]!.setText(hidden > 0 ? (portrait ? `+${hidden}` : say('dock.more', { n: hidden })) : '')
         .setPosition(x + (portrait ? 62 : 76), rowStart + rowStep / 2);
       visibleCrowd.forEach((route, slot) => {
         if (!route) return;
@@ -340,7 +346,7 @@ export class HarborView {
       }
 
       this.nextLabels[i]!.setVisible(Boolean(next)).setText(next
-        ? `Next ${ROUTE_SYMBOLS[next.route]} · ${next.seats} seats · ${Math.ceil((next.at - shift.elapsed) / 1000)}s`
+        ? say('dock.next', { route: ROUTE_SYMBOLS[next.route], seats: next.seats, seconds: Math.ceil((next.at - shift.elapsed) / 1000) })
         : '');
       this.fitChip(this.nextLabels[i]!);
       const leaving = dock.departing;
@@ -350,7 +356,8 @@ export class HarborView {
       if (showingDeparture) {
         const short = leaving.sailing.seats - leaving.boarded;
         const streak = leaving.fillableOnArrival && leaving.fullStreak > 1 ? ` · ×${leaving.fullStreak}` : '';
-        stamp.setText(short === 0 ? `FULL! +${TUNING.fullBonus}${streak}` : leaving.boarded === 0 ? 'Missed' : `${short} short`)
+        stamp.setText(short === 0 ? say('ferry.leftFull', { bonus: TUNING.fullBonus }) + streak
+          : leaving.boarded === 0 ? say('ferry.missed') : say('ferry.short', { n: short }))
           .setBackgroundColor(short === 0 ? '#ffcc54' : '#f6e3bf')
           .setPosition(x, fleetY);
         if (!reduced && !dock.ferry) {
@@ -372,12 +379,11 @@ export class HarborView {
         this.drawFerry(ferry, x, fleetY);
         const { leave, at, seats } = ferry.sailing;
         const remaining = leave - shift.elapsed;
-        this.boatClocks[i]!.setText(`${Math.ceil(remaining / 1000)}s`);
+        this.boatClocks[i]!.setText(say(isFull ? 'ferry.clock' : 'ferry.clockInRing', { n: Math.ceil(remaining / 1000) }));
         this.boatClocks[i]!.setY(fleetY + (isFull ? 4 : -6));
-        const seatsText = `${ferry.boarded}/${seats}`;
-        const cue = fill?.canFill ? '✓ CAN FILL' : fill?.tooFew ? '× TOO FEW' : '× TOO LATE';
+        const cue = !fill ? 'ferry.aboard' : fill.canFill ? 'ferry.canFill' : fill.tooFew ? 'ferry.tooFew' : 'ferry.tooLate';
         this.seatsLabels[i]!
-          .setText(isFull ? `${seatsText} aboard` : `${cue} ${seatsText}`)
+          .setText(say(cue, { count: `${ferry.boarded}/${seats}` }))
           .setColor(fill?.tooFew ? '#59326d' : fill && !fill.canFill ? '#902c24' : '#173f40')
           .setBackgroundColor(isFull ? '#ffcc54' : fill?.canFill ? '#c9f0d8' : fill?.tooFew ? '#efdcf4' : '#fbdcc9');
         this.fitChip(this.seatsLabels[i]!);
@@ -489,7 +495,7 @@ export class HarborView {
     const showStamp = stamp !== undefined && stampAge < 1 && !this.departureStamps[stamp.dock]?.visible;
     this.feedback.setVisible(showStamp);
     if (showStamp) {
-      this.feedback.setText(stamp.first ? 'TICKET STAMPED' : '+1 BOARDED')
+      this.feedback.setText(say(stamp.first ? 'ferry.firstBoarded' : 'ferry.boarded'))
         .setPosition(docks[stamp.dock]!, shore + 36 - (reduced ? 0 : stampAge * 14))
         .setAngle(-7);
     }
@@ -502,7 +508,13 @@ export class HarborView {
 
   feedbackState() {
     const visibleText = (label: Phaser.GameObjects.Text) => label.visible ? label.text : '';
+    const labels = this.scene.children.list.filter((child): child is Phaser.GameObjects.Text =>
+      child instanceof Phaser.GameObjects.Text && child.visible && child.text !== '');
     return {
+      labels: labels.map((label) => {
+        const { left, right, top, bottom } = label.getBounds();
+        return { text: label.text, left, right, top, bottom };
+      }),
       shownWaiting: this.shownWaiting,
       walkers: this.walkers,
       boardingWalkers: this.boarding,

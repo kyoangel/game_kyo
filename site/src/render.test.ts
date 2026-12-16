@@ -156,7 +156,7 @@ describe('mobile page chrome', () => {
   it('marks only the game page for the full-viewport layout and labels the back icon', () => {
     expect(page).toContain('<html lang="en" data-lang="en" class="game-page">');
     expect(lobby).not.toContain('game-page');
-    expect(page).toContain('aria-label="← All games"');
+    expect(page).toMatch(/<a class="back" href="\.\.\/"><span lang="en"[^>]*>← All games<\/span><span lang="zh-TW"[^>]*>← 回遊戲大廳<\/span>/);
   });
 });
 

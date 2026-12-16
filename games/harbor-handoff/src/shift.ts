@@ -67,8 +67,6 @@ export interface SharedPool {
 }
 
 export interface WharfConfig {
-  name: string;
-  preview: string;
   sailings: readonly Sailing[];
   sharedPools: readonly SharedPool[];
 }
@@ -79,8 +77,6 @@ function sailing(dock: number, at: number, leave: number, seats: number, crowd: 
 
 export const WHARVES = {
   market: {
-    name: 'Market Pier',
-    preview: 'Three routes and mixed docks. Choose which ferries to save.',
     sharedPools: [],
     sailings: [
       sailing(0, 0, 15, 7, 9),
@@ -106,8 +102,6 @@ export const WHARVES = {
     ],
   },
   express: {
-    name: 'Express Wharf',
-    preview: 'Shared triangle queue across Docks 1–2. Catch the 4-seat express.',
     sharedPools: [{ route: 'triangle', docks: [0, 1] }],
     sailings: [
       sailing(1, 0, 12, 4, 7, 'triangle'),
@@ -138,18 +132,9 @@ export const TIMETABLES: Record<Wharf, readonly Sailing[]> = {
   market: WHARVES.market.sailings,
   express: WHARVES.express.sailings,
 };
-export const WHARF_NAMES: Record<Wharf, string> = {
-  market: WHARVES.market.name,
-  express: WHARVES.express.name,
-};
-export const WHARF_PREVIEWS: Record<Wharf, string> = {
-  market: WHARVES.market.preview,
-  express: WHARVES.express.preview,
-};
 
 export interface ChallengePreview {
   wharf: Wharf;
-  name: string;
   targets: MedalTargets;
   ferryCount: number;
   totalSeats: number;
@@ -158,7 +143,6 @@ export interface ChallengePreview {
   /** Length of the closing rush; the HUD clock counts down, so this is the clock value it starts at. */
   rushLastSeconds: number;
   rushFerryCount: number;
-  rules: string[];
 }
 
 export interface ChallengeOverrides {
@@ -178,29 +162,8 @@ export function describeChallenge(wharf: Wharf, overrides: ChallengeOverrides = 
   const totalSeats = sailings.reduce((sum, s) => sum + s.seats, 0);
   const rushFerryCount = sailings.filter((s) => s.leave > rushMs).length;
 
-  const rules: string[] = [];
-  for (const pool of config.sharedPools) {
-    const docks = pool.docks.map((d) => d + 1).join('–');
-    rules.push(`Shared ${ROUTE_SYMBOLS[pool.route]} queue (Docks ${docks})`);
-  }
-
-  const quickSailings = sailings.filter((s) => s.seats <= 4);
-  if (quickSailings.length > 0) {
-    const seats = Math.max(...quickSailings.map((s) => s.seats));
-    const kind = config.sharedPools.length > 0 ? 'express ferries' : 'ferries';
-    rules.push(`${seats}-seat ${kind} (${quickSailings.length} rapid)`);
-  }
-
-  const routesByDock = ROUTES.map(() => new Set<Route>());
-  for (const s of sailings) routesByDock[s.dock]?.add(s.route);
-  const mixedDocks = routesByDock.filter((set) => set.size >= 2).length;
-  if (mixedDocks > 0) {
-    rules.push(`Mixed routes on ${mixedDocks} ${mixedDocks === 1 ? 'dock' : 'docks'}`);
-  }
-
   return {
     wharf,
-    name: config.name,
     targets,
     ferryCount,
     totalSeats,
@@ -208,7 +171,6 @@ export function describeChallenge(wharf: Wharf, overrides: ChallengeOverrides = 
     durationSeconds: Math.round(runMs / 1000),
     rushLastSeconds: Math.round((runMs - rushMs) / 1000),
     rushFerryCount,
-    rules,
   };
 }
 

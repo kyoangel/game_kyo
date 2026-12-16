@@ -10,6 +10,8 @@ test.describe('the game lobby on a phone', () => {
     await page.addInitScript(() => {
       localStorage.setItem('gk:dodge-drop:v1:bestTime', '125');
       localStorage.setItem('gk:neon-rush-stages:bestProgress', '237');
+      localStorage.setItem('gk:harbor-handoff:v1:best', '152');
+      localStorage.setItem('gk:harbor-handoff:v1:best-medal', JSON.stringify({ score: 152, label: 'Gold' }));
       localStorage.setItem('merge10xBestScore4', '100');
       localStorage.setItem('merge10xBestScore5', '250');
       localStorage.setItem('pixelSquad_save_0', '{broken');
@@ -21,6 +23,7 @@ test.describe('the game lobby on a phone', () => {
     const dodge = page.locator('.card[data-slug="dodge-drop"]');
     await expect(dodge.locator('.best')).toContainText('2:05');
     await expect(page.locator('.card[data-slug="neon-rush-stages"] .best b:visible')).toHaveText('Stage 3 · 37%');
+    await expect(page.locator('.card[data-slug="harbor-handoff"] .best b:visible')).toHaveText('152 · Gold');
     await expect(page.locator('.card[href="./merge10x/"] .best')).toContainText('250');
     await expect(page.locator('.card[href="./pixel-squad/"] .best')).toContainText('5');
     await expect(page.locator('.card[data-slug="puffback"] .best')).toBeHidden();
@@ -30,6 +33,7 @@ test.describe('the game lobby on a phone', () => {
     await expect(dodge).toHaveAttribute('href', './neon-rush/?lang=zh-TW');
     await expect(dodge.getByText('最佳時間')).toBeVisible();
     await expect(page.locator('.card[data-slug="neon-rush-stages"] .best b:visible')).toHaveText('第 3 關 · 37%');
+    await expect(page.locator('.card[data-slug="harbor-handoff"] .best b:visible')).toHaveText('152 · 金牌');
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     expect(overflow).toBeLessThanOrEqual(0);
 

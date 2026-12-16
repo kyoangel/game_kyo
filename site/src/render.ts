@@ -159,7 +159,11 @@ const LOBBY_SCRIPT = `
       if (record.dataset.bestLabelKey) {
         var extra = JSON.parse(localStorage.getItem(record.dataset.bestLabelKey));
         if (extra?.score === n && typeof extra.label === 'string' && extra.label.trim()) {
-          record.append(document.createTextNode(' · ' + extra.label));
+          // Harbor stores its medal in English; show it in the language of the page.
+          var zh = { Bronze: '銅牌', Silver: '銀牌', Gold: '金牌', Platinum: '白金牌' }[extra.label] || extra.label;
+          record.querySelectorAll('b').forEach(function (value) {
+            value.textContent += ' · ' + (value.lang === 'zh-TW' ? zh : extra.label);
+          });
         }
       }
     } catch (_) {}
@@ -366,7 +370,7 @@ ${sections.join('\n')}
 
 /** `assets.favicon`: file name of a favicon inside the game build (e.g. favicon.svg), used for the page's browser tab. */
 export function renderGamePage(game: GameManifest, opts: RenderOptions, assets: { favicon?: string } = {}): string {
-  const body = `<header class="game-header"><a class="back" href="../" aria-label="${escapeHtml(UI.back!.en!)}">${bilingual(UI.back!)}</a><h1 class="sr-only">${bilingual(game.title)}</h1></header>
+  const body = `<header class="game-header"><a class="back" href="../">${bilingual(UI.back!)}</a><h1 class="sr-only">${bilingual(game.title)}</h1></header>
 <div class="frame ${game.orientation}"><iframe src="./game/index.html?v=${encodeURIComponent(game.version)}" title="${escapeHtml(game.title.en)}" allow="autoplay; fullscreen" allowfullscreen></iframe></div>
 <section class="about"><p>${bilingual(game.description)}</p><h2>${bilingual(UI.howTo!)}</h2><p>${bilingual(game.instructions)}</p></section>`;
   return shell({

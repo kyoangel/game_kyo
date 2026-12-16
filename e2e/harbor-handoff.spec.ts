@@ -33,6 +33,7 @@ interface HarborState {
   records: Record<'market' | 'express', WharfRecord>;
   allTimeBest: number;
   seed: number;
+  labels: { text: string; left: number; right: number; top: number; bottom: number }[];
   boardingWalkers: { seat: number; source: number; progress: number }[];
   attempts: number;
   fallback: boolean;
@@ -742,5 +743,77 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 
     expect(full.boarded[ferry.dock]).toBe(4);
     expect(full.boardingWalkers).toEqual([]);
     expect(full.fillCues[ferry.dock]).toBe('4/4 aboard');
+  });
+}
+
+const ENGLISH = /[A-Za-z]{2,}/;
+const CHINESE = /[㐀-鿿]/;
+
+for (const { locale, stored, shown } of [
+  { locale: 'zh-TW', stored: null, shown: 'zh-TW' },
+  { locale: 'en-US', stored: 'zh-TW', shown: 'zh-TW' },
+  { locale: 'zh-TW', stored: 'en', shown: 'en' },
+  { locale: 'ja-JP', stored: null, shown: 'en' },
+]) {
+  test.describe(`browser ${locale}, saved choice ${stored ?? 'none'}`, () => {
+    test.use({ locale });
+
+    test(`shows every screen in ${shown} without mixed or overlapping text`, async ({ page }) => {
+      test.slow();
+      await page.addInitScript(([key, stored]) => {
+        if (stored) localStorage.setItem('gk:lang', stored);
+        if (!localStorage.getItem(key!)) localStorage.setItem(key!, JSON.stringify({
+          shifts: 2, introSeen: true, stamps: 250, expressWharf: true, levels: { gangway: 1, boarding: 1, shelter: 3 },
+        }));
+      }, [progressKey, stored] as const);
+      const wrong = shown === 'en' ? CHINESE : ENGLISH;
+      const checkText = (values: string[]) => {
+        const read = values.filter((value) => value !== 'Harbor Handoff').map((value) => value.replace(/#[0-9A-F]{8}/, ''));
+        expect(read.filter((value) => wrong.test(value))).toEqual([]);
+        expect(read.some((value) => (shown === 'en' ? ENGLISH : CHINESE).test(value))).toBe(true);
+      };
+      const checkPanel = async () => {
+        const panel = await page.locator('dialog[open]').evaluate((dialog) => ({
+          texts: [...dialog.querySelectorAll('*'), ...document.querySelectorAll('.harbor-tools button')].flatMap((node) => [
+            ...[...node.childNodes].filter((child) => child.nodeType === 3).map((child) => child.textContent!),
+            node.getAttribute('aria-label') ?? '', node.getAttribute('title') ?? '',
+          ]).filter(Boolean),
+          overflow: dialog.scrollHeight - dialog.clientHeight,
+        }));
+        checkText(panel.texts);
+        expect(panel.overflow).toBeLessThanOrEqual(1);
+      };
+
+      const phones = stored ? [] : [{ width: 390, height: 844 }, { width: 844, height: 390 }];
+      for (const viewport of [{ width: 1280, height: 720 }, ...phones]) {
+        await page.setViewportSize(viewport);
+        await boot(page);
+        await expect(page.locator('html')).toHaveAttribute('lang', shown);
+        await checkPanel();
+        await page.locator('.result-actions button').nth(1).click();
+        await forceSeed(page, 18);
+        for (let now = 1_000; now < TUNING.runMs; now += 5_000) {
+          await page.keyboard.press(String(1 + (now / 1_000) % 3));
+          await advanceTo(page, now);
+          const { labels, width, height } = await state(page);
+          checkText(labels.map(({ text }) => text));
+          for (const [i, a] of labels.entries()) {
+            expect(a.left >= 0 && a.top >= 0 && a.right <= width && a.bottom <= height, a.text).toBe(true);
+            for (const b of labels.slice(i + 1)) {
+              const x = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+              const y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+              expect(x > 1 && y > 4, `${a.text} over ${b.text}`).toBe(false);
+            }
+          }
+        }
+        await advanceTo(page, TUNING.runMs);
+        await expect(page.locator('.upgrade-card')).toHaveCount(3);
+        await checkPanel();
+        await page.locator('.result-actions .main-button').first().click();
+        await page.keyboard.press('Escape');
+        await checkPanel();
+      }
+      expect((await state(page)).ownedLevels).toEqual({ gangway: 1, boarding: 1, shelter: 3 });
+    });
   });
 }

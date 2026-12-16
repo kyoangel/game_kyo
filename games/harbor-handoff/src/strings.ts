@@ -1,0 +1,138 @@
+import type { Strings } from '@gf/game-kit';
+import { zhTW } from './strings.zh-TW.ts';
+
+export const en = {
+  'lang': 'en',
+  'date.locale': 'en-US',
+  'date.month': 'short',
+
+  'hud.tagline': 'ONE GANGWAY  /  TIMED DEPARTURES',
+  'hud.daily': 'DAILY · {date}',
+  'hud.rush': 'DEPARTURE RUSH',
+  'hud.rushIn': 'Rush in {n}',
+  'hud.wharf.market': 'MARKET PIER',
+  'hud.wharf.express': 'EXPRESS WHARF',
+  'hud.stamps': '{n} stamps',
+  'hud.goal.bronze': 'BRONZE GOAL · {n}',
+  'hud.goal.silver': 'SILVER GOAL · {n}',
+  'hud.goal.gold': 'GOLD GOAL · {n}',
+  'hud.goal.platinum': 'PLATINUM GOAL · {n}',
+  'hud.goal.done': '◆ PLATINUM MEDAL',
+  'hud.pointsOf': '{score} / {goal} pts',
+  'hud.points': '{score} pts',
+  'hud.hint': 'Tap a dock or drag',
+
+  'dock.name': 'DOCK 0{n}',
+  'dock.express': 'EXPRESS',
+  'dock.shared': 'SHARED ▲',
+  'dock.waiting': '{n} waiting',
+  'dock.more': '+{n} more',
+  'dock.next': 'Next {route} · {seats} seats · {seconds}s',
+
+  'ferry.full': 'FULL',
+  'ferry.clock': '{n}s',
+  'ferry.clockInRing': '{n}s',
+  'ferry.canFill': '✓ CAN FILL {count}',
+  'ferry.tooFew': '× TOO FEW {count}',
+  'ferry.tooLate': '× TOO LATE {count}',
+  'ferry.aboard': '{count} aboard',
+  'ferry.leftFull': 'FULL! +{bonus}',
+  'ferry.missed': 'Missed',
+  'ferry.short': '{n} short',
+  'ferry.firstBoarded': 'TICKET STAMPED',
+  'ferry.boarded': '+1 BOARDED',
+
+  'wharf.market': 'Market Pier',
+  'wharf.express': 'Express Wharf',
+
+  'medal.none': 'No medal',
+  'medal.bronze': 'Bronze medal',
+  'medal.silver': 'Silver medal',
+  'medal.gold': 'Gold medal',
+  'medal.platinum': '◆ Platinum medal',
+  'medal.short.none': 'No medal',
+  'medal.short.bronze': 'Bronze',
+  'medal.short.silver': 'Silver',
+  'medal.short.gold': 'Gold',
+  'medal.short.platinum': '◆ Platinum',
+  'medal.mark.none': '–',
+  'medal.mark.bronze': 'B',
+  'medal.mark.silver': 'S',
+  'medal.mark.gold': 'G',
+  'medal.mark.platinum': '◆',
+
+  'tools.pause': 'Pause',
+  'tools.mute': 'Mute sound',
+  'tools.unmute': 'Unmute sound',
+  'pause.title': 'Shift paused',
+  'pause.resume': 'Resume',
+  'pause.restart': 'Restart shift',
+  'lobby': 'Back to lobby',
+
+  'board.title': 'Today at the harbor',
+  'board.crew': 'Standard crew: all upgrades at level 1',
+  'board.practice': 'Practice',
+  'board.firstRun': 'First run pays stamps',
+  'board.best': 'Best {score} · {medal}',
+  'board.history': 'Last seven days',
+  'board.historyDay': '{medal} · {score} points',
+  'board.missions': 'Daily missions · pay stamps once',
+  'board.regular': 'Regular shift',
+  'daily.name': 'Daily Shift',
+  'daily.practice': 'Daily practice',
+
+  'missions.label': 'Daily missions · {date}',
+  'missions.done': '✓ Done · +{reward}',
+  'mission.deliver': 'Deliver {n} passengers',
+  'mission.fill': 'Fill {n} ferries',
+  'mission.daily': 'Complete the Daily Shift',
+  'mission.silver': 'Earn Silver or better',
+  'mission.score': 'Score {n} in one shift',
+  'mission.streak': 'Fill {n} ferries in a row',
+
+  'results.title': 'Shift complete',
+  'results.daily': 'Daily complete · {date}',
+  'results.dailyPractice': 'Daily practice · {date}',
+  'results.points': '{n} points',
+  'results.stamps': '+{shift} stamps · +{mission} mission · {balance} to spend',
+  'results.sum.one': '{passengers} passengers + {ferries} full ferry × {bonus} = {score} points',
+  'results.sum.many': '{passengers} passengers + {ferries} full ferries × {bonus} = {score} points',
+  'results.allTime': 'All-time best {n}',
+
+  'next.title': 'Next: {wharf}',
+  'next.timetable': 'Timetable #{seed}',
+  'next.choose': 'Choose wharf',
+  'next.record': '{medal} · Best {score}',
+  'next.targets': 'Bronze {bronze} · Silver {silver} · Gold {gold} · Platinum {platinum}',
+  'next.ferries': '{n} ferries',
+  'next.seats': '{n} seats',
+  'next.rush': 'Rush: last {seconds} s · {ferries} ferries',
+  'next.start': 'Next shift',
+
+  'shop.title': 'Upgrades',
+  'shop.level': 'Level {n} of 3',
+  'shop.cost': '{n} stamps',
+  'shop.max': 'Max',
+  'shop.affordable': 'Affordable',
+  'shop.need': 'Need {n} more',
+  'shop.gangway': 'Faster gangway',
+  'shop.gangway.now': 'Slide {now} s',
+  'shop.gangway.next': 'Slide {now} s → {next} s',
+  'shop.boarding': 'Two-lane boarding',
+  'shop.boarding.now': '{lanes} lanes, {now} s/person',
+  'shop.boarding.next': '{lanes} lanes, {now} s → {next} s',
+  'shop.shelter': 'Bigger shelter',
+  'shop.shelter.now': 'Holds {now} per dock · fills {now}-seat ferries',
+  'shop.shelter.next': 'Holds {now} → {next} per dock · fills {next}-seat ferries',
+  'shop.expressWharf.effect': 'Shared ▲ queue · 4-seat express ferries',
+} as const;
+
+export type TextKey = keyof typeof en;
+export type Say = (key: TextKey, values?: Readonly<Record<string, string | number>>) => string;
+
+export const strings: Strings = { en, 'zh-TW': zhTW };
+
+/** Adds `{name}` values to the kit's translate function. */
+export function createSay(t: (key: string) => string): Say {
+  return (key, values = {}) => t(key).replace(/\{(\w+)\}/g, (slot, name: string) => String(values[name] ?? slot));
+}

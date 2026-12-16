@@ -7,6 +7,7 @@ import { GangwayInput, type InputContext } from './input.ts';
 import { HarborPanels } from './panels.ts';
 import { buyUpgrade, buyWharf, finishShift, readProgress, type Progress } from './progress.ts';
 import { MEDALS, medalFor, Shift, WHARVES, type Wharf } from './shift.ts';
+import { createSay, type Say } from './strings.ts';
 import { TUNING } from './tuning.ts';
 import { firstTimetable, generateTimetable, type Timetable } from './timetable.ts';
 
@@ -14,6 +15,7 @@ const PROGRESS_KEY = 'harbor-progress';
 
 export class PlayScene extends Phaser.Scene {
   private kit!: Kit;
+  private say!: Say;
   private audio!: ReturnType<typeof createHarborAudio>;
   private view!: HarborView;
   private panels!: HarborPanels;
@@ -44,8 +46,10 @@ export class PlayScene extends Phaser.Scene {
   create(): void {
     this.mode = 'loading';
     this.kit = getKit(this);
+    this.say = createSay((key) => this.kit.t(key));
+    document.documentElement.lang = this.say('lang');
     this.audio = createHarborAudio(this.kit.audio.output, () => this.kit.session.paused);
-    this.view = new HarborView(this);
+    this.view = new HarborView(this, this.say);
     this.panels = new HarborPanels({
       pause: () => this.pause(),
       resume: () => this.resume(),
@@ -64,7 +68,7 @@ export class PlayScene extends Phaser.Scene {
         if (next !== this.progress) this.selectedWharf = 'express';
         this.purchase(next);
       },
-    }, Boolean(this.kit.platform.lobbyUrl), this.kit.audio.muted);
+    }, Boolean(this.kit.platform.lobbyUrl), this.kit.audio.muted, this.say);
     this.resize();
 
     const canvas = this.game.canvas;
@@ -286,6 +290,7 @@ export class PlayScene extends Phaser.Scene {
       .map((record) => MEDALS.indexOf(record.medal)));
     if (score <= 0) return;
     const medal = MEDALS[rank]!;
+    // Stored in English; the lobby translates it, so it follows a later language switch.
     const label = rank > 0 ? medal[0]!.toUpperCase() + medal.slice(1) : '';
     this.saveQueue = this.saveQueue.then(() => this.kit.save.setJSON('best-medal', { score, label }));
   }
@@ -295,7 +300,7 @@ export class PlayScene extends Phaser.Scene {
       stamp: this.stamp,
       arrival: this.arrival,
       finishAge: this.finishAge,
-      dailyLabel: this.dailyDate ? `DAILY · ${shortDate(this.dailyDate).toUpperCase()}` : undefined,
+      dailyLabel: this.dailyDate ? this.say('hud.daily', { date: shortDate(this.dailyDate, this.say).toUpperCase() }) : undefined,
       idle: this.mode === 'board',
     });
   }

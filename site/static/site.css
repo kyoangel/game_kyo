@@ -89,8 +89,9 @@ h1 { font-size: 2rem; }
     width: 44px; height: 44px; border-radius: 50%; background: rgba(0, 0, 0, .35); color: #fff; font-size: 22px; line-height: 1;
     -webkit-tap-highlight-color: transparent;
   }
-  html.game-page .back [data-l] { display: none !important; }
-  html.game-page .back::before { content: '←'; }
+  /* Only the arrow shows; the text stays as the link's name in the page language. */
+  html.game-page .back [data-l] { font-size: 0; }
+  html.game-page .back::before { content: '←'; content: '←' / ''; }
 }
 
 /* Visually hidden but available to screen readers (game page title: the game shows its own). */

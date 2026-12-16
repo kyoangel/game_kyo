@@ -340,3 +340,15 @@ Independent verification failed twice and passed on the third run: [1](verify-ro
 Known limits, seen only in hand-built timetables and in none of 9,000 runs on generated ones: a new crowd that replaces a shared queue removes a passenger who is halfway across, because the rules drop them; and waiting people of another route can shift places while a shared queue empties.
 
 Deployed 2026-12-16 as kymistudio/games `2593bde` (Harbor only). Live check in real time on desktop and an emulated phone with a seeded 0.5.3 save: four people board a 4-seat ferry and the gangway is empty at FULL, no page errors, save kept.
+
+## Round 10 (0.5.5): English and Traditional Chinese
+
+Every text in the game now comes from a dictionary of 112 entries: `src/strings.ts` (English) and `src/strings.zh-TW.ts`. The choice saved by the site (`gk:lang`) wins, then the browser language: `zh*` shows Traditional Chinese, anything else English. English wording is unchanged. "Harbor Handoff" stays English in both.
+
+- Type checking fails when a Chinese entry is missing. `strings.test.ts` also checks values to fill in, leftover English, unused entries, hard-coded text in the source and the language choice. A browser test reads every label and panel in four language set-ups and checks overlaps.
+- The lobby shows the stored medal in the language of the page. The back link on game pages now has its name in that language too.
+- The timer ring shows digits only in Chinese: two digits and 秒 do not fit inside it.
+- Unused English rule and preview texts were removed from `shift.ts`. 208 bot runs score the same as 0.5.4.
+- The portal package stays English; the build leaves the Chinese file out.
+
+Independent verification: [1](verify-round10-1.md), [2](verify-round10-2.md). Both reports say FAIL; the second only because of a doubled arrow in the back link's screen-reader name, fixed afterwards. Screenshots: `shots/r10-*.png`. Panels scroll on phones 360 px wide or less in both languages, as before.

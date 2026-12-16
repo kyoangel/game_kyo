@@ -1,6 +1,7 @@
 import { dailyWharf, EMPTY_MISSIONS, missionsFor, recentDates, shortDate } from './daily.ts';
 import { describeUpgradeCards, isExpired, type finishShift, type Progress, type UpgradeCard, type UpgradeId } from './progress.ts';
-import { describeChallenge, medalFor, WHARVES, WHARF_NAMES, type Medal, type Wharf } from './shift.ts';
+import { describeChallenge, medalFor, WHARVES, type Wharf } from './shift.ts';
+import type { Say } from './strings.ts';
 import { TUNING } from './tuning.ts';
 import type { Timetable } from './timetable.ts';
 
@@ -28,14 +29,6 @@ export interface ResultsPayload {
   today: string;
   settlement: ReturnType<typeof finishShift>;
 }
-
-const MEDAL_LABELS: Record<Medal, string> = {
-  none: 'No medal',
-  bronze: 'Bronze medal',
-  silver: 'Silver medal',
-  gold: 'Gold medal',
-  platinum: '◆ Platinum medal',
-};
 
 function isPaid(progress: Progress, date: string): boolean {
   return Boolean(progress.history[date]?.daily) || isExpired(progress.history, date);
@@ -66,9 +59,11 @@ export class HarborPanels {
 
   private readonly actions: Actions;
   private readonly hasLobby: boolean;
+  private readonly say: Say;
 
-  constructor(actions: Actions, hasLobby: boolean, muted: boolean) {
+  constructor(actions: Actions, hasLobby: boolean, muted: boolean, say: Say) {
     this.actions = actions;
+    this.say = say;
     this.hasLobby = hasLobby;
     this.tools.className = 'harbor-tools';
     this.sound = button('', () => {
@@ -77,8 +72,8 @@ export class HarborPanels {
     });
     this.setSound(muted);
     this.pause = button('Ⅱ', () => this.actions.pause());
-    this.pause.title = 'Pause';
-    this.pause.setAttribute('aria-label', 'Pause');
+    this.pause.title = say('tools.pause');
+    this.pause.setAttribute('aria-label', this.pause.title);
     this.tools.append(this.sound, this.pause);
     this.dialog.className = 'harbor-dialog';
     this.dialog.setAttribute('aria-labelledby', 'harbor-panel-title');
@@ -100,67 +95,68 @@ export class HarborPanels {
     this.dialog.classList.remove('harbor-results', 'harbor-board');
     const actions = document.createElement('div');
     actions.className = 'panel-actions';
-    const resume = button('Resume', () => this.actions.resume(), 'main-button');
-    actions.append(resume, button('Restart shift', () => this.actions.restart()));
-    if (this.hasLobby) actions.append(button('Back to lobby', () => this.actions.lobby()));
-    this.dialog.replaceChildren(this.heading('Shift paused'), actions);
+    const resume = button(this.say('pause.resume'), () => this.actions.resume(), 'main-button');
+    actions.append(resume, button(this.say('pause.restart'), () => this.actions.restart()));
+    if (this.hasLobby) actions.append(button(this.say('lobby'), () => this.actions.lobby()));
+    this.dialog.replaceChildren(this.heading(this.say('pause.title')), actions);
     this.show(resume);
   }
 
   showBoard(date: string, progress: Progress): void {
+    const { say } = this;
     this.mode = 'board';
     this.dialog.classList.add('harbor-board');
     const record = progress.history[date]?.daily;
     const paid = isPaid(progress, date);
     const card = text('section', '', 'daily-card');
     card.append(
-      text('h3', 'Daily Shift'),
-      text('p', `${date} · ${WHARF_NAMES[dailyWharf(date)]}`),
-      text('p', 'Standard crew: all upgrades at level 1'),
-      text('strong', paid ? 'Practice' : 'First run pays stamps'),
+      text('h3', say('daily.name')),
+      text('p', `${date} · ${say(`wharf.${dailyWharf(date)}`)}`),
+      text('p', say('board.crew')),
+      text('strong', say(paid ? 'board.practice' : 'board.firstRun')),
     );
-    if (record) card.append(text('p', `Best ${record.score} · ${MEDAL_LABELS[record.medal]}`));
+    if (record) card.append(text('p', say('board.best', { score: record.score, medal: say(`medal.${record.medal}`) })));
 
     const history = text('ul', '', 'daily-history');
-    history.setAttribute('aria-label', 'Last seven days');
+    history.setAttribute('aria-label', say('board.history'));
     for (const day of recentDates(date)) {
       const best = progress.history[day]?.daily;
       const item = text('li', '');
-      item.append(text('span', shortDate(day)));
+      item.append(text('span', shortDate(day, say)));
       if (best) {
-        const medals: Record<Medal, string> = { none: '–', bronze: 'B', silver: 'S', gold: 'G', platinum: '◆' };
-        const result = text('span', `${medals[best.medal]} ${best.score}`, `history-score medal-${best.medal}`);
-        result.title = `${MEDAL_LABELS[best.medal]} · ${best.score} points`;
+        const result = text('span', `${say(`medal.mark.${best.medal}`)} ${best.score}`, `history-score medal-${best.medal}`);
+        result.title = say('board.historyDay', { medal: say(`medal.${best.medal}`), score: best.score });
         result.setAttribute('aria-label', result.title);
         item.append(result);
       } else item.append(text('span', '–'));
       history.append(item);
     }
 
-    const regular = button('Regular shift', () => this.actions.next(), paid ? 'main-button' : '');
+    const regular = button(say('board.regular'), () => this.actions.next(), paid ? 'main-button' : '');
     const daily = this.dailyButton(paid);
     const actions = text('div', '', 'result-actions');
     actions.append(daily, regular);
-    if (this.hasLobby) actions.append(button('Back to lobby', () => this.actions.lobby(), 'lobby-button'));
-    this.dialog.replaceChildren(this.heading('Today at the harbor'), card, history, text('h3', 'Daily missions · pay stamps once'), this.missionList(date, progress), actions);
+    if (this.hasLobby) actions.append(button(this.say('lobby'), () => this.actions.lobby(), 'lobby-button'));
+    this.dialog.replaceChildren(this.heading(say('board.title')), card, history, text('h3', say('board.missions')), this.missionList(date, progress), actions);
     this.show(paid ? regular : daily);
   }
 
   private dailyButton(paid: boolean): HTMLButtonElement {
-    return button(paid ? 'Daily practice' : 'Daily Shift', () => this.actions.daily(), paid ? 'lobby-button' : 'main-button daily-button');
+    return button(this.say(paid ? 'daily.practice' : 'daily.name'), () => this.actions.daily(), paid ? 'lobby-button' : 'main-button daily-button');
   }
 
   private missionList(date: string, progress: Progress, completed: readonly string[] = []): HTMLElement {
+    const { say } = this;
     const list = text('ul', '', 'mission-list');
-    list.setAttribute('aria-label', `Daily missions · ${shortDate(date)}`);
+    list.setAttribute('aria-label', say('missions.label', { date: shortDate(date, say) }));
     const values = progress.history[date]?.missions ?? EMPTY_MISSIONS;
-    for (const { id, kind, target, label, reward } of missionsFor(date)) {
+    for (const { id, kind, target, reward } of missionsFor(date)) {
       const value = Math.min(values[kind], target);
       const justDone = completed.includes(id);
       const item = text('li', '', justDone ? 'mission-new' : '');
       item.append(
-        text('strong', label),
-        text('span', justDone ? `✓ Done · +${reward}` : `${value === target ? '✓ ' : ''}${value}/${target} · +${reward}`),
+        text('strong', say(`mission.${kind}`, { n: target })),
+        text('span', justDone ? say('missions.done', { reward }) : `${value === target ? '✓ ' : ''}${value}/${target} · +${reward}`),
       );
       list.append(item);
     }
@@ -168,6 +164,7 @@ export class HarborPanels {
   }
 
   showResults(payload: ResultsPayload): void {
+    const { say } = this;
     const { wharf, delivered, fullFerries, score, progress, nextWharf, timetable, today, settlement } = payload;
     this.mode = 'results';
     this.dialog.classList.remove('harbor-board');
@@ -182,8 +179,10 @@ export class HarborPanels {
     const titleRow = document.createElement('div');
     titleRow.className = 'results-title-row';
     titleRow.append(
-      this.heading(dailyDate ? `Daily ${practice ? 'practice' : 'complete'} · ${shortDate(dailyDate)}` : 'Shift complete'),
-      text('span', MEDAL_LABELS[medal], `medal-pill medal-${medal}`),
+      this.heading(dailyDate
+        ? say(practice ? 'results.dailyPractice' : 'results.daily', { date: shortDate(dailyDate, say) })
+        : say('results.title')),
+      text('span', say(`medal.${medal}`), `medal-pill medal-${medal}`),
     );
 
     const summary = document.createElement('div');
@@ -191,18 +190,17 @@ export class HarborPanels {
     const summaryMain = document.createElement('div');
     summaryMain.className = 'summary-main';
     summaryMain.append(
-      text('strong', `${score} points`),
-      text('span', `+${shiftStamps} stamps · +${missionStamps} mission · ${progress.stamps} to spend`, 'summary-meta'),
+      text('strong', say('results.points', { n: score })),
+      text('span', say('results.stamps', { shift: shiftStamps, mission: missionStamps, balance: progress.stamps }), 'summary-meta'),
     );
-    const ferryWord = fullFerries === 1 ? 'ferry' : 'ferries';
     const summaryBreakdown = text(
       'div',
-      `${delivered} passengers + ${fullFerries} full ${ferryWord} × ${TUNING.fullBonus} = ${score} points`,
+      say(fullFerries === 1 ? 'results.sum.one' : 'results.sum.many', { passengers: delivered, ferries: fullFerries, bonus: TUNING.fullBonus, score }),
       'summary-breakdown',
     );
     summary.append(summaryMain, summaryBreakdown);
     // Once a wharf record matches it, the line would only repeat that record.
-    if (progress.allTimeBest > Math.max(progress.records.market.score, progress.records.express.score)) summary.append(text('span', `All-time best ${progress.allTimeBest}`, 'summary-meta'));
+    if (progress.allTimeBest > Math.max(progress.records.market.score, progress.records.express.score)) summary.append(text('span', say('results.allTime', { n: progress.allTimeBest }), 'summary-meta'));
     header.append(titleRow, summary);
 
     const grid = document.createElement('div');
@@ -215,24 +213,24 @@ export class HarborPanels {
     const previewTitle = document.createElement('div');
     previewTitle.className = 'preview-title';
     previewTitle.append(
-      text('h3', `Next: ${challenge.name}`),
-      text('span', `Timetable #${timetable.seed.toString(16).toUpperCase().padStart(8, '0')}`, 'timetable-seed'),
+      text('h3', say('next.title', { wharf: say(`wharf.${nextWharf}`) })),
+      text('span', say('next.timetable', { seed: timetable.seed.toString(16).toUpperCase().padStart(8, '0') }), 'timetable-seed'),
     );
     next.append(previewTitle);
 
     const switcher = document.createElement('div');
     switcher.className = 'wharf-selector';
     switcher.setAttribute('role', 'group');
-    switcher.setAttribute('aria-label', 'Choose wharf');
+    switcher.setAttribute('aria-label', say('next.choose'));
     const options = progress.expressWharf ? ['market', 'express'] as const : ['market'] as const;
     for (const option of options) {
       const { medal, score } = progress.records[option];
-      const name = WHARF_NAMES[option];
+      const name = say(`wharf.${option}`);
       const active = option === nextWharf;
       const choice = progress.expressWharf
         ? button('', () => this.actions.selectWharf(option), active ? 'wharf-option is-active' : 'wharf-option')
         : text('div', '', 'wharf-option wharf-record');
-      const best = text('span', `${medal === 'none' ? MEDAL_LABELS.none : MEDAL_LABELS[medal].replace(' medal', '')} · Best ${score}`, 'wharf-best');
+      const best = text('span', say('next.record', { medal: say(`medal.short.${medal}`), score }), 'wharf-best');
       best.id = `harbor-record-${option}`;
       if (choice instanceof HTMLButtonElement) {
         choice.setAttribute('aria-label', name);
@@ -252,27 +250,27 @@ export class HarborPanels {
     const stats = document.createElement('div');
     stats.className = 'challenge-stats';
     stats.append(
-      text('span', `Bronze ${challenge.targets.bronze} · Silver ${challenge.targets.silver} · Gold ${challenge.targets.gold} · Platinum ${challenge.targets.platinum}`, 'stat-chip'),
-      text('span', `${challenge.ferryCount} ferries`, 'stat-chip'),
-      text('span', `${challenge.totalSeats} seats`, 'stat-chip'),
-      text('span', `Rush: last ${challenge.rushLastSeconds} s · ${challenge.rushFerryCount} ferries`, 'stat-chip'),
+      text('span', say('next.targets', { ...TUNING.targets[nextWharf] }), 'stat-chip'),
+      text('span', say('next.ferries', { n: challenge.ferryCount }), 'stat-chip'),
+      text('span', say('next.seats', { n: challenge.totalSeats }), 'stat-chip'),
+      text('span', say('next.rush', { seconds: challenge.rushLastSeconds, ferries: challenge.rushFerryCount }), 'stat-chip'),
     );
     challengeCard.append(stats);
     next.append(challengeCard);
 
     const actionRow = document.createElement('div');
     actionRow.className = 'result-actions';
-    const nextButton = button('Next shift', () => this.actions.next(), 'main-button');
+    const nextButton = button(say('next.start'), () => this.actions.next(), 'main-button');
     actionRow.append(nextButton, this.dailyButton(isPaid(progress, today)));
-    if (this.hasLobby) actionRow.append(button('Back to lobby', () => this.actions.lobby(), 'lobby-button'));
+    if (this.hasLobby) actionRow.append(button(this.say('lobby'), () => this.actions.lobby(), 'lobby-button'));
     next.append(actionRow);
 
     const shop = document.createElement('section');
     shop.className = 'shop-section';
-    shop.append(text('h3', 'Upgrades'));
+    shop.append(text('h3', say('shop.title')));
     const list = document.createElement('div');
     list.className = 'upgrade-list';
-    list.append(...describeUpgradeCards(progress).map((card) => this.buildBuyCard(card)));
+    list.append(...describeUpgradeCards(progress, say).map((card) => this.buildBuyCard(card)));
     shop.append(list);
 
     grid.append(next, shop);
@@ -310,7 +308,7 @@ export class HarborPanels {
     if (card.level !== undefined) {
       const pips = text('span', '', 'level-pips');
       pips.setAttribute('role', 'img');
-      pips.setAttribute('aria-label', `Level ${card.level} of 3`);
+      pips.setAttribute('aria-label', this.say('shop.level', { n: card.level }));
       for (let i = 0; i < 3; i++) {
         const pip = text('span', '', i < card.level ? 'level-pip is-filled' : 'level-pip');
         pips.append(pip);
@@ -321,7 +319,7 @@ export class HarborPanels {
     const bottom = document.createElement('span');
     bottom.className = 'upgrade-bottom';
     bottom.append(text('span', card.metric, 'upgrade-metric'));
-    if (card.cost !== null) bottom.append(text('span', `${card.cost} stamps`, 'upgrade-cost'));
+    if (card.cost !== null) bottom.append(text('span', this.say('shop.cost', { n: card.cost }), 'upgrade-cost'));
 
     node.append(top, bottom);
     return node;
@@ -340,7 +338,7 @@ export class HarborPanels {
 
   private setSound(muted: boolean): void {
     this.sound.textContent = muted ? '♪×' : '♪';
-    this.sound.title = muted ? 'Unmute sound' : 'Mute sound';
+    this.sound.title = this.say(muted ? 'tools.unmute' : 'tools.mute');
     this.sound.setAttribute('aria-label', this.sound.title);
   }
 }

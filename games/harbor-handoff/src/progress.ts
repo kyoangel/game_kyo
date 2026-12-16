@@ -1,5 +1,6 @@
 import { dailyWharf, EMPTY_MISSIONS, isDate, missionsFor, type MissionKind, type MissionProgress } from './daily.ts';
 import { MEDALS, medalFor, type Medal, type Wharf } from './shift.ts';
+import type { Say } from './strings.ts';
 import { TUNING, UPGRADE_LINES, type Level, type Loadout, type UpgradeLine } from './tuning.ts';
 
 export interface WharfRecord {
@@ -199,48 +200,33 @@ export interface UpgradeCard {
 }
 
 function seconds(ms: number): string {
-  return `${(ms / 1000).toFixed(2)} s`;
+  return (ms / 1000).toFixed(2);
 }
 
-function purchaseState(stamps: number, cost: number | null): Pick<UpgradeCard, 'state' | 'stateLabel' | 'canBuy'> {
-  if (cost === null) return { state: 'max', stateLabel: 'Max', canBuy: false };
-  if (stamps >= cost) return { state: 'affordable', stateLabel: 'Affordable', canBuy: true };
-  return { state: 'locked', stateLabel: `Need ${cost - stamps} more`, canBuy: false };
+function purchaseState(stamps: number, cost: number | null, say: Say): Pick<UpgradeCard, 'state' | 'stateLabel' | 'canBuy'> {
+  if (cost === null) return { state: 'max', stateLabel: say('shop.max'), canBuy: false };
+  if (stamps >= cost) return { state: 'affordable', stateLabel: say('shop.affordable'), canBuy: true };
+  return { state: 'locked', stateLabel: say('shop.need', { n: cost - stamps }), canBuy: false };
 }
 
-const UPGRADE_NAMES = {
-  gangway: 'Faster gangway',
-  boarding: 'Two-lane boarding',
-  shelter: 'Bigger shelter',
-} satisfies Record<UpgradeLine, string>;
-
-function effect(id: UpgradeLine, level: Level): string {
-  const current = TUNING.upgrades[id].values[level];
-  if (level === 3) {
-    if (id === 'gangway') return `Slide ${seconds(current)}`;
-    if (id === 'boarding') return `${TUNING.upgrades.boarding.lanes[level]} lanes, ${seconds(current)}/person`;
-    return `Holds ${current} per dock · fills ${current}-seat ferries`;
-  }
-  const next = TUNING.upgrades[id].values[level + 1]!;
-  if (id === 'gangway') return `Slide ${seconds(current)} → ${seconds(next)}`;
-  if (id === 'boarding') {
-    const lanes = TUNING.upgrades.boarding.lanes;
-    const laneText = level === 0 ? `${lanes[0]} → ${lanes[1]} lanes` : `${lanes[level]} lanes`;
-    return `${laneText}, ${seconds(current)} → ${seconds(next)}`;
-  }
-  return `Holds ${current} → ${next} per dock · fills ${next}-seat ferries`;
+function effect(id: UpgradeLine, level: Level, say: Say): string {
+  const lanes = TUNING.upgrades.boarding.lanes;
+  const value = (at: number) => id === 'shelter' ? TUNING.upgrades.shelter.values[at]! : seconds(TUNING.upgrades[id].values[at]!);
+  if (level === 3) return say(`shop.${id}.now`, { now: value(level), lanes: lanes[level] });
+  const laneText = lanes[level] === lanes[level + 1] ? lanes[level] : `${lanes[level]} → ${lanes[level + 1]}`;
+  return say(`shop.${id}.next`, { now: value(level), next: value(level + 1), lanes: laneText });
 }
 
-export function describeUpgradeCards(progress: Progress): UpgradeCard[] {
+export function describeUpgradeCards(progress: Progress, say: Say): UpgradeCard[] {
   const cards: UpgradeCard[] = UPGRADE_LINES.map((id) => {
     const level = progress.levels[id];
     const cost = level === 3 ? null : TUNING.upgrades[id].costs[level];
-    return { id, name: UPGRADE_NAMES[id], metric: effect(id, level), level, cost, ...purchaseState(progress.stamps, cost) };
+    return { id, name: say(`shop.${id}`), metric: effect(id, level, say), level, cost, ...purchaseState(progress.stamps, cost, say) };
   });
   if (!progress.expressWharf) {
     cards.push({
-      id: 'expressWharf', name: 'Express Wharf', metric: 'Shared ▲ queue · 4-seat express ferries',
-      cost: EXPRESS_COST, ...purchaseState(progress.stamps, EXPRESS_COST),
+      id: 'expressWharf', name: say('wharf.express'), metric: say('shop.expressWharf.effect'),
+      cost: EXPRESS_COST, ...purchaseState(progress.stamps, EXPRESS_COST, say),
     });
   }
   return cards;

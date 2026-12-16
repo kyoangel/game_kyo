@@ -36,6 +36,7 @@ const englishOnly: Plugin = {
       return JSON.stringify(JSON.parse(code, (key, value: unknown) => (key === 'zh-TW' ? undefined : value)));
     }
     if (id.endsWith('/builtinStrings.ts')) return code.replace(/\n {2}'zh-TW': \{[\s\S]*?\n {2}\},/, '');
+    if (id.endsWith('/strings.zh-TW.ts')) return 'export const zhTW = {};';
     // The own-site sponsor button never shows here; drop its tracking call too.
     if (id.endsWith('/TitleScene.ts')) return code.replace(/^.*kymiTrack\?\.\(.*$/m, '');
     return undefined;

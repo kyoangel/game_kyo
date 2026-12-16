@@ -1,10 +1,10 @@
 import { generateTimetable } from './timetable.ts';
 import type { Wharf } from './shift.ts';
+import type { Say } from './strings.ts';
 import type { Loadout } from './tuning.ts';
 
 export const STANDARD_CREW: Loadout = Object.freeze({ gangway: 1, boarding: 1, shelter: 1 });
 const DAY_MS = 86_400_000;
-const dateLabel = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
 export function utcDate(clock: () => number = Date.now): string {
   return new Date(clock()).toISOString().slice(0, 10);
@@ -15,8 +15,9 @@ export function isDate(value: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(timestamp) && utcDate(() => timestamp) === value;
 }
 
-export function shortDate(date: string): string {
-  return dateLabel.format(Date.parse(date));
+export function shortDate(date: string, say: Say): string {
+  const month = say('date.month') as 'short' | 'numeric';
+  return new Intl.DateTimeFormat(say('date.locale'), { month, day: 'numeric', timeZone: 'UTC' }).format(Date.parse(date));
 }
 
 export function recentDates(date: string): string[] {
@@ -40,19 +41,19 @@ export function dailyShift(date: string) {
 
 const POOLS = [
   [
-    { kind: 'deliver', target: 120, label: 'Deliver 120 passengers' },
-    { kind: 'fill', target: 10, label: 'Fill 10 ferries' },
-    { kind: 'daily', target: 1, label: 'Complete the Daily Shift' },
+    { kind: 'deliver', target: 120 },
+    { kind: 'fill', target: 10 },
+    { kind: 'daily', target: 1 },
   ],
   [
-    { kind: 'deliver', target: 180, label: 'Deliver 180 passengers' },
-    { kind: 'fill', target: 16, label: 'Fill 16 ferries' },
-    { kind: 'silver', target: 1, label: 'Earn Silver or better' },
+    { kind: 'deliver', target: 180 },
+    { kind: 'fill', target: 16 },
+    { kind: 'silver', target: 1 },
   ],
   [
-    { kind: 'score', target: 115, label: 'Score 115 in one shift' },
-    { kind: 'streak', target: 3, label: 'Fill 3 ferries in a row' },
-    { kind: 'fill', target: 18, label: 'Fill 18 ferries' },
+    { kind: 'score', target: 115 },
+    { kind: 'streak', target: 3 },
+    { kind: 'fill', target: 18 },
   ],
 ] as const;
 export type MissionKind = typeof POOLS[number][number]['kind'];

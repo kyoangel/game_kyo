@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { awardShift, buyUpgrade, buyWharf, describeUpgradeCards, readProgress } from './progress.ts';
 import { BASE_LOADOUT, TUNING } from './tuning.ts';
+import { createSay, en, type TextKey } from './strings.ts';
+
+const say = createSay((key) => en[key as TextKey]);
 
 describe('harbor progress', () => {
   it('buys each level in order and never charges after max', () => {
@@ -61,12 +64,12 @@ describe('harbor progress', () => {
 
   it('previews effect, price, pips and purchase state', () => {
     const progress = readProgress({ stamps: 90, levels: { shelter: 3 } });
-    const [gangway, boarding, shelter, express] = describeUpgradeCards(progress);
+    const [gangway, boarding, shelter, express] = describeUpgradeCards(progress, say);
     expect(gangway).toMatchObject({ metric: 'Slide 0.56 s → 0.43 s', cost: 90, level: 0, canBuy: true });
     expect(boarding).toMatchObject({ metric: '1 → 2 lanes, 0.76 s → 0.66 s', stateLabel: 'Need 50 more', canBuy: false });
     expect(shelter).toMatchObject({ level: 3, stateLabel: 'Max', cost: null, canBuy: false });
     expect(express).toMatchObject({ cost: 80, canBuy: true });
     expect(buyUpgrade(progress, 'boarding')).toBe(progress);
-    expect(describeUpgradeCards(buyWharf(progress))).toHaveLength(3);
+    expect(describeUpgradeCards(buyWharf(progress), say)).toHaveLength(3);
   });
 });

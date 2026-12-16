@@ -342,27 +342,21 @@ describe('harbor shift', () => {
     expect(shift.connectedDock).toBeNull();
   });
 
-  it('derives next-shift challenge preview numbers and special rules directly from timetable and TUNING', () => {
+  it('derives next-shift challenge preview numbers directly from timetable and TUNING', () => {
     const market = describeChallenge('market');
     expect(market.ferryCount).toBe(WHARVES.market.sailings.length);
     expect(market.rushLastSeconds).toBe(Math.round((TUNING.runMs - TUNING.rushMs) / 1000));
     expect(market.targets).toEqual(TUNING.targets.market);
     expect(market.fullBonus).toBe(TUNING.fullBonus);
     expect(market.totalSeats).toBe(WHARVES.market.sailings.reduce((sum, sailing) => sum + sailing.seats, 0));
-    expect(market.rules.some((rule) => /mixed routes/i.test(rule))).toBe(true);
 
     const express = describeChallenge('express');
     expect(express.ferryCount).toBe(WHARVES.express.sailings.length);
     expect(express.targets).toEqual(TUNING.targets.express);
-    expect(express.rules.some((rule) => /shared ▲ queue/i.test(rule))).toBe(true);
-    expect(express.rules.some((rule) => /4-seat express/i.test(rule))).toBe(true);
-    expect(express.rules.some((rule) => /mixed routes/i.test(rule))).toBe(true);
 
     // Changing input data changes derived output (proving nothing is hard-coded)
     const custom = describeChallenge('market', {
       config: {
-        name: 'Test Pier',
-        preview: '',
         sharedPools: [{ route: 'square', docks: [1, 2] }],
         sailings: [
           { dock: 1, route: 'square', at: 0, leave: 5000, seats: 3, crowd: 5 },
@@ -375,9 +369,6 @@ describe('harbor shift', () => {
     expect(custom.ferryCount).toBe(2);
     expect(custom.rushLastSeconds).toBe(Math.round((TUNING.runMs - 45_000) / 1000));
     expect(custom.targets).toEqual({ bronze: 10, silver: 20, gold: 30 });
-    expect(custom.rules.some((rule) => /shared ■ queue/i.test(rule))).toBe(true);
-    expect(custom.rules.some((rule) => /3-seat express/i.test(rule))).toBe(true);
-    expect(custom.rules.some((rule) => /mixed routes/i.test(rule))).toBe(true);
   });
 });
 
