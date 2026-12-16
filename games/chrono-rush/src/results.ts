@@ -1,5 +1,5 @@
 import type Phaser from 'phaser';
-import { addButton, getKit } from '@gf/game-kit';
+import { addButton, fitScale, getKit } from '@gf/game-kit';
 import { ensureBiomeTile } from './art.ts';
 import { addRpgButton, drawRpgPanel } from './rpgUi.ts';
 import { ARMOR_CATALOG, SHIELD_CATALOG, WEAPON_CATALOG } from './gear.ts';
@@ -14,6 +14,15 @@ import {
 } from './meta.ts';
 import { ensureHeroAppearance } from './pixelArt.ts';
 import { LAST_RUN_KEY, META_SAVE_KEY, RUN_MODE_KEY } from './PlayScene.ts';
+
+/** System fonts differ in width (Android, Linux), so a label shrinks rather than leave its button. */
+function fitLabel(button: Phaser.GameObjects.Container, width: number): void {
+  for (const child of button.list) {
+    if (child.type !== 'Text') continue;
+    const text = child as Phaser.GameObjects.Text;
+    text.setScale(fitScale(text.width, width - 20));
+  }
+}
 
 export function heroResults(scene: Phaser.Scene): void {
   const kit = getKit(scene);
@@ -205,6 +214,7 @@ export function heroResults(scene: Phaser.Scene): void {
           render();
         },
       });
+      fitLabel(toggle, portrait ? 370 : 276);
       toggle.setDepth(1);
     }
 
@@ -213,9 +223,9 @@ export function heroResults(scene: Phaser.Scene): void {
       border: accent, fontSize: 30, onClick: () => void navigate(),
     });
     links.forEach(([label, destination], index) => {
-      addButton(scene, cx + (index - (links.length - 1) / 2) * 189, secondaryY, kit.t(label), {
+      fitLabel(addButton(scene, cx + (index - (links.length - 1) / 2) * 189, secondaryY, kit.t(label), {
         width: 172, height: portrait ? 86 : 52, fill: 0x31265b, fontSize: 22, onClick: () => void navigate(destination),
-      });
+      }), 172);
     });
     layer = scene.children.list.filter((object) => !before.has(object));
   }

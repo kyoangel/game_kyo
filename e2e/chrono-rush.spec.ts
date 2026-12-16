@@ -525,8 +525,11 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }
       await arrange(page, 'loss');
       await inScene(page, 'GKGameOver');
       await shot('loss', true);
-      await press(portrait ? 360 : 640, portrait ? 754 : 678);
-      await inScene(page, 'GKTitle');
+      // The button ignores taps for a moment of game time, which is long on a slow machine.
+      await expect(async () => {
+        await press(portrait ? 360 : 640, portrait ? 754 : 678);
+        await page.waitForFunction(() => (window as ChronoWindow).__gk?.activeScenes.includes('GKTitle'), undefined, { timeout: 1500 });
+      }).toPass();
       await page.waitForFunction(() => (window as LayoutWindow).__dd?.bounds().some(({ name }) => name === 'BOSS RUSH'));
       const rush = await page.evaluate(() => (window as LayoutWindow).__dd?.bounds().find(({ name }) => name === 'BOSS RUSH'));
       if (!rush) throw new Error('No Boss Rush control on the title');

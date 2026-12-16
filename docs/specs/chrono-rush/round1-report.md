@@ -42,3 +42,6 @@ All 50 stages are cleared by the planner.
 - Not tried on a real phone or in Safari.
 - Boss rush can be prolonged by a maxed hero with good dodging, as before.
 - The boss arena is still one flat lane.
+
+## 1.2.1
+Labels on the result screen shrink to their button, because system fonts on Linux and Android are wider (found by the CI screen tour). Live screenshots `shots/r1-live-*.png` were taken on 1.2.0.
