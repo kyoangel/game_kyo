@@ -118,7 +118,7 @@ const moveTo = (page: Page, x: number, y: number, radius = 24) => steer(page, ()
 const hunt = (page: Page, spawnX: number) =>
   steer(page, (run) => run.enemies.find((enemy) => enemy.spawnX === spawnX && !enemy.spent), 12, true);
 
-test.describe('first run', () => {
+test.describe('first run', { tag: '@live' }, () => {
   livePlay();
   test.use({ viewport: { width: 1280, height: 720 } });
 
@@ -286,7 +286,7 @@ async function saveShot(page: Page, name: string) {
   if (dir) await page.screenshot({ path: `${dir}/${name}.png` });
 }
 
-test.describe('portrait touch', () => {
+test.describe('portrait touch', { tag: '@live' }, () => {
   livePlay();
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
