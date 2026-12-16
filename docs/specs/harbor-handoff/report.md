@@ -312,3 +312,11 @@ Platinum reach used Planner at 400 ms and seeds 0–999 per wharf and uniform up
 Music replaced with one constant song; spec in [round6-music.md](round6-music.md), verification in [verify-round6.md](verify-round6.md). Its only failure, a slow unit test, was fixed afterwards. Offline previews: `audio/harbor-song-preview.mp3`, `audio/harbor-shift-preview.mp3`.
 
 Deployed 2026-12-16 as kymistudio/games `fcd9a11` (Harbor only). Live check: full shifts on desktop and emulated phone, same 76 BPM grid and note density before and after 80 s, no sound before the first gesture, a 0.5.0 save kept.
+
+## Round 7 (0.5.2)
+
+Ferries get a side hull with a raised bow and a stern wheelhouse, leave solid before fading, and a full ferry sounds one soft horn. Spec in [round7-ships.md](round7-ships.md), review behind it in [ship-art-eval.md](ship-art-eval.md), verification in [verify-round7.md](verify-round7.md), screenshots `shots/r7-*.png`.
+
+Lead changes after the implementation: the result label stays opaque and is kept off the neighbouring ferry on phones; smoother bow line; the fading rim no longer shows through the route colour; the square cover's passengers stand behind the ferry. After verification, a test now covers the horn cooldown where the game calls it.
+
+Known and accepted: a "+1 BOARDED" or "TICKET STAMPED" label can cover the funnel for a second; coral over teal still turns greyish for a moment in the second half of the fade.

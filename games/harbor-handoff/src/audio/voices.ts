@@ -53,6 +53,7 @@ export function createVoices(ctx: BaseAudioContext, music: GainNode, sfx: GainNo
   const bass = wave([1, 0.24]);
   const mallet = wave([1, 0, 0, 0.16]);
   const bell = wave([1, 0.27, 0.13, 0, 0.11]);
+  const horn = wave([1, 0.6, 0.45, 0.3, 0.2]);
   const wood = wave([1, 0.19, 0.47, 0.13]);
 
   const active = new Set<() => void>();
@@ -160,7 +161,7 @@ export function createVoices(ctx: BaseAudioContext, music: GainNode, sfx: GainNo
             voice([oscillator(pitch, bell)], eventOutput, time, 1.8, i === 0 ? 0.36 : 0.28, 0.035, 2200);
             break;
           case 'departFull':
-            voice([oscillator(pitch, felt)], eventOutput, time + i * 0.14, 0.9, 0.22, 0.018, 1800);
+            voice([oscillator(pitch, horn)], eventOutput, time, 0.6, 0.18, 0.08, 500, 0.3);
             break;
           case 'depart':
             voice([oscillator(pitch, felt)], eventOutput, time, 0.6, 0.14, 0.026, 1100);

@@ -142,7 +142,7 @@ export function eventPitches(event: HarborEvent, step: number, count: number): n
     case 'first':
       return inRange(keys, 72, 84).slice(0, 3);
     case 'departFull':
-      return inRange(keys, 65, 76).slice(0, 2);
+      return [inRange(keys, 48, 53).at(-1)!];
     case 'full': {
       const root = inRange(keys, 62, 74).find((pitch) => keys.includes((pitch + 7) % 12))!;
       return [root, root + 7];
@@ -154,12 +154,19 @@ export function eventPitches(event: HarborEvent, step: number, count: number): n
   }
 }
 
+const HORN_COOLDOWN_SECONDS = 4;
+
+export function departureCue(event: 'depart' | 'departFull', time: number, lastHorn: number) {
+  return time < lastHorn + HORN_COOLDOWN_SECONDS ? 'depart' : event;
+}
+
 export function createEventPlanner(origin: number) {
   let lastBoardingEighth = -1;
-  return (event: HarborEvent, now: number, count = 1): { time: number; pitches: number[] } | null => {
+  let lastHorn = -Infinity;
+  return (event: HarborEvent, now: number, count = 1): { event: HarborEvent; time: number; pitches: number[] } | null => {
     const current = Math.floor((now - origin) / STEP_SECONDS + 1e-9);
     if (event === 'click' || event === 'latch') {
-      return { time: now, pitches: eventPitches(event, Math.max(0, current), count) };
+      return { event, time: now, pitches: eventPitches(event, Math.max(0, current), count) };
     }
     const boarding = event === 'board' || event === 'first';
     const step = Math.max(0, boarding ? current + 1 : (Math.floor(current / 2) + 1) * 2);
@@ -168,6 +175,9 @@ export function createEventPlanner(origin: number) {
       if (eighth <= lastBoardingEighth) return null;
       lastBoardingEighth = eighth;
     }
-    return { time: stepTime(origin, step), pitches: eventPitches(event, step, count) };
+    const time = stepTime(origin, step);
+    const cue = event === 'departFull' ? departureCue(event, time, lastHorn) : event;
+    if (cue === 'departFull') lastHorn = time;
+    return { event: cue, time, pitches: eventPitches(cue, step, count) };
   };
 }

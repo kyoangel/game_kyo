@@ -124,7 +124,7 @@ export function createHarborAudio(output: GameAudio['output'], adPaused: () => b
         lastWood[event] = now;
       }
       const scheduled = plan(event, now, count);
-      if (scheduled) voices.event(event, scheduled.pitches, scheduled.time);
+      if (scheduled) voices.event(scheduled.event, scheduled.pitches, scheduled.time);
     },
     get state() {
       const step = voices && ctx ? Math.max(0, Math.floor((ctx.currentTime - origin) / STEP_SECONDS)) : 0;

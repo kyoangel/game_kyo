@@ -107,7 +107,7 @@ try {
         const plan = createEventPlanner(START_LEAD);
         for (const { event, time, count } of events) {
           const note = plan(event, time, count);
-          if (note) voices.event(event, note.pitches, note.time);
+          if (note) voices.event(note.event, note.pitches, note.time);
         }
         const rendered = await ctx.startRendering();
         voices.dispose();

@@ -47,9 +47,17 @@
     <text x="181" y="39" text-anchor="middle" fill="#fff1d2" font-family="Trebuchet MS,sans-serif" font-size="25" font-weight="bold" letter-spacing="1">BOARD BEFORE DEPARTURE</text>
   </g>
   <g transform="translate(762 404) rotate(-8)">
-    <rect x="-168" y="-59" width="336" height="156" rx="69" fill="#103e3e" opacity=".32" transform="translate(7 13)"/>
-    <rect x="-173" y="-71" width="344" height="155" rx="68" fill="#173f40"/>
-    <rect x="-167" y="-64" width="332" height="130" rx="60" fill="#82dfb3"/>
+    <g transform="translate(0 6.5) scale(.6 .646)">
+      <path d="M-265-120H90Q200-122 276-150Q290-154 288-138Q282-20 268 40Q250 120 190 120H-200Q-250 120-266 60Q-282 0-285-100Q-285-120-265-120Z" transform="translate(12 20)" fill="#103e3e" opacity=".32"/>
+      <g transform="translate(65)">
+        <rect x="-222" y="-198" width="46" height="50" rx="6" fill="#173f40"/>
+        <rect x="-211" y="-187" width="24" height="40" fill="#d9604c"/>
+        <rect x="-250" y="-164" width="100" height="60" rx="12" fill="#173f40"/>
+        <rect x="-237" y="-151" width="74" height="40" rx="5" fill="#fff1d2"/>
+      </g>
+      <path d="M-265-120H90Q200-122 276-150Q290-154 288-138Q282-20 268 40Q250 120 190 120H-200Q-250 120-266 60Q-282 0-285-100Q-285-120-265-120Z" fill="#173f40"/>
+      <path d="M-260-106H92Q196-108 272-134Q268-20 254 34Q238 98 186 98H-196Q-238 98-252 52Q-268 0-270-94Q-270-106-260-106Z" fill="#82dfb3"/>
+    </g>
     <rect x="-24" y="-46" width="149" height="89" rx="15" fill="#ffefd0"/>
     <circle cx="-90" cy="4" r="36" fill="#173f40"/>
     <circle cx="-90" cy="4" r="30" fill="#82dfb3"/>

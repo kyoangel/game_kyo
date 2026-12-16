@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BARS, BPM, PASS_STEPS, STEP_SECONDS, chordAt, createEventPlanner, eventPitches, notesAt, stepTime, stepsToSchedule,
+  BARS, BPM, PASS_STEPS, STEP_SECONDS, chordAt, createEventPlanner, departureCue, eventPitches, notesAt, stepTime, stepsToSchedule,
 } from './score.ts';
 
 const major = [0, 2, 4, 5, 7, 9, 10];
@@ -65,7 +65,7 @@ describe('harbor score', () => {
             expect(pitches[0]).toBeGreaterThanOrEqual(72);
             expect(pitches[0]).toBeLessThanOrEqual(84);
           }
-          if (event === 'first' || event === 'departFull') expect(pitches).toEqual([...pitches].sort((a, b) => a - b));
+          if (event === 'first') expect(pitches).toEqual([...pitches].sort((a, b) => a - b));
         }
       }
       const walk = Array.from({ length: 12 }, (_, i) => eventPitches('board', step, i + 1)[0]!);
@@ -92,14 +92,43 @@ describe('harbor score', () => {
     const plan = createEventPlanner(origin);
     const time = (step: number) => stepTime(origin, step);
     const first = plan('first', time(15.9));
-    expect(first).toEqual({ time: time(16), pitches: eventPitches('first', 16, 1) });
+    expect(first).toEqual({ event: 'first', time: time(16), pitches: eventPitches('first', 16, 1) });
     expect(plan('board', time(16.1), 2)).toBeNull();
-    expect(plan('board', time(17.1), 3)).toEqual({ time: time(18), pitches: eventPitches('board', 18, 3) });
+    expect(plan('board', time(17.1), 3)).toEqual({ event: 'board', time: time(18), pitches: eventPitches('board', 18, 3) });
     expect(plan('board', time(17.2), 4)).toBeNull();
     expect(plan('full', time(18.1))?.time).toBe(time(20));
     expect(plan('departFull', time(18.1))?.time).toBe(time(20));
     expect(plan('depart', time(18.1))?.time).toBe(time(20));
     expect(plan('latch', time(18.1))?.time).toBe(time(18.1));
     expect(plan('click', time(18.1))?.time).toBe(time(18.1));
+  });
+});
+
+describe('departure horn', () => {
+  it('uses one keys tone nearest F3 in every bar, with the plain note for other departures', () => {
+    for (let step = 0; step < PASS_STEPS; step += 16) {
+      const { keys } = chordAt(step);
+      const nearest = [53, 52, 51, 50, 49, 48].find((pitch) => keys.includes(pitch % 12));
+      expect(nearest).toBeDefined();
+      expect(eventPitches('departFull', step, 1)).toEqual([nearest]);
+      expect(eventPitches('depart', step, 1)).toEqual([
+        [53, 54, 55, 56, 57, 58, 59, 60].find((pitch) => keys.includes(pitch % 12)),
+      ]);
+    }
+  });
+
+  it('falls back just inside four seconds and allows a horn at the limit', () => {
+    expect(departureCue('departFull', 8.999, 5)).toBe('depart');
+    expect(departureCue('departFull', 9, 5)).toBe('departFull');
+    expect(departureCue('depart', 9, 5)).toBe('depart');
+  });
+
+  it('measures from scheduled horn onsets and leaves the cooldown alone on fallback', () => {
+    const origin = 1;
+    const plan = createEventPlanner(origin);
+    const time = (step: number) => stepTime(origin, step);
+    expect(plan('departFull', time(1.9))).toEqual({ event: 'departFull', time: time(2), pitches: eventPitches('departFull', 2, 1) });
+    expect(plan('departFull', time(20.1))).toEqual({ event: 'depart', time: time(22), pitches: eventPitches('depart', 22, 1) });
+    expect(plan('departFull', time(22.1))).toEqual({ event: 'departFull', time: time(24), pitches: eventPitches('departFull', 24, 1) });
   });
 });

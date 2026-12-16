@@ -154,4 +154,18 @@ describe('harbor audio scheduler', () => {
     expect(audio.state).toMatchObject({ schedulers: 1, running: true });
     audio.dispose();
   });
+
+  it('plays the plain note, not a second horn, when full ferries leave within four seconds', async () => {
+    const { ctx, audio, voices } = setup();
+    audio.start();
+    await Promise.resolve();
+    const played = () => voices().event.mock.calls.map(([event]: [string]) => event);
+    audio.event('departFull');
+    ctx.currentTime = 2;
+    audio.event('departFull');
+    ctx.currentTime = 6;
+    audio.event('departFull');
+    expect(played()).toEqual(['departFull', 'depart', 'departFull']);
+    audio.dispose();
+  });
 });

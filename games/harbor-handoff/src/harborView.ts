@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { departurePose, ferryGeometry, FUNNEL, resultOffset, WHEELHOUSE } from './ferryGeometry.ts';
 import { dockColumnAt, dockLayoutMetrics, type DockLayoutMetrics } from './input.ts';
 import { medalFor, ROUTES, ROUTE_SYMBOLS, RUN_MS, type Ferry, type Route, type Shift, type Wharf, WHARF_NAMES } from './shift.ts';
 import { TUNING } from './tuning.ts';
@@ -113,6 +114,7 @@ export class HarborView {
   private readonly points: Phaser.GameObjects.Text;
   private readonly stamps: Phaser.GameObjects.Text;
   private frame: DockLayoutMetrics = dockLayoutMetrics(540, 840);
+  private hull = ferryGeometry(this.frame.dockWidth);
   private chipWidthLimit = 158;
 
   private readonly scene: Phaser.Scene;
@@ -162,6 +164,7 @@ export class HarborView {
 
   resize(width: number, height: number): void {
     this.frame = dockLayoutMetrics(width, height);
+    this.hull = ferryGeometry(this.frame.dockWidth);
     const canvasScale = this.scene.game.canvas.getBoundingClientRect().width / width;
     this.chipWidthLimit = Math.max(1, this.frame.spacing - (canvasScale > 0 ? Math.ceil(6 / canvasScale) : 10));
     const { portrait, shore, fleetY, docks } = this.frame;
@@ -180,7 +183,6 @@ export class HarborView {
     this.fullBadges.forEach((label, i) => label.setPosition(docks[i]! + 25, fleetY - 24));
     this.boatClocks.forEach((label, i) => label.setPosition(docks[i]! + 25, fleetY - 6));
     this.nextLabels.forEach((label, i) => label.setPosition(docks[i]!, shore - (portrait ? 218 : 174)));
-    this.departureStamps.forEach((label, i) => label.setPosition(docks[i]!, fleetY));
     this.seatsLabels.forEach((label, i) => label.setPosition(docks[i]!, fleetY + (portrait ? 60 : 47)));
     this.drawBackdrop();
   }
@@ -322,10 +324,14 @@ export class HarborView {
         const short = leaving.sailing.seats - leaving.boarded;
         const streak = leaving.fillableOnArrival && leaving.fullStreak > 1 ? ` · ×${leaving.fullStreak}` : '';
         stamp.setText(short === 0 ? `FULL! +${TUNING.fullBonus}${streak}` : leaving.boarded === 0 ? 'Missed' : `${short} short`)
-          .setBackgroundColor(short === 0 ? '#ffcc54' : '#f6e3bf');
+          .setBackgroundColor(short === 0 ? '#ffcc54' : '#f6e3bf')
+          .setPosition(x, fleetY);
         if (!reduced && !dock.ferry) {
-          const time = age / TUNING.departureFeedbackMs;
-          this.drawFerry(leaving, x + time * (i === 2 ? -65 : 65), fleetY + time * 42, 1 - time);
+          const pose = departurePose(age, portrait);
+          this.drawHull(leaving.sailing.route, x + pose.x, fleetY + pose.y, pose.alpha);
+          // The result stays fully readable while the hull under it fades.
+          const { dockWidth, spacing } = this.frame;
+          stamp.setPosition(x + resultOffset(pose.x, stamp.width, dockWidth, spacing), fleetY + pose.y);
         }
       }
 
@@ -565,32 +571,57 @@ export class HarborView {
     for (const dx of [-20, 8]) g.fillRect(x + dx * s, base - 30 * s, 5 * s, 8 * s);
   }
 
-  private drawFerry(ferry: Ferry, x: number, y: number, alpha = 1): void {
+  private fillHullPath(points: typeof this.hull.rim, x: number, y: number): void {
     const g = this.props;
-    const width = this.frame.dockWidth;
-    const route = ferry.sailing.route;
-    const isFull = ferry.boarded >= ferry.sailing.seats;
-    g.fillStyle(INK, 0.18 * alpha);
-    g.fillRoundedRect(x - width / 2 + 4, y - 30, width, 80, 36);
+    const first = points[0]!;
+    g.beginPath();
+    g.moveTo(x + first.x, y + first.y);
+    for (let i = 1; i < points.length; i++) {
+      const point = points[i]!;
+      g.lineTo(x + point.x, y + point.y);
+    }
+    g.closePath();
+    g.fillPath();
+  }
+
+  private drawHull(route: Route, x: number, y: number, alpha: number): void {
+    const g = this.props;
+    const { rim, fill, ring } = this.hull;
+    g.fillStyle(INK, alpha * 0.18);
+    this.fillHullPath(rim, x + 4, y + 9);
     g.fillStyle(INK, alpha);
-    g.fillRoundedRect(x - width / 2, y - 41, width, 83, 36);
-    g.fillStyle(ROUTE_COLORS[route], alpha);
-    g.fillRoundedRect(x - width / 2 + 4, y - 38, width - 8, 72, 33);
+    g.fillRoundedRect(x + FUNNEL.x, y + FUNNEL.y, FUNNEL.width, FUNNEL.height, 2);
+    g.fillStyle(CORAL, alpha);
+    g.fillRect(x + FUNNEL.x + 2.5, y + FUNNEL.y + 2.5, 8, 9);
+    g.fillStyle(INK, alpha);
+    g.fillRoundedRect(x + WHEELHOUSE.x, y + WHEELHOUSE.y, WHEELHOUSE.width, WHEELHOUSE.height, 4);
     g.fillStyle(PAPER, alpha);
+    g.fillRoundedRect(x + WHEELHOUSE.x + 3, y + WHEELHOUSE.y + 3, 22, 13, 2);
+    g.fillStyle(INK, alpha);
+    this.fillHullPath(alpha < 1 ? ring : rim, x, y);
+    g.fillStyle(ROUTE_COLORS[route], alpha);
+    this.fillHullPath(fill, x, y);
+  }
+
+  private drawFerry(ferry: Ferry, x: number, y: number): void {
+    const g = this.props;
+    const { route, seats } = ferry.sailing;
+    this.drawHull(route, x, y, 1);
+    g.fillStyle(PAPER);
     g.fillRoundedRect(x - 9, y - 34, 69, 57, 12);
-    if (alpha === 1 && isFull) {
+    if (ferry.boarded >= seats) {
       g.fillStyle(INK);
       g.fillRoundedRect(x - 1, y - 33, 52, 18, 8);
       g.lineStyle(2, GOLD);
       g.strokeRoundedRect(x - 1, y - 33, 52, 18, 8);
     }
-    g.fillStyle(INK, alpha);
-    for (let seat = 0; seat < ferry.sailing.seats; seat++) {
-      const sx = x + (seat - (ferry.sailing.seats - 1) / 2) * 8;
-      g.fillStyle(seat < ferry.boarded ? INK : 0xffffff, (seat < ferry.boarded ? 1 : 0.65) * alpha);
+    const rowX = x - (this.frame.portrait && seats === 14 ? 2 : 0);
+    for (let seat = 0; seat < seats; seat++) {
+      const sx = rowX + (seat - (seats - 1) / 2) * 8;
+      g.fillStyle(seat < ferry.boarded ? INK : 0xffffff, seat < ferry.boarded ? 1 : 0.65);
       g.fillRoundedRect(sx - 2.5, y + 26, 5, 5, 1);
     }
-    if (alpha === 1) badge(g, x - 35, y - 5, route, 19);
+    badge(g, x - 35, y - 5, route, 19);
   }
 
   private drawGangway(
