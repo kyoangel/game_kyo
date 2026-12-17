@@ -1,4 +1,5 @@
 export type BiomeId = 'meadow' | 'tundra' | 'caldera';
+export type EnemyKind = 'slime' | 'goblin' | 'knight';
 export type WeaponId = 'sunblade' | 'twin-daggers' | 'crimson-greatsword';
 export type BlessingId =
   | 'whirlwind'
@@ -116,6 +117,15 @@ const BOSS_STAGGER_BY_HIT = { cleave: 2, dash: 3, lightning: 2, 'reflected-fireb
 export type BossHitSource = keyof typeof BOSS_STAGGER_BY_HIT;
 export const BOSS_ENTRY_FLOOR = 20;
 const BOSS_ENTRY_BONUS = 8;
+
+const BASE_COMBAT_STATS = {
+  slime: { atk: 7, hp: 22 },
+  goblin: { atk: 11, hp: 42 },
+  knight: { atk: 16, hp: 78 },
+  boss: { atk: 16, hp: 320 },
+} as const;
+const ENEMY_CURVE = { earlyAtk: 0.30, lateAtk: 0.18, earlyHp: 0.50, lateHp: 0.32 };
+const BOSS_CURVE = { earlyAtk: 0.33, lateAtk: 0.18, earlyHp: 0.56, lateHp: 0.62 };
 
 export const FORGE_COSTS: readonly number[] = [18, 38, 70, 120];
 export const FORGE_ATK_BONUS: readonly number[] = [5, 7, 10, 14];
@@ -431,10 +441,20 @@ export function rollBlessingChoices(run: RunState, rng: () => number = Math.rand
   return out;
 }
 
+export function combatStatsForLoop(kind: EnemyKind | 'boss', loop: number): { atk: number; maxHp: number } {
+  const steps = Math.max(0, Math.floor(loop) - 1);
+  const earlySteps = Math.min(2, steps);
+  const lateSteps = steps - earlySteps;
+  const base = BASE_COMBAT_STATS[kind];
+  const curve = kind === 'boss' ? BOSS_CURVE : ENEMY_CURVE;
+  const atkScale = 1 + earlySteps * curve.earlyAtk + lateSteps * curve.lateAtk;
+  const hpScale = 1 + earlySteps * curve.earlyHp + lateSteps * curve.lateHp;
+  const hpMult = kind === 'boss' ? BOSS_HP_MULT : 1;
+  return { atk: Math.round(base.atk * atkScale), maxHp: Math.round(base.hp * hpScale) * hpMult };
+}
+
 export function createBossState(loop: number): BossState {
-  const scale = Math.pow(1.45, Math.max(0, loop - 1));
-  const maxHp = Math.round(Math.round(320 * scale) * BOSS_HP_MULT);
-  const atk = Math.round(16 * Math.pow(1.25, Math.max(0, loop - 1)));
+  const { atk, maxHp } = combatStatsForLoop('boss', loop);
   return { hp: maxHp, maxHp, atk, stagger: 0, staggerTimer: 0, staggerDamageTaken: 0, enraged: false };
 }
 

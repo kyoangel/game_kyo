@@ -58,3 +58,12 @@ card taps). Each config starts from a fresh profile. Script: playtest/liveFinal.
 - Audio: sounds, music, and mute persistence were not listened to.
 - Long sessions past 11 min, low-end devices, and fps on real GPUs. The heap figure is coarse.
 - Defeat on loops 1–2 with real input (see finding 2). Timeout and defeat screens in zh-TW live; the zh-TW strings were checked locally in check-4.
+
+## Live 1.5.1 (bundle index-xAhorQPI.js, liveFinal.mjs, BUNDLE env; shots playtest/final151/): **PASS**
+- en desktop: win on loop 1. Active 62.5 s, boss 12.9 s, 4 picks, 13 parries, +155. zh-TW touch 844x390: win. Active 64.0 s, boss 13.0 s, 4 picks, 11 parries, +143.
+  The results guard held in both. Console: 0 errors.
+- Controls banner: now at the bottom (y≈634 of 720), under the village pads and clear of the slimes and the start box (`*/r1-first-0s.png`). It also fits at 844.
+- Results "Next" line: "Next: Crimson Blade — 95 shards to go" / 「下一個：緋紅巨劍 — 還差 107 時光魔晶」. It sits between Best Score and the buttons without
+  overlapping, though the gap at 844x390 is only about 8 px (`*/r1-results.png`).
+- nit: with 155 (or 143) shards the player can already afford Storm Daggers (120), but the line only names the next unaffordable goal (the 250 blade). Consider also
+  saying "You can buy: Storm Daggers", so the player goes to Camp.

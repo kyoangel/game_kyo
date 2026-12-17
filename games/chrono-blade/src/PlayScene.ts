@@ -13,6 +13,7 @@ import {
   blessingEffect,
   bossEntryTime,
   calculateRunShards,
+  combatStatsForLoop,
   computeCleaveDamage,
   computeHeroStats,
   createBossState,
@@ -31,6 +32,7 @@ import {
   type BlessingId,
   type BossHitSource,
   type BossState,
+  type EnemyKind,
   type MetaSave,
   type RunState,
   type RunSummary,
@@ -66,7 +68,7 @@ function waveLineClears(
 }
 
 interface EnemyObj {
-  kind: 'slime' | 'goblin' | 'knight';
+  kind: EnemyKind;
   x: number;
   y: number;
   vx: number;
@@ -530,15 +532,14 @@ export class PlayScene extends Phaser.Scene {
     this.props.push({ kind, x, y, hp: kind === 'crate' ? 1 : 2, alive: true, sprite, shadow });
   }
 
-  private spawnEnemy(kind: 'slime' | 'goblin' | 'knight', x: number, y: number, pursues = false): void {
-    const loopMult = Math.pow(1.4, Math.max(0, this.run.loop - 1));
+  private spawnEnemy(kind: EnemyKind, x: number, y: number, pursues = false): void {
     const table = {
-      slime: { hp: 22, atk: 7, xp: 10, gold: 8, scale: 0.52 },
-      goblin: { hp: 42, atk: 11, xp: 16, gold: 13, scale: 0.54 },
-      knight: { hp: 78, atk: 16, xp: 26, gold: 22, scale: 0.58 },
+      slime: { xp: 10, gold: 8, scale: 0.52 },
+      goblin: { xp: 16, gold: 13, scale: 0.54 },
+      knight: { xp: 26, gold: 22, scale: 0.58 },
     }[kind];
 
-    const maxHp = Math.round(table.hp * loopMult);
+    const { atk, maxHp } = combatStatsForLoop(kind, this.run.loop);
     const shadow = this.add.ellipse(0, 22, 42, 14, 0x18102b, 0.35);
     const sprite = this.add.image(0, 0, `cb-enemy-${kind}`).setScale(table.scale);
     const hpBg = this.add.rectangle(0, -34, 44, 7, 0x18102b);
@@ -554,7 +555,7 @@ export class PlayScene extends Phaser.Scene {
       vy: 0,
       hp: maxHp,
       maxHp,
-      atk: Math.round(table.atk * Math.pow(1.22, Math.max(0, this.run.loop - 1))),
+      atk,
       xp: table.xp,
       gold: table.gold,
       alive: true,

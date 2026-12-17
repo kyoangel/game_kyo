@@ -21,6 +21,7 @@ import {
   blessingEffect,
   bossEntryTime,
   calculateRunShards,
+  combatStatsForLoop,
   computeCleaveDamage,
   computeHeroStats,
   createBossState,
@@ -97,7 +98,7 @@ describe('chrono-blade pure simulation', () => {
     expect(bossEntryTime(25, 15)).toBe(20);
   });
 
-  it('cycles 3 distinct biomes across loops and scales boss cleanly', () => {
+  it('cycles 3 distinct biomes and preserves the loop-one boss', () => {
     expect(biomeForLoop(1)).toBe('meadow');
     expect(biomeForLoop(2)).toBe('tundra');
     expect(biomeForLoop(3)).toBe('caldera');
@@ -105,8 +106,33 @@ describe('chrono-blade pure simulation', () => {
 
     expect(BOSS_HP_MULT).toBe(3);
     expect(createBossState(1)).toMatchObject({ hp: 960, maxHp: 960, atk: 16 });
-    expect(createBossState(2)).toMatchObject({ hp: 1392, maxHp: 1392, atk: 20 });
-    expect(createBossState(3)).toMatchObject({ hp: 2019, maxHp: 2019, atk: 25 });
+  });
+
+  // Attack/HP pairs for slime, goblin, knight (including wave elites), and boss.
+  it.each([
+    { loop: 1, old: [[7, 22], [11, 42], [16, 78], [16, 960]], tuned: [[7, 22], [11, 42], [16, 78], [16, 960]] },
+    { loop: 2, old: [[9, 31], [13, 59], [20, 109], [20, 1392]], tuned: [[9, 33], [14, 63], [21, 117], [21, 1497]] },
+    { loop: 3, old: [[10, 43], [16, 82], [24, 153], [25, 2019]], tuned: [[11, 44], [18, 84], [26, 156], [27, 2034]] },
+    { loop: 4, old: [[13, 60], [20, 115], [29, 214], [31, 2928]], tuned: [[12, 51], [20, 97], [28, 181], [29, 2631]] },
+    { loop: 5, old: [[16, 85], [24, 161], [35, 300], [39, 4245]], tuned: [[14, 58], [22, 111], [31, 206], [32, 3225]] },
+    { loop: 6, old: [[19, 118], [30, 226], [43, 420], [49, 6153]], tuned: [[15, 65], [24, 124], [34, 231], [35, 3822]] },
+    { loop: 7, old: [[23, 166], [36, 316], [53, 587], [61, 8922]], tuned: [[16, 72], [26, 138], [37, 256], [38, 4416]] },
+    { loop: 8, old: [[28, 232], [44, 443], [64, 822], [76, 12936]], tuned: [[18, 79], [28, 151], [40, 281], [41, 5010]] },
+  ])('uses the tuned attack and HP in loop $loop', ({ loop, old, tuned }) => {
+    const kinds = ['slime', 'goblin', 'knight', 'boss'] as const;
+    const actual = kinds.map((kind) => {
+      const { atk, maxHp } = combatStatsForLoop(kind, loop);
+      return [atk, maxHp];
+    });
+    expect(actual).toEqual(tuned);
+    expect(createBossState(loop)).toMatchObject({ atk: tuned[3]![0], hp: tuned[3]![1], maxHp: tuned[3]![1] });
+    if (loop === 1) expect(actual).toEqual(old);
+    if (loop === 2 || loop === 3) {
+      expect(actual.every(([atk, hp], i) => atk! >= old[i]![0]! && hp! > old[i]![1]!)).toBe(true);
+    }
+    if (loop >= 5) {
+      expect(actual.every(([atk, hp], i) => atk! < old[i]![0]! && hp! < old[i]![1]!)).toBe(true);
+    }
   });
 
   it('triggers Fever Mode at 100 and boosts speed, cleave range, and damage', () => {
@@ -223,20 +249,21 @@ describe('chrono-blade pure simulation', () => {
   it('caps all damage sources at 30% of max HP per stagger and resets the budget on the next break', () => {
     expect(BOSS_STAGGER_DAMAGE_CAP).toBe(0.30);
     const boss = createBossState(2);
+    const damageCap = Math.floor(boss.maxHp * 0.30);
     const attack = () => applyBossDamage(boss, 100, 'reflected-fireball');
     attack();
     expect(attack()).toMatchObject({ damage: 18, newlyStaggered: true });
     expect(applyBossDamage(boss, 100, 'cleave').damage).toBe(200);
     expect(applyBossDamage(boss, 100, 'dash').damage).toBe(200);
-    expect(applyBossDamage(boss, 100, 'lightning').damage).toBe(17); // floor(1392 × 0.30) = 417
+    expect(applyBossDamage(boss, 100, 'lightning').damage).toBe(damageCap - 400);
     expect(attack().damage).toBe(0);
-    expect(boss.hp).toBe(boss.maxHp - 36 - 417);
+    expect(boss.hp).toBe(boss.maxHp - 36 - damageCap);
     expect(boss.staggerTimer).toBe(3);
 
     boss.staggerTimer = 0;
     attack();
     expect(attack().newlyStaggered).toBe(true);
-    expect(applyBossDamage(boss, 300, 'dash').damage).toBe(417);
+    expect(applyBossDamage(boss, 300, 'dash').damage).toBe(damageCap);
   });
 
   it('breaks armor on the second base reflection and preserves higher Chrono Parry+ gains', () => {
