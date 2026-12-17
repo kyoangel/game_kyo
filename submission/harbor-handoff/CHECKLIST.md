@@ -1,11 +1,11 @@
 # Harbor Handoff: CrazyGames Basic Launch checklist
 
-Package version 0.5.6 (2026-12-17). Nothing has been registered, uploaded or submitted.
+Package version 0.5.7 (2026-12-17). Nothing has been registered, uploaded or submitted.
 
-0.5.6 adds a three-step tutorial on the very first shift, calls the daily mode "Daily Challenge", and lists the last seven days from oldest to today. Covers and videos still match: they show normal play, which did not change. The Traditional Chinese text of our own site stays out of this package. Old zips are in `archive/`; do not upload them.
+0.5.7 extends the first-shift tutorial to four steps: it now reads out the seats and departure time of the ferry in port, shows where the next ferry is announced, and says what to do when two arrive together. 0.5.6 added that tutorial, calls the daily mode "Daily Challenge", and lists the last seven days from oldest to today. Covers and videos still match: they show normal play, which did not change. The Traditional Chinese text of our own site stays out of this package. Old zips are in `archive/`; do not upload them.
 
 Platform rules come from docs.crazygames.com (intro, technical, gameplay, game-covers, automatic progress save, Basic Launch metrics), read on 2026-12-16. "Form note" means this repo's own notes from the developer portal on 2026-11-22; check those again in the form.
-Evidence: `docs/specs/harbor-handoff/verify-submission.md` (independent check of the 0.5.0 zip), `verify-round6.md` (0.5.1 sound, inputs, saves and layout) and `verify-round7.md` (0.5.2 ferries, exit, horn, package, covers and videos) and `verify-round8.md` (0.5.3 scores, arrivals, saves) and `verify-round9-3.md` (0.5.4 boarding count and scores) and `verify-round11.md` (0.5.6 tutorial, wording, history order) in the same folder. Checks not marked with a version were made on earlier packages and not all repeated.
+Evidence: `docs/specs/harbor-handoff/verify-submission.md` (independent check of the 0.5.0 zip), `verify-round6.md` (0.5.1 sound, inputs, saves and layout) and `verify-round7.md` (0.5.2 ferries, exit, horn, package, covers and videos) and `verify-round8.md` (0.5.3 scores, arrivals, saves) and `verify-round9-3.md` (0.5.4 boarding count and scores) and `verify-round11.md` (0.5.6 tutorial, wording, history order) and `verify-round12.md` (0.5.7 tutorial) in the same folder. Checks not marked with a version were made on earlier packages and not all repeated.
 
 ## Package
 
@@ -17,7 +17,7 @@ Evidence: `docs/specs/harbor-handoff/verify-submission.md` (independent check of
 | SDK optional in Basic Launch | No SDK included | Verified |
 | No external ads, trackers or requests | Only its own files requested; a full shift played offline (0.5.1 build) | Verified |
 | No cross-promotion, store links or fullscreen button | None present | Verified |
-| English; other languages optional | English only with zh-TW, en-US and fr-FR browsers; no Chinese text in the files (0.5.6: files checked, and opened in a zh-TW browser with the site language set to Chinese) | Verified |
+| English; other languages optional | English only with zh-TW, en-US and fr-FR browsers; no Chinese text in the files (0.5.7: files checked, and opened in a zh-TW browser with the site language set to Chinese) | Verified |
 | `user-select: none` on the body | Present | Verified |
 | Progress in local storage is backed up by the platform automatically | Uses `localStorage`; survives reload | Local part verified; platform sync not tested |
 
@@ -32,7 +32,7 @@ Evidence: `docs/specs/harbor-handoff/verify-submission.md` (independent check of
 | Smooth on a 4 GB Chromebook | 60 fps with the CPU slowed 4 times on a Mac GPU (0.5.2: 51) | Real device NOT tested |
 | PEGI 12 | Self-assessment in LISTING.md | Submitter confirms |
 | Fast start | Playable in about 0.6 s locally, 0.95 s with slow CPU | Verified locally; platform load time NOT measured |
-| First 30 seconds are clear | 0.5.6: three short steps with the clock stopped, each skippable, first visit only | Verified with a scripted player; NOT with people |
+| First 30 seconds are clear | 0.5.7: four short steps with the clock stopped, each skippable, first visit only | Verified with a scripted player; NOT with people |
 | Avoid Esc, which closes fullscreen | Esc also pauses. A pause button exists | Known, harmless |
 
 ## Store assets

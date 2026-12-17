@@ -63,12 +63,13 @@ export const zhTW: Record<TextKey, string> = {
   'medal.mark.platinum': '◆',
 
   'tutorial.dock': '點這座碼頭，登船橋就會移過去。',
-  'tutorial.ferry': '圓圈是離港倒數。離港前坐滿，就有額外加分。',
+  'tutorial.ferry': '這艘 {seats} 人座，再 {seconds} 秒離港，圓圈就是倒數。已登船 {count}，坐滿多加 {bonus} 分。',
+  'tutorial.next': '下一艘看這裡：{seats} 人座、{seconds} 秒後到港，只載 {route} 乘客。兩艘一起來時，挑坐得滿的；都坐得滿，就先載先離港的。',
   'tutorial.stamps': '每得 1 分就有 1 枚印章，班次結束後可以買升級。',
   'tutorial.gotIt': '知道了',
   'tutorial.start': '開始',
   'tutorial.skip': '跳過教學',
-  'tutorial.count': '{step}/3',
+  'tutorial.count': '{step}/4',
 
   'tools.pause': '暫停',
   'tools.mute': '關閉聲音',

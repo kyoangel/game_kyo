@@ -2,11 +2,11 @@ import Phaser from 'phaser';
 import { getKit, type Kit } from '@gf/game-kit';
 import { createHarborAudio } from './audio/harborAudio.ts';
 import { dailyShift, shortDate, STANDARD_CREW, utcDate } from './daily.ts';
-import { HarborView, harborSize } from './harborView.ts';
+import { ferryDetails, forecastDetails, HarborView, harborSize } from './harborView.ts';
 import { GangwayInput, type InputContext } from './input.ts';
 import { HarborPanels } from './panels.ts';
 import { buyUpgrade, buyWharf, finishShift, readProgress, type Progress } from './progress.ts';
-import { MEDALS, medalFor, Shift, WHARVES, type Wharf } from './shift.ts';
+import { MEDALS, medalFor, Shift, WHARVES, type Ferry, type Wharf } from './shift.ts';
 import { createSay, type Say } from './strings.ts';
 import { TUNING } from './tuning.ts';
 import { firstTimetable, generateTimetable, type Timetable } from './timetable.ts';
@@ -25,6 +25,7 @@ export class PlayScene extends Phaser.Scene {
   private tutorialEligible = false;
   private tutorialStep: TutorialStep | null = null;
   private tutorialDock = 0;
+  private tutorialFerry?: Ferry;
   private tutorialPointer: number | null = null;
   private awaitingTutorialBoarding = false;
   private shift!: Shift;
@@ -79,7 +80,8 @@ export class PlayScene extends Phaser.Scene {
       },
     }, Boolean(this.kit.platform.lobbyUrl), this.kit.audio.muted, this.say);
     this.tutorial = new HarborTutorial(this.say, () => this.finishTutorial(), () => {
-      if (this.tutorialStep === 'ferry') this.showTutorial('stamps');
+      if (this.tutorialStep === 'ferry') this.showTutorialForecast();
+      else if (this.tutorialStep === 'next') this.showTutorial('stamps');
       else if (this.tutorialStep === 'stamps') this.finishTutorial();
     });
     this.resize();
@@ -181,6 +183,7 @@ export class PlayScene extends Phaser.Scene {
   private startShift(wharf: Wharf, timetable = this.newTimetable(wharf), dailyDate?: string): void {
     this.cancelPointer();
     this.awaitingTutorialBoarding = false;
+    this.tutorialFerry = undefined;
     this.wharf = wharf;
     this.dailyDate = dailyDate;
     const config = WHARVES[wharf];
@@ -201,15 +204,24 @@ export class PlayScene extends Phaser.Scene {
     } else this.draw();
   }
 
-  private showTutorial(step: TutorialStep): void {
+  private showTutorial(step: TutorialStep, values?: Parameters<Say>[1]): void {
     this.cancelPointer();
     this.mode = 'tutorial';
     this.tutorialStep = step;
     this.kit.session.pauseGameplay();
     this.panels.hidePause(true);
-    this.tutorial.show(step);
+    this.tutorial.show(step, values);
     this.draw();
     this.tutorial.focusMain();
+  }
+
+  private showTutorialForecast(): void {
+    this.tutorialFerry = undefined;
+    const next = this.shift.sailings.find(({ at }) => at > this.shift.elapsed);
+    if (next) {
+      this.tutorialDock = next.dock;
+      this.showTutorial('next', forecastDetails(next, this.shift.elapsed));
+    } else this.showTutorial('stamps');
   }
 
   private leaveTutorialStep(): void {
@@ -232,6 +244,7 @@ export class PlayScene extends Phaser.Scene {
     if (this.mode !== 'tutorial') return;
     this.tutorialEligible = false;
     this.awaitingTutorialBoarding = false;
+    this.tutorialFerry = undefined;
     this.storeTutorial('done');
     this.leaveTutorialStep();
   }
@@ -302,8 +315,13 @@ export class PlayScene extends Phaser.Scene {
     else if (this.awaitingTutorialBoarding && boarded.length > 0) {
       this.awaitingTutorialBoarding = false;
       this.tutorialDock = boarded[0]!;
-      this.showTutorial('ferry');
-      return;
+      const { ferry, departing } = this.shift.docks[this.tutorialDock]!;
+      const first = departing?.at === this.shift.elapsed ? departing : ferry;
+      if (first) {
+        this.tutorialFerry = first;
+        this.showTutorial('ferry', { ...ferryDetails(first, this.shift.elapsed), bonus: TUNING.fullBonus });
+        return;
+      }
     }
     this.draw();
   }
@@ -379,9 +397,10 @@ export class PlayScene extends Phaser.Scene {
       finishAge: this.finishAge,
       dailyLabel: this.dailyDate ? this.say('hud.daily', { date: shortDate(this.dailyDate, this.say).toUpperCase() }) : undefined,
       idle: this.mode === 'board',
+      tutorialFerry: this.tutorialFerry === this.shift.docks[this.tutorialDock]?.ferry ? undefined : this.tutorialFerry,
     });
     if (this.tutorialStep) {
-      this.tutorial.position(this.view.tutorialBounds(this.tutorialStep, this.tutorialDock),
+      this.tutorial.position(this.view.tutorialBounds(this.tutorialStep, this.tutorialDock, this.tutorialFerry?.sailing.seats ?? 0),
         this.game.canvas.getBoundingClientRect(), this.scale.width, this.scale.height);
     }
   }

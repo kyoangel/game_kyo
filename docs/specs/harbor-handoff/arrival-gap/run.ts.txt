@@ -1,0 +1,75 @@
+// node dist/gap/run.ts [seeds]   Distribution of arrivals and effect of a minimum arrival gap. Read-only experiment.
+import { generateTimetable as shipped } from '../../games/harbor-handoff/src/timetable.ts';
+import { X, drawTimetable, generateTimetable, validateStructure } from './timetable-x.ts';
+import { Shift, WHARVES, type Sailing, type Wharf } from '../../games/harbor-handoff/src/shift.ts';
+import { runBot } from '../../games/harbor-handoff/src/shiftBots.ts';
+import { TUNING, type Level, type Loadout } from '../../games/harbor-handoff/src/tuning.ts';
+const N = Number(process.argv[2] ?? 300), BASE = 50_000;
+const lv = (l: Level): Loadout => ({ gangway: l, boarding: l, shelter: l });
+const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+const med = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1]!;
+const pct = (x: number) => (100 * x).toFixed(1) + '%';
+const wharves: Wharf[] = ['market', 'express'];
+
+/** Arrivals at most `w` ms after the previous arrival. */
+const close = (s: readonly Sailing[], w: number) => s.filter((b, i) => i > 0 && b.at - s[i - 1]!.at <= w);
+function groups(s: readonly Sailing[], w: number) {
+  const g: Sailing[][] = []; for (const x of s) { const l = g.at(-1); if (l && x.at - l.at(-1)!.at <= w) l.push(x); else g.push([x]); } return g;
+}
+function inPort(s: readonly Sailing[]) { let two = 0, three = 0, any = 0; for (let t = 0; t < TUNING.runMs; t += 100) { const n = s.filter((x) => x.at <= t && x.leave > t).length; if (n) any++; if (n >= 2) two++; if (n >= 3) three++; } return { two: two / 1000, three: three / 1000, any: any / 1000 }; }
+/** Two ferries alone: how many are filled when `first` is loaded first. Gangway starts at `from`. */
+function order(first: Sailing, second: Sailing, load: Loadout, from: number, w: Wharf) {
+  const t0 = Math.min(first.at, second.at), lead = 2000;
+  const s = [first, second].map((x) => ({ ...x, at: x.at - t0 + lead, leave: x.leave - t0 + lead })).sort((a, b) => a.at - b.at);
+  const sh = new Shift(s, load, WHARVES[w].sharedPools); sh.moveTo(from);
+  const f = s.find((x) => x.dock === first.dock)!; let moved = 0; const end = Math.max(...s.map((x) => x.leave)) + 100;
+  while (sh.elapsed < end) {
+    if (moved === 0 && sh.elapsed >= f.at + 400) { sh.moveTo(first.dock); moved = 1; }
+    if (moved === 1 && sh.elapsed > f.at) { const d = sh.docks[first.dock]!; if (!d.ferry || d.ferry.boarded >= d.ferry.sailing.seats) { sh.moveTo(second.dock); moved = 2; } }
+    sh.advance(20);
+  }
+  return sh.fullFerries;
+}
+
+console.log(`seeds ${N} per wharf and level\n\n## 1. Shipped timetables`);
+console.log('wharf lvl | ferries | gap<=1s /shift | gap<=3s /shift | shifts with one | ferries in a <=3s group | groups of 3 | before rush per 10s | in rush per 10s | 2+ in port | 3 in port');
+for (const w of wharves) for (const l of [0, 1, 2, 3] as Level[]) {
+  const T = Array.from({ length: N }, (_, i) => shipped(w, BASE + i, lv(l)).sailings);
+  const c3 = T.map((s) => close(s, 3000)), early = mean(c3.map((c) => c.filter((x) => x.at < TUNING.rushMs).length)), late = mean(c3.map((c) => c.filter((x) => x.at >= TUNING.rushMs).length));
+  const g = T.map((s) => groups(s, 3000)); const p = T.map(inPort);
+  console.log(w, l, '|', mean(T.map((s) => s.length)).toFixed(1), '|', mean(T.map((s) => close(s, 1000).length)).toFixed(2), '|', mean(c3.map((c) => c.length)).toFixed(2), '|', pct(mean(c3.map((c) => +(c.length > 0)))), '|',
+    pct(mean(g.map((q, i) => q.filter((x) => x.length > 1).flat().length / T[i]!.length))), '|', mean(g.map((q) => q.filter((x) => x.length >= 3).length)).toFixed(2), '|', (early / 8).toFixed(2), '|', (late / 2).toFixed(2), '|', pct(mean(p.map((x) => x.two))), '|', pct(mean(p.map((x) => x.three))));
+}
+for (const w of wharves) { const s = WHARVES[w].sailings; console.log('hand-made', w, s.length, 'gap<=1s', close(s, 1000).length, 'gap<=3s', close(s, 3000).length, 'exact', close(s, 0).length, inPort(s)); }
+const all = wharves.flatMap((w) => Array.from({ length: N }, (_, i) => shipped(w, BASE + i, lv(0)).sailings)).flatMap((s) => s.slice(1).map((b, i) => b.at - s[i]!.at));
+console.log('gap histogram, level 0, both wharves:', [[0, 1], [1, 199], [200, 600], [601, 1000], [1001, 3000], [3001, 6000], [6001, 99999]].map(([a, b]) => `${a}-${b}ms ${pct(all.filter((x) => x >= a! && x <= b!).length / all.length)}`).join(', '));
+
+console.log('\n## 2. Does the order matter? Two-ferry groups alone, gangway starting at each dock');
+for (const w of wharves) for (const l of [0, 1, 3] as Level[]) {
+  let n = 0, onlySoon = 0, onlyLate = 0, both = 0, neither = 0, sf = 0, lf = 0;
+  for (let i = 0; i < N; i++) for (const g of groups(shipped(w, BASE + i, lv(l)).sailings, 3000)) {
+    if (g.length !== 2) continue; const [soon, late] = [...g].sort((a, b) => a.leave - b.leave) as [Sailing, Sailing];
+    for (const from of [0, 1, 2]) { n++; const a = order(soon, late, lv(l), from, w), b = order(late, soon, lv(l), from, w); sf += a; lf += b; if (a === 2 && b === 2) both++; else if (a === 2) onlySoon++; else if (b === 2) onlyLate++; else neither++; }
+  }
+  console.log(w, l, 'cases', n, '| both filled only if earlier departure first', pct(onlySoon / n), '| only if later first', pct(onlyLate / n), '| either order', pct(both / n), '| never both', pct(neither / n), '| mean full: earlier first', (sf / n).toFixed(2), 'later first', (lf / n).toFixed(2));
+}
+
+const variants = [['now', 0], ['large-later', 1500], ['large-later', 3000], ['small-later', 1500], ['small-later', 3000]] as const;
+const bots = ['planner', 'soonest', 'blind-crowd', 'blind-near'] as const;
+for (const filter of [true, false]) {
+  console.log(filter ? '\n## 3. Variants with the normal score check (what players would get)' : '\n## 4. Same draws, structure check only (no score check hides the effect)');
+  console.log('variant wharf lvl | fallback | attempts | ferries | planner mean/median | full ferries/planner | full rate | soonest | crowd | near | planner/crowd delivered | silver+ crowd | silver+ planner | gold+ planner | 2+ in port | gaps<=3s');
+  for (const [mode, gap] of variants) for (const w of wharves) for (const l of [0, 1, 3] as Level[]) {
+    X.mode = mode; X.gap = gap; const load = lv(l); const tables: Sailing[][] = []; let fb = 0; const at: number[] = [];
+    for (let i = 0; i < N; i++) {
+      if (filter) { const t = generateTimetable(w, BASE + i, load); at.push(t.attempts); if (t.fallback) fb++; else tables.push([...t.sailings]); }
+      else { let k = 1; for (; k <= 400; k++) { const s = drawTimetable(w, (BASE + i + Math.imul(k - 1, 0x9e3779b9)) >>> 0, load).sailings; if (validateStructure(w, s, load)) { tables.push(s); break; } } at.push(k); if (k > 400) fb++; }
+    }
+    if (!tables.length) { console.log(mode, gap, w, l, '| all fallback', mean(at).toFixed(1)); continue; }
+    const r = Object.fromEntries(bots.map((b) => [b, tables.map((s) => runBot(w, b, load, 400, s))])) as Record<typeof bots[number], ReturnType<typeof runBot>[]>;
+    const sc = (b: typeof bots[number]) => r[b].map((x) => x.score), T = TUNING.targets[w], share = (b: typeof bots[number], t: number) => pct(mean(sc(b).map((x) => +(x >= t))));
+    console.log(mode, gap, w, l, '|', pct(fb / N), '|', mean(at).toFixed(1), '|', mean(tables.map((s) => s.length)).toFixed(1), '|', mean(sc('planner')).toFixed(1) + '/' + med(sc('planner')), '|', mean(r.planner.map((x) => x.fullFerries)).toFixed(1), '|', pct(mean(r.planner.map((x, i) => x.fullFerries / tables[i]!.length))), '|', mean(sc('soonest')).toFixed(1), '|', mean(sc('blind-crowd')).toFixed(1), '|', mean(sc('blind-near')).toFixed(1), '|', (mean(r.planner.map((x) => x.delivered)) / mean(r['blind-crowd'].map((x) => x.delivered))).toFixed(3), '|', share('blind-crowd', T.silver), '|', share('planner', T.silver), '|', share('planner', T.gold), '|', pct(mean(tables.map((s) => inPort(s).two))), '|', mean(tables.map((s) => close(s, 3000).length)).toFixed(1));
+  }
+}
+// The experimental copy must equal the shipped generator when switched off.
+X.mode = 'now'; let same = 0; for (let i = 0; i < 50; i++) if (JSON.stringify(shipped('market', i, lv(0)).sailings) === JSON.stringify(generateTimetable('market', i, lv(0)).sailings)) same++; console.log('\ncopy equals shipped', same, '/ 50');

@@ -1,0 +1,191 @@
+// Run with node dist/gap/recheck.ts. All experiments use the shipped simulator.
+import { Shift, WHARVES, type Sailing, type Wharf } from '../../games/harbor-handoff/src/shift.ts';
+import { runBot } from '../../games/harbor-handoff/src/shiftBots.ts';
+import { firstTimetable, generateTimetable, validateStructure, validateTimetable, type Timetable } from '../../games/harbor-handoff/src/timetable.ts';
+import { TUNING, type Level, type Loadout } from '../../games/harbor-handoff/src/tuning.ts';
+
+const SAMPLE = 300;
+const WINDOW = 3000;
+const levels = [0, 3] as const;
+const wharves = ['market', 'express'] as const;
+const shelterLevels = [0, 1, 2, 3] as const;
+const bots = ['planner', 'soonest', 'blind-crowd'] as const;
+const crew = (n: Level): Loadout => ({ gangway: n, boarding: n, shelter: n });
+const total = (values: number[]) => values.reduce((sum, n) => sum + n, 0);
+const mean = (values: number[]) => total(values) / values.length;
+const round = (n: number) => Number(n.toFixed(3));
+
+function arrivalGroups(sailings: readonly Sailing[]): Sailing[][] {
+  const groups: Sailing[][] = [];
+  for (const sailing of sailings) {
+    const current = groups.at(-1);
+    if (current && sailing.at - current.at(-1)!.at <= WINDOW) current.push(sailing);
+    else groups.push([sailing]);
+  }
+  return groups;
+}
+
+function closeArrivals(sailings: readonly Sailing[]) {
+  return sailings.slice(1).flatMap((sailing, i) => {
+    const gap = sailing.at - sailings[i]!.at;
+    return gap <= WINDOW ? [{ gap, at: sailing.at }] : [];
+  });
+}
+
+function summarize(tables: readonly (readonly Sailing[])[]) {
+  const groups = tables.map(arrivalGroups);
+  const close = tables.flatMap(closeArrivals);
+  return {
+    shifts: tables.length,
+    ferries: round(mean(tables.map((s) => s.length))),
+    closePerShift: round(close.length / tables.length),
+    shiftsWithClose: tables.filter((s) => closeArrivals(s).length > 0).length,
+    gapMs: [Math.min(...close.map(({ gap }) => gap)), Math.max(...close.map(({ gap }) => gap))],
+    exactTies: close.filter(({ gap }) => gap === 0).length,
+    ferriesInCloseGroupsPct: round(100 * mean(groups.map((g, i) => total(g.filter((c) => c.length > 1).map((c) => c.length)) / tables[i]!.length))),
+    exactlyThreePerShift: round(mean(groups.map((g) => g.filter((c) => c.length === 3).length))),
+    threeOrMorePerShift: round(mean(groups.map((g) => g.filter((c) => c.length >= 3).length))),
+    largestGroup: Math.max(...groups.flatMap((g) => g.map((c) => c.length))),
+    before80Per10s: round(close.filter(({ at }) => at < TUNING.rushMs).length / tables.length / (TUNING.rushMs / 10_000)),
+    after80Per10s: round(close.filter(({ at }) => at >= TUNING.rushMs).length / tables.length / ((TUNING.runMs - TUNING.rushMs) / 10_000)),
+  };
+}
+
+type OrderPolicy = 'matched-decision' | 'arrival-plus-400';
+
+function tryOrder(pair: readonly [Sailing, Sailing], first: Sailing, startDock: number, wharf: Wharf, loadout: Loadout, policy: OrderPolicy) {
+  const [a, b] = pair;
+  // Give the bridge 2 seconds to reach its initial dock before either ferry arrives.
+  const offset = 2000 - a.at;
+  const sailings = pair.map((sailing) => ({ ...sailing, at: sailing.at + offset, leave: sailing.leave + offset }));
+  const shift = new Shift(sailings, loadout, WHARVES[wharf].sharedPools);
+  const other = first === a ? b : a;
+  shift.moveTo(startDock);
+  if (policy === 'matched-decision') {
+    shift.advance(1500);
+    shift.lift();
+  }
+  const decision = (policy === 'matched-decision' ? b.at : first.at) + offset + 400;
+  shift.advance(decision - shift.elapsed);
+  const firstFillable = shift.fillAt(first.dock)?.canFill ?? false;
+  const bothFillable = firstFillable && Boolean(shift.fillAt(other.dock)?.canFill);
+  shift.moveTo(first.dock);
+  while (true) {
+    const active = shift.docks[first.dock]!.ferry;
+    if (!active || active.boarded >= active.sailing.seats) break;
+    shift.advance(TUNING.tickMs);
+  }
+  shift.moveTo(other.dock);
+  shift.advance(Math.max(a.leave, b.leave) + offset - shift.elapsed);
+  return { full: shift.fullFerries, firstFillable, bothFillable };
+}
+
+function compareOrders(tables: readonly Timetable[], wharf: Wharf, loadout: Loadout, policy: OrderPolicy) {
+  const outcomes = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  const fillable = { trials: 0, earlierWins: 0, laterWins: 0, laterFillsBoth: 0 };
+  let skipped = 0;
+  let witness: object | undefined;
+  let laterCompletesBoth: object | undefined;
+  for (const table of tables) for (const group of arrivalGroups(table.sailings)) {
+    if (group.length !== 2) continue;
+    const [a, b] = group as [Sailing, Sailing];
+    if (a.dock === b.dock || a.leave === b.leave) {
+      skipped++;
+      continue;
+    }
+    const earlier = a.leave < b.leave ? a : b;
+    const later = earlier === a ? b : a;
+    for (const startDock of [0, 1, 2]) {
+      const early = tryOrder([a, b], earlier, startDock, wharf, loadout, policy);
+      const late = tryOrder([a, b], later, startDock, wharf, loadout, policy);
+      outcomes[early.full]![late.full]!++;
+      const example = { seed: table.seed, startDock, group, early, late };
+      if (early.full < late.full) witness ??= example;
+      if (late.full === 2) laterCompletesBoth ??= example;
+      if (early.bothFillable && policy === 'matched-decision') {
+        fillable.trials++;
+        fillable.earlierWins += Number(early.full > late.full);
+        fillable.laterWins += Number(early.full < late.full);
+        fillable.laterFillsBoth += Number(late.full === 2);
+      }
+    }
+  }
+  return { policy, skipped, outcomeRowsEarlyColumnsLate: outcomes, ...(policy === 'matched-decision' && { fillable }), witness, laterCompletesBoth };
+}
+
+function shareTwoInPort(sailings: readonly Sailing[]) {
+  const events = sailings.flatMap(({ at, leave }) => [{ at, change: 1 }, { at: leave, change: -1 }])
+    .sort((a, b) => a.at - b.at);
+  let active = 0;
+  let previous = 0;
+  let overlap = 0;
+  for (const { at, change } of events) {
+    if (active >= 2) overlap += at - previous;
+    active += change;
+    previous = at;
+  }
+  return overlap / TUNING.runMs;
+}
+
+function spreadWithinWaves(table: Timetable, minGap: number, wharf: Wharf, loadout: Loadout) {
+  let sailings = [...table.sailings];
+  let eligible = 0;
+  let changed = 0;
+  for (const wave of table.waves.slice(1, 8)) {
+    // The seven main waves have offsets of 0, 200 for a charter, and 460–520 ms.
+    const group = table.sailings.filter(({ at }) => at >= wave.at && at <= wave.at + 520);
+    if (group.length < 2) continue;
+    eligible++;
+    const end = Math.max(...group.map(({ leave }) => leave));
+    let previous = group[0]!.at - minGap;
+    const shifted = group.map((sailing) => {
+      const at = Math.max(previous + minGap, sailing.at);
+      previous = at;
+      return { ...sailing, at, leave: sailing.leave + at - sailing.at };
+    });
+    if (Math.max(...shifted.map(({ leave }) => leave)) !== end) continue;
+    const candidate = [...sailings.filter((sailing) => !group.includes(sailing)), ...shifted].sort((a, b) => a.at - b.at);
+    if (!validateStructure(wharf, candidate, loadout)) continue;
+    sailings = candidate;
+    changed++;
+  }
+  return { sailings, eligible, changed };
+}
+
+function testSpacing(tables: readonly Timetable[], wharf: Wharf, loadout: Loadout, minGap: number) {
+  const pairs = tables.map((table) => ({ table, ...spreadWithinWaves(table, minGap, wharf, loadout) }));
+  const changes = pairs.filter(({ changed }) => changed > 0);
+  const retainsScoreGate = changes.filter(({ sailings }) =>
+    shelterLevels.every((shelter) => validateTimetable(wharf, sailings, { ...loadout, shelter }).valid)).length;
+  return {
+    minGap,
+    eligibleWaves: total(pairs.map(({ eligible }) => eligible)),
+    changedWaves: total(pairs.map(({ changed }) => changed)),
+    changedTables: changes.length,
+    retainsScoreGate,
+    baselineClosePerShift: round(mean(pairs.map(({ table }) => closeArrivals(table.sailings).length))),
+    variantClosePerShift: round(mean(pairs.map(({ sailings }) => closeArrivals(sailings).length))),
+    globalMinGapMet: pairs.filter(({ sailings }) => sailings.slice(1).every(({ at }, i) => at - sailings[i]!.at >= minGap)).length,
+    baselineOverlapPct: round(100 * mean(pairs.map(({ table }) => shareTwoInPort(table.sailings)))),
+    variantOverlapPct: round(100 * mean(pairs.map(({ sailings }) => shareTwoInPort(sailings)))),
+    scoreDelta: Object.fromEntries(bots.map((bot) => [bot, round(mean(pairs.map(({ table, sailings }) =>
+      runBot(wharf, bot, loadout, 400, sailings).score - runBot(wharf, bot, loadout, 400, table.sailings).score)))])),
+  };
+}
+
+for (const [index, wharf] of wharves.entries()) for (const level of levels) {
+  const base = 900_000 + index * SAMPLE + (level === 0 ? 0 : wharves.length * SAMPLE);
+  const loadout = crew(level);
+  const tables = Array.from({ length: SAMPLE }, (_, i) => generateTimetable(wharf, base + i, loadout));
+  console.log(wharf, level, 'seeds', base, 'through', base + SAMPLE - 1, 'fallbacks', tables.filter(({ fallback }) => fallback).length);
+  console.log('arrivals', JSON.stringify(summarize(tables.map(({ sailings }) => sailings))));
+  for (const policy of ['matched-decision', 'arrival-plus-400'] as const) {
+    console.log('order', JSON.stringify(compareOrders(tables, wharf, loadout, policy)));
+  }
+  if (level === 0) console.log('mean scores', JSON.stringify(Object.fromEntries(bots.map((bot) =>
+    [bot, round(mean(tables.map(({ sailings }) => runBot(wharf, bot, loadout, 400, sailings).score)))]))));
+  for (const gap of [1500, 3020]) console.log('spacing', JSON.stringify(testSpacing(tables, wharf, loadout, gap)));
+}
+const tutorial = firstTimetable();
+console.log('tutorial timetable', JSON.stringify(summarize([tutorial.sailings])));
+console.log('tutorial level 0 order', JSON.stringify(compareOrders([tutorial], 'market', crew(0), 'matched-decision')));

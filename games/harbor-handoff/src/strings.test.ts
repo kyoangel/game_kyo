@@ -23,9 +23,17 @@ describe('dictionary', () => {
   it('uses challenge wording and includes every tutorial label', () => {
     expect(Object.values(en).join(' ')).not.toMatch(/Daily Shift|practice/i);
     expect(Object.values(zhTW).join(' ')).not.toMatch(/每日班次|每日練習|練習模式/);
-    for (const key of ['dock', 'ferry', 'stamps', 'gotIt', 'start', 'skip', 'count'] as const) {
+    for (const key of ['dock', 'ferry', 'next', 'stamps', 'gotIt', 'start', 'skip', 'count'] as const) {
       expect(en[`tutorial.${key}`]).toBeTruthy();
       expect(zhTW[`tutorial.${key}`]).toBeTruthy();
+    }
+  });
+
+  it('requires all live timetable values in both tutorial translations', () => {
+    for (const dictionary of [en, zhTW]) {
+      expect(slots(dictionary['tutorial.ferry'])).toEqual(['{bonus}', '{count}', '{seats}', '{seconds}']);
+      expect(slots(dictionary['tutorial.next'])).toEqual(['{route}', '{seats}', '{seconds}']);
+      expect(dictionary['tutorial.count']).toBe('{step}/4');
     }
   });
 

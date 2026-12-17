@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { WharfRecord } from '../games/harbor-handoff/src/progress.ts';
 import { plannerMoves } from '../games/harbor-handoff/src/shiftBots.ts';
-import type { Sailing } from '../games/harbor-handoff/src/shift.ts';
+import { ROUTE_SYMBOLS, type Sailing } from '../games/harbor-handoff/src/shift.ts';
 import type { Timetable } from '../games/harbor-handoff/src/timetable.ts';
 import { TUNING, type Loadout } from '../games/harbor-handoff/src/tuning.ts';
 
@@ -15,7 +15,7 @@ interface HarborState {
   visualPosition: number;
   parked: boolean;
   hint: boolean;
-  tutorial: 'dock' | 'ferry' | 'stamps' | null;
+  tutorial: 'dock' | 'ferry' | 'next' | 'stamps' | null;
   delivered: number;
   score: number;
   fullFerries: number;
@@ -864,7 +864,7 @@ test.describe('Harbor first-run tutorial and challenge history', () => {
         await boot(page, true);
         await expectStep(page, 'dock');
         await expect(bubble(page)).toHaveAccessibleName('Tap this dock to slide the gangway over.');
-        await expect(bubble(page).getByText('1/3')).toBeVisible();
+        await expect(bubble(page).getByText('1/4')).toBeVisible();
         expect((await state(page)).elapsed).toBe(0);
         await expect.poll(() => tutorialStatus(page)).toBe('"started"');
         await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeHidden();
@@ -890,15 +890,21 @@ test.describe('Harbor first-run tutorial and challenge history', () => {
         await advance(page, 5000);
         await expectStep(page, 'ferry');
         expect((await state(page)).boarded[dock]).toBe(1);
-        await expect(bubble(page).getByText('2/3')).toBeVisible();
+        await expect(bubble(page).getByText('2/4')).toBeVisible();
         const gotIt = bubble(page).getByRole('button', { name: 'Got it' });
         await expect(gotIt).toBeFocused();
         await expectFrozen(page);
 
         const ferryElapsed = (await state(page)).elapsed;
         await (hasTouch ? gotIt.tap() : gotIt.click());
+        await expectStep(page, 'next');
+        await expect(bubble(page).getByText('3/4')).toBeVisible();
+        await expect(gotIt).toBeFocused();
+        expect((await state(page)).elapsed).toBe(ferryElapsed);
+        await expectFrozen(page);
+        await (hasTouch ? gotIt.tap() : gotIt.click());
         await expectStep(page, 'stamps');
-        await expect(bubble(page).getByText('3/3')).toBeVisible();
+        await expect(bubble(page).getByText('4/4')).toBeVisible();
         expect((await state(page)).elapsed).toBe(ferryElapsed);
         const start = bubble(page).getByRole('button', { name: 'Start', exact: true });
         await expect(start).toBeFocused();
@@ -979,8 +985,31 @@ test.describe('Harbor first-run tutorial and challenge history', () => {
   });
 
   const tutorialViewports = [...viewports.slice(0, 4), { width: 360, height: 640 }];
+  async function expectFramedLabels(page: Page, harbor: HarborState, dock: number, texts: string[]) {
+    const frame = (await page.locator('.tutorial-frame').boundingBox())!;
+    const canvas = (await page.locator('canvas').boundingBox())!;
+    const sx = canvas.width / harbor.width;
+    const sy = canvas.height / harbor.height;
+    const bounds = {
+      left: (frame.x - canvas.x) / sx,
+      right: (frame.x + frame.width - canvas.x) / sx,
+      top: (frame.y - canvas.y) / sy,
+      bottom: (frame.y + frame.height - canvas.y) / sy,
+    };
+    for (const text of texts) {
+      const label = harbor.labels.find(({ text: value, left, right }) =>
+        value === text && Math.abs((left + right) / 2 - harbor.docks[dock]!) < 60);
+      expect(label, text).toBeDefined();
+      expect(bounds.left).toBeLessThan(label!.left);
+      expect(bounds.right).toBeGreaterThan(label!.right);
+      expect(bounds.top).toBeLessThan(label!.top);
+      expect(bounds.bottom).toBeGreaterThan(label!.bottom);
+    }
+    return bounds;
+  }
+
   for (const lang of ['en', 'zh-TW']) {
-    test(`fits all three tutorial steps at five sizes in ${lang}`, async ({ page }) => {
+    test(`matches live ferry and forecast labels and fits all four steps at five sizes in ${lang}`, async ({ page }) => {
       test.slow();
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.addInitScript((locale) => localStorage.setItem('gk:lang', locale), lang);
@@ -1009,7 +1038,7 @@ test.describe('Harbor first-run tutorial and challenge history', () => {
           const sizes = await panel.evaluate((el) => ({
             font: parseFloat(getComputedStyle(el).fontSize),
             buttonHeights: [...el.querySelectorAll('button:not([hidden])')].map((button) => button.getBoundingClientRect().height),
-            overflow: el.scrollHeight - el.clientHeight,
+            overflow: Math.max(el.scrollHeight - el.clientHeight, el.scrollWidth - el.clientWidth),
           }));
           expect(sizes.font).toBeGreaterThanOrEqual(14);
           expect(sizes.overflow).toBeLessThanOrEqual(1);
@@ -1020,6 +1049,43 @@ test.describe('Harbor first-run tutorial and challenge history', () => {
       await checkSizes();
       await reachFerry(page);
       await checkSizes();
+      const harbor = await state(page);
+      const ferry = harbor.sailings[0]!;
+      const clock = harbor.dockClocks[ferry.dock]!;
+      const cue = harbor.fillCues[ferry.dock]!;
+      const ferryText = await panel.locator('p').innerText();
+      const ferryMatch = ferryText.match(lang === 'en'
+        ? /^This ferry has (\d+) seats and leaves in (\d+)s\. The ring is the countdown\. On board: (\d+\/\d+)\. Fill every seat for \+(\d+) points\.$/
+        : /^這艘 (\d+) 人座，再 (\d+) 秒離港，圓圈就是倒數。已登船 (\d+\/\d+)，坐滿多加 (\d+) 分。$/);
+      const count = `${harbor.boarded[ferry.dock]}/${ferry.seats}`;
+      expect(ferryMatch?.slice(1)).toEqual([
+        String(ferry.seats), String(Math.ceil((ferry.leave - harbor.elapsed) / 1000)), count, String(TUNING.fullBonus),
+      ]);
+      expect(clock.match(/\d+/)?.[0]).toBe(ferryMatch?.[2]);
+      expect(cue).toContain(ferryMatch![3]!);
+      const ferryFrame = await expectFramedLabels(page, harbor, ferry.dock, [clock, cue]);
+      // The old ship frame started at the funnel, 66 game pixels above fleetY.
+      expect(ferryFrame.top).toBeGreaterThan(harbor.fleetY - 45);
+      const oldFrameHeight = ferryFrame.bottom - (harbor.fleetY - 66);
+      expect(ferryFrame.bottom - ferryFrame.top).toBeLessThan(oldFrameHeight * 0.83);
+
+      await panel.locator('.main-button').click();
+      await expectStep(page, 'next');
+      await checkSizes();
+      const forecast = await state(page);
+      expect(forecast.elapsed).toBe(harbor.elapsed);
+      const next = forecast.sailings.filter(({ at }) => at > forecast.elapsed).sort((a, b) => a.at - b.at)[0]!;
+      const forecastLabel = forecast.forecasts[next.dock]!;
+      const nextText = await panel.locator('p').innerText();
+      const nextMatch = nextText.match(lang === 'en'
+        ? /^The next ferry is shown here: (\d+) seats, arriving in (\d+)s, for (\S+) passengers only\. When two arrive together, pick one you can fill\. If you can fill both, start with the one leaving sooner\.$/
+        : /^下一艘看這裡：(\d+) 人座、(\d+) 秒後到港，只載 (\S+) 乘客。兩艘一起來時，挑坐得滿的；都坐得滿，就先載先離港的。$/);
+      expect(nextMatch?.slice(1)).toEqual([
+        String(next.seats), String(Math.ceil((next.at - forecast.elapsed) / 1000)), ROUTE_SYMBOLS[next.route],
+      ]);
+      expect(forecastLabel.match(/\d+/g)).toEqual(nextMatch?.slice(1, 3));
+      expect(forecastLabel).toContain(nextMatch![3]!);
+      await expectFramedLabels(page, forecast, next.dock, [forecastLabel]);
       await panel.locator('.main-button').click();
       await expectStep(page, 'stamps');
       await checkSizes();

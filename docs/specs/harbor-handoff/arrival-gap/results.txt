@@ -1,0 +1,91 @@
+seeds 300 per wharf and level
+
+## 1. Shipped timetables
+wharf lvl | ferries | gap<=1s /shift | gap<=3s /shift | shifts with one | ferries in a <=3s group | groups of 3 | before rush per 10s | in rush per 10s | 2+ in port | 3 in port
+market 0 | 17.7 | 8.66 | 8.66 | 100.0% | 91.4% | 1.17 | 0.89 | 0.75 | 40.7% | 11.3%
+market 1 | 17.8 | 8.84 | 8.84 | 100.0% | 91.4% | 1.36 | 0.91 | 0.77 | 36.5% | 8.6%
+market 2 | 18.0 | 8.99 | 8.99 | 100.0% | 91.4% | 1.52 | 0.92 | 0.81 | 33.3% | 7.0%
+market 3 | 19.2 | 9.20 | 9.20 | 100.0% | 86.9% | 1.70 | 0.94 | 0.85 | 33.5% | 6.3%
+express 0 | 17.7 | 8.72 | 8.72 | 100.0% | 91.4% | 1.22 | 0.90 | 0.75 | 37.6% | 10.3%
+express 1 | 17.8 | 8.84 | 8.84 | 100.0% | 91.4% | 1.36 | 0.91 | 0.78 | 34.1% | 7.8%
+express 2 | 18.0 | 9.02 | 9.02 | 100.0% | 91.4% | 1.55 | 0.92 | 0.81 | 31.0% | 6.6%
+express 3 | 19.2 | 9.23 | 9.23 | 100.0% | 86.9% | 1.72 | 0.94 | 0.86 | 31.4% | 6.2%
+hand-made market 17 gap<=1s 7 gap<=3s 7 exact 2 { two: 0.392, three: 0.012, any: 0.877 }
+hand-made express 17 gap<=1s 7 gap<=3s 8 exact 3 { two: 0.378, three: 0.032, any: 0.868 }
+gap histogram, level 0, both wharves: 0-1ms 0.0%, 1-199ms 0.0%, 200-600ms 52.1%, 601-1000ms 0.0%, 1001-3000ms 0.0%, 3001-6000ms 0.0%, 6001-99999ms 47.9%
+
+## 2. Does the order matter? Two-ferry groups alone, gangway starting at each dock
+market 0 cases 5688 | both filled only if earlier departure first 36.8% | only if later first 0.0% | either order 0.0% | never both 63.2% | mean full: earlier first 1.25 later first 0.62
+market 1 cases 5505 | both filled only if earlier departure first 63.8% | only if later first 0.0% | either order 0.0% | never both 36.2% | mean full: earlier first 1.62 later first 0.74
+market 3 cases 5217 | both filled only if earlier departure first 91.4% | only if later first 0.0% | either order 0.0% | never both 8.6% | mean full: earlier first 1.91 later first 1.00
+express 0 cases 5643 | both filled only if earlier departure first 39.6% | only if later first 0.0% | either order 0.0% | never both 60.4% | mean full: earlier first 1.31 later first 0.61
+express 1 cases 5517 | both filled only if earlier departure first 64.0% | only if later first 0.0% | either order 0.0% | never both 36.0% | mean full: earlier first 1.62 later first 0.74
+express 3 cases 5205 | both filled only if earlier departure first 91.2% | only if later first 0.0% | either order 0.0% | never both 8.8% | mean full: earlier first 1.91 later first 1.00
+
+## 3. Variants with the normal score check (what players would get)
+variant wharf lvl | fallback | attempts | ferries | planner mean/median | full ferries/planner | full rate | soonest | crowd | near | planner/crowd delivered | silver+ crowd | silver+ planner | gold+ planner | 2+ in port | gaps<=3s
+now 0 market 0 | 0.0% | 2.7 | 17.7 | 138.1/138 | 10.2 | 57.6% | 124.6 | 96.1 | 95.1 | 1.336 | 5.7% | 100.0% | 22.0% | 40.7% | 8.7
+now 0 market 1 | 0.0% | 1.5 | 17.8 | 158.8/159 | 12.4 | 69.6% | 147.2 | 109.5 | 107.8 | 1.326 | 90.3% | 100.0% | 98.7% | 36.5% | 8.8
+now 0 market 3 | 0.0% | 1.1 | 19.2 | 195.5/196 | 16.9 | 87.9% | 188.3 | 137.3 | 136.1 | 1.302 | 100.0% | 100.0% | 100.0% | 33.5% | 9.2
+now 0 express 0 | 0.0% | 3.4 | 17.7 | 137.5/138 | 10.8 | 61.3% | 124.2 | 92.9 | 91.8 | 1.331 | 2.7% | 100.0% | 26.0% | 37.6% | 8.7
+now 0 express 1 | 0.0% | 1.5 | 17.8 | 155.1/156 | 12.6 | 70.9% | 144.5 | 106.1 | 104.6 | 1.313 | 92.0% | 100.0% | 96.0% | 34.1% | 8.8
+now 0 express 3 | 0.0% | 1.1 | 19.2 | 190.1/190 | 16.9 | 88.1% | 183.5 | 134.4 | 133.3 | 1.274 | 100.0% | 100.0% | 100.0% | 31.4% | 9.2
+large-later 1500 market 0 | all fallback 40.0
+large-later 1500 market 1 | all fallback 40.0
+large-later 1500 market 3 | all fallback 40.0
+large-later 1500 express 0 | all fallback 40.0
+large-later 1500 express 1 | all fallback 40.0
+large-later 1500 express 3 | all fallback 40.0
+large-later 3000 market 0 | all fallback 40.0
+large-later 3000 market 1 | all fallback 40.0
+large-later 3000 market 3 | all fallback 40.0
+large-later 3000 express 0 | all fallback 40.0
+large-later 3000 express 1 | all fallback 40.0
+large-later 3000 express 3 | all fallback 40.0
+small-later 1500 market 0 | 0.0% | 3.2 | 17.6 | 137.6/138 | 10.3 | 58.7% | 127.1 | 93.6 | 93.7 | 1.349 | 0.0% | 100.0% | 20.3% | 44.4% | 8.6
+small-later 1500 market 1 | 0.0% | 3.4 | 17.9 | 161.7/162 | 13.0 | 72.7% | 154.3 | 105.3 | 105.4 | 1.373 | 87.3% | 100.0% | 100.0% | 40.6% | 8.9
+small-later 1500 market 3 | 0.0% | 5.1 | 19.1 | 194.7/195 | 16.8 | 88.2% | 191.6 | 137.4 | 136.5 | 1.265 | 100.0% | 100.0% | 100.0% | 36.7% | 9.1
+small-later 1500 express 0 | 0.0% | 4.9 | 17.7 | 132.4/133 | 10.2 | 58.0% | 125.9 | 91.1 | 91.1 | 1.329 | 0.0% | 100.0% | 5.7% | 41.7% | 8.7
+small-later 1500 express 1 | 0.0% | 4.2 | 17.9 | 158.0/158 | 13.3 | 74.2% | 150.9 | 102.6 | 102.5 | 1.356 | 90.7% | 100.0% | 100.0% | 38.1% | 8.9
+small-later 1500 express 3 | 0.0% | 3.8 | 18.9 | 189.7/190 | 16.9 | 89.3% | 186.2 | 133.0 | 131.7 | 1.269 | 100.0% | 100.0% | 100.0% | 34.5% | 8.9
+small-later 3000 market 0 | 1.0% | 9.9 | 17.2 | 144.6/145 | 11.5 | 66.6% | 138.1 | 97.6 | 97.2 | 1.287 | 0.0% | 100.0% | 55.6% | 51.8% | 8.3
+small-later 3000 market 1 | 0.0% | 4.9 | 17.6 | 164.4/165 | 13.5 | 76.6% | 157.9 | 112.6 | 112.3 | 1.250 | 100.0% | 100.0% | 100.0% | 47.6% | 8.6
+small-later 3000 market 3 | all fallback 40.0
+small-later 3000 express 0 | 0.3% | 7.2 | 17.4 | 141.6/142 | 11.8 | 67.8% | 134.6 | 93.8 | 93.2 | 1.295 | 0.0% | 100.0% | 46.5% | 49.3% | 8.4
+small-later 3000 express 1 | 0.0% | 4.0 | 17.7 | 160.5/161 | 13.6 | 77.3% | 153.9 | 108.7 | 108.5 | 1.252 | 100.0% | 100.0% | 100.0% | 45.1% | 8.7
+small-later 3000 express 3 | 99.7% | 39.9 | 18.0 | 193.0/193 | 17.0 | 94.4% | 190.0 | 146.0 | 146.0 | 1.187 | 100.0% | 100.0% | 100.0% | 38.9% | 8.0
+
+## 4. Same draws, structure check only (no score check hides the effect)
+variant wharf lvl | fallback | attempts | ferries | planner mean/median | full ferries/planner | full rate | soonest | crowd | near | planner/crowd delivered | silver+ crowd | silver+ planner | gold+ planner | 2+ in port | gaps<=3s
+now 0 market 0 | 0.0% | 1.4 | 17.8 | 135.3/136 | 9.9 | 55.6% | 122.8 | 97.9 | 96.6 | 1.293 | 16.0% | 100.0% | 15.0% | 40.9% | 8.8
+now 0 market 1 | 0.0% | 1.3 | 17.9 | 158.8/159 | 12.4 | 69.5% | 147.6 | 110.0 | 108.4 | 1.316 | 91.7% | 100.0% | 98.7% | 36.7% | 8.9
+now 0 market 3 | 0.0% | 1.1 | 19.2 | 195.6/196 | 16.9 | 88.0% | 188.4 | 137.3 | 136.2 | 1.302 | 100.0% | 100.0% | 100.0% | 33.5% | 9.2
+now 0 express 0 | 0.0% | 1.4 | 17.8 | 133.3/133 | 10.3 | 57.9% | 122.2 | 94.3 | 92.9 | 1.287 | 8.7% | 100.0% | 12.7% | 37.8% | 8.8
+now 0 express 1 | 0.0% | 1.3 | 17.9 | 154.5/155 | 12.5 | 70.3% | 144.2 | 106.7 | 105.0 | 1.302 | 92.7% | 100.0% | 95.7% | 34.0% | 8.9
+now 0 express 3 | 0.0% | 1.0 | 19.2 | 190.1/190 | 16.9 | 88.1% | 183.5 | 134.5 | 133.5 | 1.272 | 100.0% | 100.0% | 100.0% | 31.4% | 9.2
+large-later 1500 market 0 | 0.0% | 1.6 | 17.8 | 142.1/142 | 10.7 | 60.0% | 134.6 | 135.5 | 134.4 | 1.005 | 100.0% | 100.0% | 42.3% | 37.7% | 8.8
+large-later 1500 market 1 | 0.0% | 1.6 | 17.9 | 166.2/167 | 13.5 | 75.8% | 157.0 | 157.7 | 159.5 | 1.012 | 100.0% | 100.0% | 100.0% | 33.2% | 8.9
+large-later 1500 market 3 | 0.0% | 3.8 | 19.2 | 196.3/196 | 17.0 | 88.6% | 189.2 | 193.7 | 194.4 | 0.997 | 100.0% | 100.0% | 100.0% | 29.9% | 9.2
+large-later 1500 express 0 | 0.0% | 1.4 | 17.8 | 139.2/139 | 11.0 | 61.8% | 131.7 | 132.3 | 131.7 | 1.007 | 100.0% | 100.0% | 32.0% | 34.7% | 8.8
+large-later 1500 express 1 | 0.0% | 1.5 | 17.8 | 160.8/162 | 13.5 | 75.8% | 152.2 | 152.6 | 154.6 | 1.012 | 100.0% | 100.0% | 99.3% | 30.6% | 8.8
+large-later 1500 express 3 | 0.0% | 12.8 | 19.2 | 190.7/191 | 17.0 | 88.6% | 183.0 | 189.2 | 189.5 | 0.999 | 100.0% | 100.0% | 100.0% | 28.1% | 9.2
+large-later 3000 market 0 | 0.0% | 2.3 | 17.7 | 141.1/141 | 10.6 | 60.1% | 131.5 | 135.3 | 135.1 | 0.989 | 100.0% | 100.0% | 37.7% | 31.9% | 8.7
+large-later 3000 market 1 | 0.0% | 2.3 | 17.7 | 166.5/167 | 13.6 | 76.6% | 157.6 | 162.2 | 162.3 | 0.999 | 100.0% | 100.0% | 100.0% | 25.9% | 8.7
+large-later 3000 market 3 | 0.0% | 4.3 | 19.1 | 201.3/200 | 17.3 | 90.5% | 197.4 | 201.0 | 201.0 | 1.000 | 100.0% | 100.0% | 100.0% | 20.2% | 9.1
+large-later 3000 express 0 | 0.0% | 1.7 | 17.7 | 138.4/139 | 11.0 | 61.9% | 129.6 | 133.5 | 133.6 | 0.987 | 100.0% | 100.0% | 29.0% | 28.4% | 8.7
+large-later 3000 express 1 | 0.0% | 1.9 | 17.8 | 160.7/162 | 13.5 | 76.0% | 152.7 | 157.9 | 158.2 | 0.996 | 100.0% | 100.0% | 99.7% | 22.9% | 8.8
+large-later 3000 express 3 | 0.0% | 13.6 | 19.1 | 196.1/195 | 17.4 | 90.9% | 191.8 | 195.8 | 195.8 | 1.000 | 100.0% | 100.0% | 100.0% | 17.7% | 9.1
+small-later 1500 market 0 | 0.0% | 1.7 | 17.6 | 134.4/135 | 10.0 | 57.1% | 127.0 | 93.8 | 93.8 | 1.322 | 0.0% | 100.0% | 13.3% | 44.4% | 8.6
+small-later 1500 market 1 | 0.0% | 1.4 | 17.8 | 161.9/162 | 13.0 | 73.5% | 158.4 | 105.3 | 105.3 | 1.377 | 86.3% | 100.0% | 100.0% | 40.4% | 8.8
+small-later 1500 market 3 | 0.0% | 1.1 | 19.0 | 195.8/196 | 16.9 | 88.8% | 196.7 | 136.7 | 136.1 | 1.285 | 100.0% | 100.0% | 100.0% | 36.5% | 9.0
+small-later 1500 express 0 | 0.0% | 1.5 | 17.7 | 129.2/129 | 9.9 | 56.0% | 125.8 | 91.3 | 91.3 | 1.302 | 0.0% | 100.0% | 4.7% | 41.7% | 8.7
+small-later 1500 express 1 | 0.0% | 1.4 | 17.8 | 157.9/158 | 13.2 | 74.5% | 155.0 | 102.6 | 102.6 | 1.357 | 90.7% | 100.0% | 100.0% | 37.9% | 8.8
+small-later 1500 express 3 | 0.0% | 1.1 | 19.0 | 190.1/190 | 16.9 | 89.0% | 190.6 | 132.5 | 131.6 | 1.279 | 100.0% | 100.0% | 100.0% | 34.5% | 9.0
+small-later 3000 market 0 | 0.0% | 3.8 | 17.2 | 141.8/142 | 11.3 | 65.4% | 138.4 | 97.5 | 97.1 | 1.259 | 0.0% | 100.0% | 41.0% | 51.6% | 8.3
+small-later 3000 market 1 | 0.0% | 2.1 | 17.5 | 164.3/164 | 13.5 | 77.1% | 161.6 | 112.6 | 112.2 | 1.247 | 100.0% | 100.0% | 100.0% | 47.3% | 8.5
+small-later 3000 market 3 | 0.0% | 1.3 | 18.8 | 201.0/200 | 17.3 | 92.0% | 203.1 | 165.4 | 165.3 | 1.114 | 100.0% | 100.0% | 100.0% | 42.5% | 8.8
+small-later 3000 express 0 | 0.0% | 3.3 | 17.5 | 138.5/139 | 11.4 | 65.7% | 133.9 | 94.1 | 93.5 | 1.266 | 0.3% | 100.0% | 31.7% | 49.2% | 8.5
+small-later 3000 express 1 | 0.0% | 1.8 | 17.6 | 160.3/161 | 13.6 | 77.5% | 157.1 | 108.4 | 108.2 | 1.255 | 100.0% | 100.0% | 100.0% | 44.7% | 8.6
+small-later 3000 express 3 | 0.0% | 1.4 | 18.8 | 195.4/194 | 17.3 | 92.3% | 196.2 | 158.8 | 158.7 | 1.117 | 100.0% | 100.0% | 100.0% | 39.9% | 8.8
+
+copy equals shipped 50 / 50

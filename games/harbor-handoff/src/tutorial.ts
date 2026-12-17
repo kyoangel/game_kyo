@@ -1,9 +1,9 @@
 import type { Say } from './strings.ts';
 
-export type TutorialStep = 'dock' | 'ferry' | 'stamps';
+export type TutorialStep = 'dock' | 'ferry' | 'next' | 'stamps';
 export interface TutorialBounds { x: number; y: number; width: number; height: number }
 
-const STEP_NUMBER = { dock: 1, ferry: 2, stamps: 3 };
+const STEP_NUMBER = { dock: 1, ferry: 2, next: 3, stamps: 4 };
 
 export function shouldStartTutorial(state: unknown, data: unknown, shifts: number, best: number): boolean {
   return state === 'started' ? shifts === 0 : state === null && data === null && best === 0;
@@ -40,12 +40,12 @@ export class HarborTutorial {
     document.body.append(this.frame, this.bubble);
   }
 
-  show(step: TutorialStep): void {
+  show(step: TutorialStep, values?: Parameters<Say>[1]): void {
     this.frame.hidden = this.bubble.hidden = false;
-    this.message.textContent = this.say(`tutorial.${step}`);
+    this.message.textContent = this.say(`tutorial.${step}`, values);
     this.count.textContent = this.say('tutorial.count', { step: STEP_NUMBER[step] });
     this.next.hidden = step === 'dock';
-    this.next.textContent = step === 'ferry' ? this.say('tutorial.gotIt') : this.say('tutorial.start');
+    this.next.textContent = step === 'stamps' ? this.say('tutorial.start') : this.say('tutorial.gotIt');
   }
 
   focusMain(): void {

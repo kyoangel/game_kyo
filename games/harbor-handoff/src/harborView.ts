@@ -4,7 +4,7 @@ import { boardingWalkers, type BoardingWalker } from './boarding.ts';
 import { FRONT_ROW, activeSlot, crowdSlots } from './crowd.ts';
 import { departurePose, ferryGeometry, FUNNEL, resultOffset, WHEELHOUSE } from './ferryGeometry.ts';
 import { dockColumnAt, dockLayoutMetrics, type DockLayoutMetrics } from './input.ts';
-import { medalFor, ROUTES, ROUTE_SYMBOLS, RUN_MS, type Ferry, type Route, type Shift, type Wharf } from './shift.ts';
+import { medalFor, ROUTES, ROUTE_SYMBOLS, RUN_MS, type Ferry, type Route, type Sailing, type Shift, type Wharf } from './shift.ts';
 import type { Say } from './strings.ts';
 import type { TutorialBounds, TutorialStep } from './tutorial.ts';
 import { TUNING } from './tuning.ts';
@@ -21,6 +21,30 @@ const PLATINUM = 0xbad5ff;
 const ROUTE_COLORS: Record<Route, number> = { triangle: 0x83dfb1, circle: 0xff9878, square: 0x94c9ff };
 const SERIF = 'Georgia, serif';
 const SANS = '"Trebuchet MS", system-ui, sans-serif';
+const BADGE_RIM = 3.5;
+const FERRY_BADGE = { x: -35, y: -5, radius: 19 };
+const FERRY_RING = { x: 25, y: -6, radius: 24, stroke: 5 };
+const SEAT_DOT = { y: 26, spacing: 8, size: 5 };
+
+function seatDotX(seat: number, seats: number, portrait: boolean): number {
+  return (seat - (seats - 1) / 2) * SEAT_DOT.spacing - (portrait && seats === 14 ? 2 : 0);
+}
+
+export function ferryDetails({ sailing, boarded }: Ferry, elapsed: number) {
+  return {
+    seats: sailing.seats,
+    seconds: Math.ceil((sailing.leave - elapsed) / 1000),
+    count: `${boarded}/${sailing.seats}`,
+  };
+}
+
+export function forecastDetails(sailing: Sailing, elapsed: number) {
+  return {
+    route: ROUTE_SYMBOLS[sailing.route],
+    seats: sailing.seats,
+    seconds: Math.ceil((sailing.at - elapsed) / 1000),
+  };
+}
 
 export function harborSize(viewWidth: number, viewHeight: number): { width: number; height: number } {
   const portrait = viewWidth < viewHeight;
@@ -29,7 +53,7 @@ export function harborSize(viewWidth: number, viewHeight: number): { width: numb
 
 function badge(g: Phaser.GameObjects.Graphics, x: number, y: number, route: Route, r: number): void {
   g.fillStyle(INK);
-  g.fillCircle(x, y, r + 3.5);
+  g.fillCircle(x, y, r + BADGE_RIM);
   g.fillStyle(ROUTE_COLORS[route]);
   g.fillCircle(x, y, r);
   g.fillStyle(INK);
@@ -82,6 +106,7 @@ function crowdPoint(x: number, rowStart: number, slot: number, portrait: boolean
 }
 
 export interface HarborRenderExtras {
+  tutorialFerry?: Ferry;
   stamp?: { dock: number; at: number; first: boolean };
   arrival?: { dock: number; at: number };
   finishAge?: number;
@@ -168,20 +193,33 @@ export class HarborView {
     return dockColumnAt(this.frame, x, y);
   }
 
-  tutorialBounds(step: TutorialStep, dock: number): TutorialBounds {
-    const { docks, spacing, tapTop, tapBottom, fleetY, dockWidth } = this.frame;
+  tutorialBounds(step: TutorialStep, dock: number, seats: number): TutorialBounds {
+    const { docks, spacing, tapTop, tapBottom, fleetY, portrait } = this.frame;
     const center = docks[dock]!;
     if (step === 'dock') {
       return { x: center - spacing / 2, y: tapTop, width: spacing, height: tapBottom - tapTop };
     }
     if (step === 'ferry') {
-      const label = this.seatsLabels[dock]!.getBounds();
-      const x = Math.min(center - dockWidth / 2, label.left) - 5;
-      const right = Math.max(center + dockWidth / 2, label.right) + 5;
-      const y = fleetY + FUNNEL.y - 5;
-      return { x, y, width: right - x, height: label.bottom + 5 - y };
+      const badgeRadius = FERRY_BADGE.radius + BADGE_RIM;
+      const ringRadius = FERRY_RING.radius + FERRY_RING.stroke / 2;
+      const bounds = [
+        this.seatsLabels[dock]!.getBounds(),
+        this.boatClocks[dock]!.getBounds(),
+        new Phaser.Geom.Rectangle(center + FERRY_BADGE.x - badgeRadius, fleetY + FERRY_BADGE.y - badgeRadius,
+          2 * badgeRadius, 2 * badgeRadius),
+        new Phaser.Geom.Rectangle(center + FERRY_RING.x - ringRadius, fleetY + FERRY_RING.y - ringRadius,
+          2 * ringRadius, 2 * ringRadius),
+        new Phaser.Geom.Rectangle(center + seatDotX(0, seats, portrait) - SEAT_DOT.size / 2, fleetY + SEAT_DOT.y,
+          (seats - 1) * SEAT_DOT.spacing + SEAT_DOT.size, SEAT_DOT.size),
+      ];
+      const x = Math.min(...bounds.map(({ left }) => left)) - 5;
+      const y = Math.min(...bounds.map(({ top }) => top)) - 5;
+      const right = Math.max(...bounds.map((rect) => rect.right)) + 5;
+      const bottom = Math.max(...bounds.map((rect) => rect.bottom)) + 5;
+      return { x, y, width: right - x, height: bottom - y };
     }
-    const { x, y, width, height } = this.stamps.getBounds();
+    const label = step === 'next' ? this.nextLabels[dock]! : this.stamps;
+    const { x, y, width, height } = label.getBounds();
     return { x: x - 5, y: y - 5, width: width + 10, height: height + 10 };
   }
 
@@ -208,7 +246,7 @@ export class HarborView {
     this.queueLabels.forEach((label, i) => label.setPosition(docks[i]!, shore - (portrait ? 107 : 83)));
     this.sharedLabel.setPosition((docks[0] + docks[1]) / 2, shore - (portrait ? 131 : 104));
     this.fullBadges.forEach((label, i) => label.setPosition(docks[i]! + 25, fleetY - 24));
-    this.boatClocks.forEach((label, i) => label.setPosition(docks[i]! + 25, fleetY - 6));
+    this.boatClocks.forEach((label, i) => label.setPosition(docks[i]! + FERRY_RING.x, fleetY + FERRY_RING.y));
     this.nextLabels.forEach((label, i) => label.setPosition(docks[i]!, shore - (portrait ? 218 : 174)));
     this.seatsLabels.forEach((label, i) => label.setPosition(docks[i]!, fleetY + (portrait ? 60 : 47)));
     this.drawBackdrop();
@@ -364,12 +402,14 @@ export class HarborView {
       }
 
       this.nextLabels[i]!.setVisible(Boolean(next)).setText(next
-        ? say('dock.next', { route: ROUTE_SYMBOLS[next.route], seats: next.seats, seconds: Math.ceil((next.at - shift.elapsed) / 1000) })
+        ? say('dock.next', forecastDetails(next, shift.elapsed))
         : '');
       this.fitChip(this.nextLabels[i]!);
       const leaving = dock.departing;
       const age = leaving ? shift.elapsed - leaving.at + (extras.finishAge ?? 0) : Infinity;
-      const showingDeparture = leaving !== null && age < TUNING.departureFeedbackMs;
+      // A boarding on the departure tick still has a ferry to explain.
+      const tutorialFerry = extras.tutorialFerry?.sailing.dock === i ? extras.tutorialFerry : undefined;
+      const showingDeparture = leaving !== null && age < TUNING.departureFeedbackMs && !tutorialFerry;
       const stamp = this.departureStamps[i]!.setVisible(showingDeparture);
       if (showingDeparture) {
         const short = leaving.sailing.seats - leaving.boarded;
@@ -387,33 +427,36 @@ export class HarborView {
         }
       }
 
-      const ferry = dock.ferry;
-      const fill = shift.fillAt(i);
-      const isFull = ferry !== null && fill === null;
+      const ferry = tutorialFerry ?? dock.ferry;
+      const fill = ferry === dock.ferry ? shift.fillAt(i) : null;
+      const isFull = ferry !== null && ferry.boarded === ferry.sailing.seats;
       this.fullBadges[i]!.setVisible(isFull);
       this.boatClocks[i]!.setVisible(ferry !== null);
       this.seatsLabels[i]!.setVisible(ferry !== null);
       if (ferry) {
         this.drawFerry(ferry, x, fleetY);
-        const { leave, at, seats } = ferry.sailing;
+        const { leave, at } = ferry.sailing;
         const remaining = leave - shift.elapsed;
-        this.boatClocks[i]!.setText(say(isFull ? 'ferry.clock' : 'ferry.clockInRing', { n: Math.ceil(remaining / 1000) }));
-        this.boatClocks[i]!.setY(fleetY + (isFull ? 4 : -6));
+        const { seconds, count } = ferryDetails(ferry, shift.elapsed);
+        this.boatClocks[i]!.setText(say(isFull ? 'ferry.clock' : 'ferry.clockInRing', { n: seconds }));
+        this.boatClocks[i]!.setY(fleetY + (isFull ? 4 : FERRY_RING.y));
         const cue = !fill ? 'ferry.aboard' : fill.canFill ? 'ferry.canFill' : fill.tooFew ? 'ferry.tooFew' : 'ferry.tooLate';
         this.seatsLabels[i]!
-          .setText(say(cue, { count: `${ferry.boarded}/${seats}` }))
+          .setText(say(cue, { count }))
           .setColor(fill?.tooFew ? '#59326d' : fill && !fill.canFill ? '#902c24' : '#173f40')
           .setBackgroundColor(isFull ? '#ffcc54' : fill?.canFill ? '#c9f0d8' : fill?.tooFew ? '#efdcf4' : '#fbdcc9');
         this.fitChip(this.seatsLabels[i]!);
-        if (fill) {
-          const timerX = x + 25;
-          const timerY = fleetY - 6;
+        if (!isFull) {
+          const timerX = x + FERRY_RING.x;
+          const timerY = fleetY + FERRY_RING.y;
           g.lineStyle(3, 0xb8b49c);
-          g.strokeCircle(timerX, timerY, 24);
-          g.lineStyle(5, fill.canFill ? 0x177d64 : fill.tooFew ? 0x78548b : 0xad392c);
-          g.beginPath();
-          g.arc(timerX, timerY, 24, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * remaining / (leave - at));
-          g.strokePath();
+          g.strokeCircle(timerX, timerY, FERRY_RING.radius);
+          if (fill) {
+            g.lineStyle(FERRY_RING.stroke, fill.canFill ? 0x177d64 : fill.tooFew ? 0x78548b : 0xad392c);
+            g.beginPath();
+            g.arc(timerX, timerY, FERRY_RING.radius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * remaining / (leave - at));
+            g.strokePath();
+          }
         }
       }
     }
@@ -698,13 +741,12 @@ export class HarborView {
       g.lineStyle(2, GOLD);
       g.strokeRoundedRect(x - 1, y - 33, 52, 18, 8);
     }
-    const rowX = x - (this.frame.portrait && seats === 14 ? 2 : 0);
     for (let seat = 0; seat < seats; seat++) {
-      const sx = rowX + (seat - (seats - 1) / 2) * 8;
+      const sx = x + seatDotX(seat, seats, this.frame.portrait);
       g.fillStyle(seat < ferry.boarded ? INK : 0xffffff, seat < ferry.boarded ? 1 : 0.65);
-      g.fillRoundedRect(sx - 2.5, y + 26, 5, 5, 1);
+      g.fillRoundedRect(sx - SEAT_DOT.size / 2, y + SEAT_DOT.y, SEAT_DOT.size, SEAT_DOT.size, 1);
     }
-    badge(g, x - 35, y - 5, route, 19);
+    badge(g, x + FERRY_BADGE.x, y + FERRY_BADGE.y, route, FERRY_BADGE.radius);
   }
 
   private drawGangway(

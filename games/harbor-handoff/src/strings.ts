@@ -62,12 +62,13 @@ export const en = {
   'medal.mark.platinum': '◆',
 
   'tutorial.dock': 'Tap this dock to slide the gangway over.',
-  'tutorial.ferry': 'The ring counts down to departure. Fill every seat before then for bonus points.',
+  'tutorial.ferry': 'This ferry has {seats} seats and leaves in {seconds}s. The ring is the countdown. On board: {count}. Fill every seat for +{bonus} points.',
+  'tutorial.next': 'The next ferry is shown here: {seats} seats, arriving in {seconds}s, for {route} passengers only. When two arrive together, pick one you can fill. If you can fill both, start with the one leaving sooner.',
   'tutorial.stamps': 'Every point earns a stamp. Spend stamps on upgrades after the shift.',
   'tutorial.gotIt': 'Got it',
   'tutorial.start': 'Start',
   'tutorial.skip': 'Skip tutorial',
-  'tutorial.count': '{step}/3',
+  'tutorial.count': '{step}/4',
 
   'tools.pause': 'Pause',
   'tools.mute': 'Mute sound',
