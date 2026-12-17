@@ -1,6 +1,6 @@
 {
   "slug": "chrono-blade",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "title": {
     "en": "Chrono Blade",
     "zh-TW": "時光斬勇者"
@@ -10,8 +10,8 @@
     "zh-TW": "與倒數時鐘賽跑的極速斬擊動作 RPG！揮舞時光聖劍橫掃怪物群、踩過村莊發光鍛造陣零停頓秒強化、局內三選一 Roguelike 祝福，並用衝刺斬將魔王火球彈反轟暈討伐！"
   },
   "instructions": {
-    "en": "Move with WASD, arrow keys, or the touch joystick. Auto-cleave nearby enemies. Press Space or Shift, click, or tap Dash to dash-cleave and reflect fireballs. The first move or dash starts the clock, which keeps ticking in the village while you use upgrade pads. Defeat monsters to open the Demon Gate; each new monster defeated adds 1.5 seconds. Break crystals for 3 seconds and land reflected hits on the boss for 2 seconds, up to 60 seconds on the clock. Choose a Blessing when offered.",
-    "zh-TW": "用 WASD、方向鍵或觸控搖桿移動，靠近敵人會自動揮斬。按空白鍵或 Shift、點擊滑鼠，或輕觸衝刺按鈕，即可衝刺斬並彈反火球。首次移動或衝刺即開始倒數，在村莊使用強化陣時也會繼續計時。擊敗怪物可開啟魔王門，每擊敗一隻新怪物增加 1.5 秒。打破水晶可增加 3 秒，彈反火球命中魔王可增加 2 秒，倒數最多累積到 60 秒。出現祝福選單時可選擇一項祝福。"
+    "en": "Move with WASD, arrow keys, or the touch joystick. Auto-cleave nearby enemies. Press Space or Shift, click, or tap Dash to dash-cleave and reflect fireballs. The first move or dash starts the clock, which keeps ticking in the village while you use upgrade pads. Defeat monsters to open the Demon Gate. Each monster defeated adds 1 second. Break crystals for 3 seconds and land reflected hits on the boss for 2 seconds, up to 45 seconds on the clock. Choose a Blessing when offered.",
+    "zh-TW": "用 WASD、方向鍵或觸控搖桿移動，靠近敵人會自動揮斬。按空白鍵或 Shift、點擊滑鼠，或輕觸衝刺按鈕，即可衝刺斬並彈反火球。首次移動或衝刺即開始倒數，在村莊使用強化陣時也會繼續計時。擊敗怪物可開啟魔王門，每擊敗一隻怪物增加 1 秒。打破水晶可增加 3 秒，彈反火球命中魔王可增加 2 秒，倒數最多累積到 45 秒。出現祝福選單時可選擇一項祝福。"
   },
   "tags": ["action", "rpg", "roguelike"],
   "orientation": "landscape",

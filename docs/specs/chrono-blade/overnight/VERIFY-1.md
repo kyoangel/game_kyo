@@ -73,3 +73,13 @@ value is unchanged after the load.
 Tuning: the clock still has almost no bite. Arrival is at 54–59 s because 12 x 1.5 s, crystals, and the +8 s boss-entry bonus refill it, and runs
 end with 49–57 s left. A loop-1 run is 10–13 s of active play. Next levers: drop or shrink the +8 s boss-entry bonus, start the clock lower, or
 make the boss fight longer (more HP, or phases).
+
+## Live 1.1.0 (https://games.kymistudio.tw/chrono-blade/game/, bundle index-De_nZ4o_.js, 1280x720, script playtest/live110.mjs, shots playtest/live110/)
+Method: the live bundle runs unchanged, except that a Playwright route adds `window.__live=` before `new ot.Game(` so the script can read state
+(1 match). All input is real keyboard. The rush phase runs 12 s first, then the hunt phase continues the same run.
+| lang | Rush 12 s (hold W + dash) | Gate open / boss start (active s) | Boss | Result | Console |
+|---|---|---|---|---|---|
+| en | **PASS**: no boss, Gate 9/12, pushed back to y 282, clock 35.3 | 14.2 / 16.0 | 960 HP, won at 22.3 s, Lv6, 0 parries, 40.7 s left | **PASS**: GKGameOver, "DEMON LORD SLAIN!" panel | **PASS**: 0 |
+| zh-TW | **PASS**: no boss, 魔王門 9/12, y 298, clock 35.3 | 14.2 / 16.1 | 960 HP, won at 19.9 s, Lv6, 2 parries, 42.9 s left | **PASS**: 討伐魔王成功！, +207 shards | **PASS**: 0 |
+Live behaves like the local 1b build. The boss fight is about 4–6 s, and the run ends with about 41–43 s left. The left column still says
+"Game Over" / 「遊戲結束」 on a win (see the 1.0.2 playtest, item 4).

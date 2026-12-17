@@ -1,15 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BOSS_ENTRY_FLOOR,
   BOSS_HP_MULT,
   CLOCK_MAX,
   CRYSTAL_TIME_BONUS,
   KILL_TIME_BONUS,
+  MAX_LIVE_ENEMIES,
   PARRY_TIME_BONUS,
+  WAVE_FIRST,
+  WAVE_INTERVAL,
   addFever,
   addRunTime,
   applyBossDamage,
   applyPadUpgrade,
   biomeForLoop,
+  bossEntryTime,
   calculateRunShards,
   computeCleaveDamage,
   computeHeroStats,
@@ -24,38 +29,63 @@ import {
   rollBlessingChoices,
   stepFever,
   unlockOrEquipWeapon,
+  waveSpawnCount,
+  waveSpawnTime,
 } from './sim.ts';
 
 describe('chrono-blade pure simulation', () => {
-  it('adds two gate kills per loop up to 20 or the number of first-spawn monsters', () => {
-    const loops = [1, 2, 3, 4, 5, 6, 50];
-    expect(loops.map((loop) => gateQuotaForLoop(loop, 25))).toEqual([12, 14, 16, 18, 20, 20, 20]);
-    expect(loops.map((loop) => gateQuotaForLoop(loop, 17))).toEqual([12, 14, 16, 17, 17, 17, 17]);
-    expect(gateQuotaForLoop(1, 9)).toBe(9);
+  it('starts waves at 10 seconds and adds one enemy every two waves', () => {
+    expect(WAVE_FIRST).toBe(10);
+    expect(WAVE_INTERVAL).toBe(9);
+    const waves = [0, 1, 2, 3, 4, 5, 6, 7];
+    expect(waves.map(waveSpawnTime)).toEqual([10, 19, 28, 37, 46, 55, 64, 73]);
+    expect(waves.map((wave) => waveSpawnCount(wave, 0))).toEqual([5, 5, 6, 6, 7, 7, 8, 8]);
   });
 
-  it('awards gate progress and one and a half seconds for first-spawn defeats only', () => {
+  it('trims or skips waves to stay within the live enemy cap', () => {
+    expect(MAX_LIVE_ENEMIES).toBe(22);
+    expect(waveSpawnCount(0, 17)).toBe(5);
+    expect(waveSpawnCount(2, 19)).toBe(3);
+    expect(waveSpawnCount(3, 22)).toBe(0);
+    expect(waveSpawnCount(4, 24)).toBe(0);
+    expect(waveSpawnCount(100, 0)).toBe(22);
+  });
+
+  it('adds five gate kills per loop up to 60', () => {
+    const loops = [1, 2, 3, 4, 5, 50];
+    expect(loops.map(gateQuotaForLoop)).toEqual([40, 45, 50, 55, 60, 60]);
+  });
+
+  it('awards gate progress and one second for every monster defeat', () => {
     const run = createRunState(defaultMeta());
-    expect(KILL_TIME_BONUS).toBe(1.5);
-    recordEnemyDefeat(run, true);
-    expect(run).toMatchObject({ timeLeft: 31.5, stats: { kills: 1, firstSpawnKills: 1 } });
-    recordEnemyDefeat(run, false);
-    expect(run).toMatchObject({ timeLeft: 31.5, stats: { kills: 2, firstSpawnKills: 1 } });
+    expect(KILL_TIME_BONUS).toBe(1);
+    recordEnemyDefeat(run);
+    expect(run).toMatchObject({ timeLeft: 31, stats: { kills: 1 } });
+    recordEnemyDefeat(run);
+    expect(run).toMatchObject({ timeLeft: 32, stats: { kills: 2 } });
   });
 
-  it('awards two seconds for reflected hits and three for crystals up to 60 seconds', () => {
+  it('awards two seconds for reflected hits and three for crystals up to 45 seconds', () => {
     const run = createRunState(defaultMeta());
     expect(PARRY_TIME_BONUS).toBe(2);
     expect(CRYSTAL_TIME_BONUS).toBe(3);
-    expect(CLOCK_MAX).toBe(60);
+    expect(CLOCK_MAX).toBe(45);
     addRunTime(run, PARRY_TIME_BONUS);
     addRunTime(run, CRYSTAL_TIME_BONUS);
     expect(run.timeLeft).toBe(35);
-    run.timeLeft = 59;
-    recordEnemyDefeat(run, true);
-    expect(run.timeLeft).toBe(60);
+    run.timeLeft = 44.5;
+    recordEnemyDefeat(run);
+    expect(run.timeLeft).toBe(45);
     addRunTime(run, PARRY_TIME_BONUS);
-    expect(run.timeLeft).toBe(60);
+    expect(run.timeLeft).toBe(45);
+  });
+
+  it('adds eight seconds at boss entry, with a 20 second floor that wins over the cap', () => {
+    expect(BOSS_ENTRY_FLOOR).toBe(20);
+    expect(bossEntryTime(5)).toBe(20);
+    expect(bossEntryTime(14)).toBe(22);
+    expect(bossEntryTime(43)).toBe(45);
+    expect(bossEntryTime(25, 15)).toBe(20);
   });
 
   it('cycles 3 distinct biomes across loops and scales boss cleanly', () => {
@@ -64,10 +94,10 @@ describe('chrono-blade pure simulation', () => {
     expect(biomeForLoop(3)).toBe('caldera');
     expect(biomeForLoop(4)).toBe('meadow');
 
-    expect(BOSS_HP_MULT).toBe(3);
-    expect(createBossState(1)).toMatchObject({ hp: 960, maxHp: 960, atk: 16 });
-    expect(createBossState(2)).toMatchObject({ hp: 1392, maxHp: 1392, atk: 20 });
-    expect(createBossState(3)).toMatchObject({ hp: 2019, maxHp: 2019, atk: 25 });
+    expect(BOSS_HP_MULT).toBe(4.5);
+    expect(createBossState(1)).toMatchObject({ hp: 1440, maxHp: 1440, atk: 16 });
+    expect(createBossState(2)).toMatchObject({ hp: 2088, maxHp: 2088, atk: 20 });
+    expect(createBossState(3)).toMatchObject({ hp: 3029, maxHp: 3029, atk: 25 });
   });
 
   it('triggers Fever Mode at 100 and boosts speed, cleave range, and damage', () => {

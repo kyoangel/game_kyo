@@ -5,10 +5,12 @@ import {
   CRYSTAL_TIME_BONUS,
   KILL_TIME_BONUS,
   PARRY_TIME_BONUS,
+  WAVE_WARNING_TIME,
   addFever,
   addRunTime,
   applyBossDamage,
   applyPadUpgrade,
+  bossEntryTime,
   calculateRunShards,
   computeCleaveDamage,
   computeHeroStats,
@@ -22,6 +24,8 @@ import {
   rollBlessingChoices,
   sanitizeMeta,
   stepFever,
+  waveSpawnCount,
+  waveSpawnTime,
   type BlessingId,
   type BossState,
   type MetaSave,
@@ -40,7 +44,21 @@ const VILLAGE_RADIUS = 230;
 const GATE_POS = { x: 1000, y: 210 };
 const GATE_RADIUS = 72;
 const SHRINE_POS = { x: 1580, y: 690 };
-const ENEMY_RESPAWN_SECONDS = 8;
+const GATE_NOTICE_HOLD_MS = 1000;
+const FLOAT_TEXT_FADE_MS = 540;
+const ENEMY_BOUNDS = { left: 80, right: WORLD_W - 80, top: 140, bottom: WORLD_H - 80 };
+const WAVE_MARGIN = 60;
+const WAVE_MARKER_INSET = 42;
+const WAVE_MARKER_TOP = 145;
+
+function waveLineClears(
+  primary: number, lane: number, halfSpan: number, horizontal: boolean,
+  point: { x: number; y: number }, clearance: number,
+): boolean {
+  const along = primary - (horizontal ? point.y : point.x);
+  const across = Math.max(0, Math.abs(lane - (horizontal ? point.x : point.y)) - halfSpan);
+  return along * along + across * across >= clearance * clearance;
+}
 
 interface EnemyObj {
   kind: 'slime' | 'goblin' | 'knight';
@@ -54,8 +72,7 @@ interface EnemyObj {
   xp: number;
   gold: number;
   alive: boolean;
-  firstSpawn: boolean;
-  respawnTimer: number;
+  pursues: boolean;
   chillTimer: number;
   aiTimer: number;
   telegraphTimer: number;
@@ -156,6 +173,9 @@ export class PlayScene extends Phaser.Scene {
   private gateLabel!: Phaser.GameObjects.Text;
   private gateQuota = 0;
   private nextGateNoticeAt = 0;
+  private waveIndex = 0;
+  private waveElapsed = 0;
+  private waveMarker!: Phaser.GameObjects.Graphics;
   private shrineUsed = false;
   private shrineObj?: Phaser.GameObjects.Container;
   private worldTime = 0;
@@ -232,6 +252,11 @@ export class PlayScene extends Phaser.Scene {
 
     this.enemies = [];
     this.nextGateNoticeAt = 0;
+    this.waveIndex = 0;
+    this.waveElapsed = 0;
+    this.waveMarker = this.add.graphics().setScrollFactor(0).setDepth(121).setVisible(false);
+    this.waveMarker.fillStyle(0x18102b, 0.92).fillCircle(0, 0, 27);
+    this.waveMarker.fillStyle(0xffd95a).fillTriangle(0, -23, -19, 17, 19, 17);
     this.props = [];
     this.orbs = [];
     this.pads = [];
@@ -474,7 +499,7 @@ export class PlayScene extends Phaser.Scene {
       [860, 360], [1000, 340], [1140, 360], [1280, 420],
     ];
     for (const [x, y] of knightSpawns) this.spawnEnemy('knight', x, y);
-    this.gateQuota = gateQuotaForLoop(this.run.loop, this.enemies.length);
+    this.gateQuota = gateQuotaForLoop(this.run.loop);
   }
 
   private spawnProp(kind: 'crate' | 'crystal', x: number, y: number): void {
@@ -487,7 +512,7 @@ export class PlayScene extends Phaser.Scene {
     this.props.push({ kind, x, y, hp: kind === 'crate' ? 1 : 2, alive: true, sprite, shadow });
   }
 
-  private spawnEnemy(kind: 'slime' | 'goblin' | 'knight', x: number, y: number): void {
+  private spawnEnemy(kind: 'slime' | 'goblin' | 'knight', x: number, y: number, pursues = false): void {
     const loopMult = Math.pow(1.4, Math.max(0, this.run.loop - 1));
     const table = {
       slime: { hp: 22, atk: 7, xp: 10, gold: 8, scale: 0.52 },
@@ -515,8 +540,7 @@ export class PlayScene extends Phaser.Scene {
       xp: table.xp,
       gold: table.gold,
       alive: true,
-      firstSpawn: true,
-      respawnTimer: 0,
+      pursues,
       chillTimer: 0,
       aiTimer: 0.4 + Math.random() * 0.8,
       telegraphTimer: 0,
@@ -1035,14 +1059,12 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private killEnemy(e: EnemyObj, isDash: boolean): void {
+    if (!e.alive) return;
     e.alive = false;
-    e.respawnTimer = ENEMY_RESPAWN_SECONDS;
-    e.container.setVisible(false);
-    e.telegraphLine?.clear();
-    recordEnemyDefeat(this.run, e.firstSpawn);
-    if (e.firstSpawn) {
-      this.popFloatingText(e.x, e.y - 64, `+${KILL_TIME_BONUS}s`, '#42f5ff', 26, false);
-    }
+    e.container.destroy();
+    e.telegraphLine?.destroy();
+    recordEnemyDefeat(this.run);
+    this.popFloatingText(e.x, e.y - 64, `+${KILL_TIME_BONUS}s`, '#42f5ff', 26, false);
     this.idleSinceKill = 0;
 
     if (this.run.blessings['vampiric-edge']) {
@@ -1136,23 +1158,86 @@ export class PlayScene extends Phaser.Scene {
     }
   }
 
-  private updateOverworld(dt: number): void {
-    // Only active overworld time counts toward respawns.
-    for (const e of this.enemies) {
-      if (e.alive) continue;
-      e.respawnTimer = Math.max(0, e.respawnTimer - dt);
-      if (e.respawnTimer > 0) continue;
-      e.hp = e.maxHp;
-      e.hpFill.width = 42;
-      e.vx = 0;
-      e.vy = 0;
-      e.telegraphTimer = 0;
-      e.chillTimer = 0;
-      e.sprite.clearTint();
-      e.firstSpawn = false;
-      e.alive = true;
-      e.container.setVisible(true);
+  private updateWaves(dt: number): void {
+    if (this.awaitingFirstInput || this.run.stats.kills >= this.gateQuota) {
+      this.waveMarker.setVisible(false);
+      return;
     }
+
+    this.waveElapsed += dt;
+    const untilWave = waveSpawnTime(this.waveIndex) - this.waveElapsed;
+    if (untilWave > WAVE_WARNING_TIME) return;
+
+    const edge = this.waveIndex % 4; // North, east, south, west.
+    const horizontal = edge === 0 || edge === 2;
+    const view = this.cameras.main.worldView;
+    // At a world boundary, the playable edge takes precedence over the offscreen margin.
+    const primary = horizontal
+      ? Phaser.Math.Clamp(edge === 0 ? view.top - WAVE_MARGIN : view.bottom + WAVE_MARGIN, ENEMY_BOUNDS.top, ENEMY_BOUNDS.bottom)
+      : Phaser.Math.Clamp(edge === 1 ? view.right + WAVE_MARGIN : view.left - WAVE_MARGIN, ENEMY_BOUNDS.left, ENEMY_BOUNDS.right);
+    const count = waveSpawnCount(this.waveIndex, this.enemies.length);
+    const gaps = Math.max(0, count - 1);
+    const spacing = Math.min(60, 500 / Math.max(1, gaps));
+    const halfSpan = gaps * spacing / 2;
+    const lane = this.findWaveLane(primary, horizontal ? view.centerX : view.centerY, halfSpan, horizontal);
+    if (untilWave > 0) {
+      if (lane === undefined) this.waveMarker.setVisible(false);
+      else this.showWaveMarker(horizontal ? lane : primary, horizontal ? primary : lane, untilWave);
+      return;
+    }
+
+    this.waveMarker.setVisible(false);
+    if (lane !== undefined) {
+      for (let i = 0; i < count; i++) {
+        const across = lane - halfSpan + i * spacing;
+        const elite = this.waveIndex >= 2 && i % 4 === 1;
+        const kind = elite ? 'knight' : i % 2 === 0 ? 'slime' : 'goblin';
+        this.spawnEnemy(kind, horizontal ? across : primary, horizontal ? primary : across, true);
+      }
+    }
+    this.waveIndex += 1;
+  }
+
+  private findWaveLane(primary: number, preferred: number, halfSpan: number, horizontal: boolean): number | undefined {
+    const min = (horizontal ? ENEMY_BOUNDS.left : ENEMY_BOUNDS.top) + halfSpan;
+    const max = (horizontal ? ENEMY_BOUNDS.right : ENEMY_BOUNDS.bottom) - halfSpan;
+    const center = Phaser.Math.Clamp(preferred, min, max);
+    // Shift the whole formation along the chosen edge when the village or gate blocks it.
+    for (let offset = 0; offset <= max - min + WAVE_MARGIN; offset += WAVE_MARGIN) {
+      for (let direction = offset === 0 ? 1 : -1; direction <= 1; direction += 2) {
+        const lane = Phaser.Math.Clamp(center + direction * offset, min, max);
+        if (waveLineClears(primary, lane, halfSpan, horizontal, VILLAGE_POS, VILLAGE_RADIUS + 32)
+          && waveLineClears(primary, lane, halfSpan, horizontal, GATE_POS, GATE_RADIUS + 80)) return lane;
+      }
+    }
+    return undefined;
+  }
+
+  private showWaveMarker(spawnX: number, spawnY: number, untilWave: number): void {
+    const { width, height } = this.scale;
+    const view = this.cameras.main.worldView;
+    const centerX = width / 2;
+    const centerY = height / 2;
+    const dx = (spawnX - view.centerX) * width / view.width;
+    const dy = (spawnY - view.centerY) * height / view.height;
+    const verticalSpace = centerY - (dy < 0 ? WAVE_MARKER_TOP : WAVE_MARKER_INSET);
+    const edgeScale = Math.min((centerX - WAVE_MARKER_INSET) / Math.abs(dx), verticalSpace / Math.abs(dy));
+    this.waveMarker
+      .setPosition(centerX + dx * edgeScale, centerY + dy * edgeScale)
+      .setRotation(Math.atan2(dy, dx) + Math.PI / 2)
+      .setVisible(true)
+      .setAlpha(0.8 + 0.2 * Math.cos(untilWave * Math.PI * 4));
+  }
+
+  private updateOverworld(dt: number): void {
+    // Remove defeats after cleave iteration so one swing can still hit the whole pack.
+    let liveCount = 0;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const enemy = this.enemies[i]!;
+      if (enemy.alive) this.enemies[liveCount++] = enemy;
+    }
+    this.enemies.length = liveCount;
+    this.updateWaves(dt);
 
     // 1. Walk-on Village Glow-Pads (0.35s radial charge ring, ZERO modals!)
     for (const pad of this.pads) {
@@ -1211,9 +1296,9 @@ export class PlayScene extends Phaser.Scene {
       return;
     }
 
-    // 3. The Demon Gate opens after enough first-spawn defeats.
+    // 3. The Demon Gate opens after enough defeats.
     if (Phaser.Math.Distance.Between(this.heroX, this.heroY, GATE_POS.x, GATE_POS.y) < GATE_RADIUS) {
-      if (this.run.stats.firstSpawnKills >= this.gateQuota) {
+      if (this.run.stats.kills >= this.gateQuota) {
         this.enterBossArena();
         return;
       }
@@ -1224,8 +1309,10 @@ export class PlayScene extends Phaser.Scene {
       this.heroContainer.setPosition(this.heroX, this.heroY);
       this.dashTimer = 0;
       if (this.worldTime >= this.nextGateNoticeAt) {
-        this.nextGateNoticeAt = this.worldTime + 0.65;
-        this.popFloatingText(GATE_POS.x, GATE_POS.y + 72, this.kit.t('gateSealed'), '#ff6b81', 24, false).setDepth(130);
+        this.nextGateNoticeAt = this.worldTime + (GATE_NOTICE_HOLD_MS + FLOAT_TEXT_FADE_MS) / 1000;
+        this.popFloatingText(
+          GATE_POS.x, GATE_POS.y + 72, this.kit.t('gateSealed'), '#ffd95a', 24, false, GATE_NOTICE_HOLD_MS,
+        ).setDepth(130);
       }
     }
 
@@ -1279,13 +1366,17 @@ export class PlayScene extends Phaser.Scene {
             }
           }
         }
+      } else if (e.pursues && (!this.run.inVillage || dist > VILLAGE_RADIUS + 26)) {
+        const ang = Phaser.Math.Angle.Between(e.x, e.y, this.heroX, this.heroY);
+        e.vx = Math.cos(ang) * 155 * speedMult;
+        e.vy = Math.sin(ang) * 155 * speedMult;
       } else {
         e.vx *= Math.pow(0.05, dt);
         e.vy *= Math.pow(0.05, dt);
       }
 
-      e.x = Phaser.Math.Clamp(e.x + e.vx * dt, 80, WORLD_W - 80);
-      e.y = Phaser.Math.Clamp(e.y + e.vy * dt, 140, WORLD_H - 80);
+      e.x = Phaser.Math.Clamp(e.x + e.vx * dt, ENEMY_BOUNDS.left, ENEMY_BOUNDS.right);
+      e.y = Phaser.Math.Clamp(e.y + e.vy * dt, ENEMY_BOUNDS.top, ENEMY_BOUNDS.bottom);
       // Keep monsters outside the safe Village Sanctuary!
       const vDist = Phaser.Math.Distance.Between(e.x, e.y, VILLAGE_POS.x, VILLAGE_POS.y);
       if (vDist < VILLAGE_RADIUS + 26) {
@@ -1434,7 +1525,7 @@ export class PlayScene extends Phaser.Scene {
   private enterBossArena(): void {
     this.run.phase = 'boss';
     this.run.inVillage = false;
-    addRunTime(this.run, this.run.timeLeft < 15 ? 15 - this.run.timeLeft : 8);
+    this.run.timeLeft = bossEntryTime(this.run.timeLeft);
     this.bossState = createBossState(this.run.loop);
     this.bossAiState = 'stalk';
     this.bossAiTimer = 1.1;
@@ -1743,7 +1834,7 @@ export class PlayScene extends Phaser.Scene {
     });
   }
 
-  private popFloatingText(x: number, y: number, label: string, color: string, size: number, screenSpace: boolean): Phaser.GameObjects.Text {
+  private popFloatingText(x: number, y: number, label: string, color: string, size: number, screenSpace: boolean, holdMs = 0): Phaser.GameObjects.Text {
     const t = this.add
       .text(x, y, label, {
         fontFamily: this.kit.theme.font,
@@ -1756,7 +1847,7 @@ export class PlayScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(95);
     if (screenSpace) t.setScrollFactor(0);
-    this.tweens.add({ targets: t, y: y - 42, alpha: 0, duration: 540, ease: 'Cubic.easeOut', onComplete: () => t.destroy() });
+    this.tweens.add({ targets: t, y: y - 42, alpha: 0, delay: holdMs, duration: FLOAT_TEXT_FADE_MS, ease: 'Cubic.easeOut', onComplete: () => t.destroy() });
     return t;
   }
 
@@ -1888,7 +1979,7 @@ export class PlayScene extends Phaser.Scene {
     const urgent = this.run.timeLeft <= 10;
     this.timerText.setText(this.run.timeLeft.toFixed(1)).setColor(urgent ? '#ff2e4c' : '#fff6cf');
     if (this.run.phase === 'overworld') {
-      const kills = Math.min(this.run.stats.firstSpawnKills, this.gateQuota);
+      const kills = Math.min(this.run.stats.kills, this.gateQuota);
       const open = kills >= this.gateQuota;
       const progress = `${this.kit.t('gateProgress')} ${kills}/${this.gateQuota}`;
       const biome = this.kit.t(`biome.${this.run.biome}`);

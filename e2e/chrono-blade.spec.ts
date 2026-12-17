@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type Phaser from 'phaser';
-import { BLESSING_IDS, xpForLevel, type BlessingId, type BossState, type MetaSave, type RunState } from '../games/chrono-blade/src/sim.ts';
+import { BLESSING_IDS, GATE_QUOTA, MAX_LIVE_ENEMIES, waveSpawnCount, waveSpawnTime, xpForLevel, type BlessingId, type BossState, type MetaSave, type RunState } from '../games/chrono-blade/src/sim.ts';
 import { exerciseHud } from './fixtures/chrono-controls.ts';
 import { slow } from './fixtures/slow.ts';
 
@@ -23,9 +23,7 @@ interface Enemy {
   hp: number;
   maxHp: number;
   alive: boolean;
-  respawnTimer: number;
-  chillTimer: number;
-  telegraphTimer: number;
+  pursues: boolean;
   container: Phaser.GameObjects.Container;
   sprite: Phaser.GameObjects.Image;
   hpFill: Phaser.GameObjects.Rectangle;
@@ -36,7 +34,11 @@ interface BladeScene {
   run: RunState;
   meta: MetaSave;
   enemies: Enemy[];
+  cameras: Phaser.Cameras.Scene2D.CameraManager;
   gateQuota: number;
+  waveElapsed: number;
+  waveIndex: number;
+  waveMarker: Phaser.GameObjects.Graphics;
   time: Phaser.Time.Clock;
   swingCount: number;
   swingCooldown: number;
@@ -64,7 +66,6 @@ type BladeWindow = Window & {
 const enemyCount = 17;
 const metaKey = 'gk:chrono-blade:v1:chronoBlade:meta';
 const stepBudget = { timeout: slow(5000) };
-const respawnBudget = { timeout: slow(15000) };
 
 function waitForOverworld(page: Page, budget = stepBudget) {
   return page.waitForFunction(() => {
@@ -80,10 +81,16 @@ async function startBlade(page: Page, budget = stepBudget): Promise<void> {
   await waitForOverworld(page, budget);
 }
 
+async function startWaveClock(page: Page, budget = stepBudget): Promise<void> {
+  await page.keyboard.down('KeyS');
+  await expect.poll(async () => (await readBlade(page)).waveElapsed, budget).toBeGreaterThan(0);
+  await page.keyboard.up('KeyS');
+}
+
 async function enterBladeBoss(page: Page): Promise<void> {
   await page.evaluate(() => {
     const scene = (window as BladeWindow).__gk!.playScene;
-    scene.run.stats.firstSpawnKills = scene.gateQuota;
+    scene.run.stats.kills = scene.gateQuota;
     scene.heroX = 1000;
     scene.heroY = 210;
   });
@@ -99,7 +106,10 @@ function readBlade(page: Page) {
       kills: scene.run.stats.kills,
       blessings: scene.run.blessings,
       alive: scene.enemies.filter((enemy) => enemy.alive).length,
-      enemyHp: scene.enemies[0]!.hp,
+      enemyHp: scene.enemies[0]?.hp ?? 0,
+      waveIndex: scene.waveIndex,
+      waveElapsed: scene.waveElapsed,
+      waveMarker: scene.waveMarker.visible,
       bossHp: scene.bossState?.hp ?? 0,
       dashCooldown: scene.dashCooldown,
       dashTimer: scene.dashTimer,
@@ -111,7 +121,7 @@ function readBlade(page: Page) {
 }
 
 /** Check the timestamp and a Phaser timer, which integrates smoothed frame deltas. */
-async function waitSceneClock(page: Page, millis: number): Promise<void> {
+async function waitSceneClock(page: Page, millis: number, budget = { timeout: slow(millis + 4000) }): Promise<void> {
   const started = await page.evaluate((duration) => {
     const browser = window as BladeWindow;
     const clock = browser.__gk!.playScene.time;
@@ -122,74 +132,18 @@ async function waitSceneClock(page: Page, millis: number): Promise<void> {
   await page.waitForFunction(({ started, millis }) => {
     const browser = window as BladeWindow;
     return browser.bladeTimerElapsed && browser.__gk!.playScene.time.now - started >= millis;
-  }, { started, millis }, { timeout: slow(millis + 4000) });
+  }, { started, millis }, budget);
 }
 
-async function waitPastOldRespawnDeadline(page: Page): Promise<void> {
-  const previousScale = await page.evaluate(() => {
-    const browser = window as BladeWindow;
-    const clock = browser.__gk!.playScene.time;
-    const scale = clock.timeScale;
-    browser.bladeTimerElapsed = false;
-    clock.timeScale = 8;
-    // A legacy 8 s delayedCall must fire before this event, regardless of frame rate.
-    clock.delayedCall(8100, () => { browser.bladeTimerElapsed = true; });
-    return scale;
-  });
-  try {
-    await page.waitForFunction(() => (window as BladeWindow).bladeTimerElapsed, undefined, respawnBudget);
-  } finally {
-    await page.evaluate((scale) => { (window as BladeWindow).__gk!.playScene.time.timeScale = scale; }, previousScale);
-  }
-}
-
-async function expectFrozenThenShortenRespawns(page: Page): Promise<void> {
-  const state = await page.evaluate(() => {
-    const enemies = (window as BladeWindow).__gk!.playScene.enemies;
-    return { alive: enemies.filter((enemy) => enemy.alive).length, timers: enemies.map((enemy) => enemy.respawnTimer) };
-  });
-  expect(state.alive).toBe(0);
-  expect(state.timers).toHaveLength(enemyCount);
-  for (const timer of state.timers) {
-    // Allow some active frames before pausing and between resuming and reading the clock.
-    expect(timer).toBeGreaterThanOrEqual(7);
-    expect(timer).toBeLessThanOrEqual(8);
-  }
-  await page.evaluate(() => {
-    for (const enemy of (window as BladeWindow).__gk!.playScene.enemies) enemy.respawnTimer = 0.3;
-  });
-}
-
-async function killPack(page: Page, openDraft: boolean) {
-  return page.evaluate((draft) => {
+async function killPack(page: Page, openDraft: boolean): Promise<void> {
+  await page.evaluate((draft) => {
     const scene = (window as BladeWindow).__gk!.playScene;
-    // Keep the hero away from the pack and its drops so the returning monsters stay untouched.
+    // Keep the hero away from drops so they cannot open a draft on their own.
     scene.heroX = 1000;
     scene.heroY = 1120;
-    const corpses = scene.enemies.map((enemy) => {
-      Object.assign(enemy, { hp: 0, vx: 420, vy: 60, chillTimer: 1.6, telegraphTimer: 0.3 });
-      enemy.hpFill.width = 0;
-      enemy.sprite.setTintFill(0xffffff);
-      scene.killEnemy(enemy, false);
-      return { x: enemy.x, y: enemy.y };
-    });
+    for (const enemy of scene.enemies) scene.killEnemy(enemy, false);
     if (draft) scene.openBlessingDraft();
-    return corpses;
   }, openDraft);
-}
-
-async function expectRevived(page: Page, corpses: { x: number; y: number }[]): Promise<void> {
-  await expect.poll(async () => (await readBlade(page)).alive, respawnBudget).toBe(enemyCount);
-  const revived = await page.evaluate(() => (window as BladeWindow).__gk!.playScene.enemies.map((enemy) => ({
-    x: enemy.x, y: enemy.y,
-    alive: enemy.alive, fullHp: enemy.hp === enemy.maxHp, healthBar: enemy.hpFill.width,
-    visible: enemy.container.visible, tinted: enemy.sprite.isTinted,
-    vx: enemy.vx, vy: enemy.vy, chill: enemy.chillTimer, telegraph: enemy.telegraphTimer,
-  })));
-  expect(revived).toEqual(corpses.map((position) => ({
-    ...position, alive: true, fullHp: true, healthBar: 42, visible: true, tinted: false,
-    vx: 0, vy: 0, chill: 0, telegraph: 0,
-  })));
 }
 
 async function pickBlessings(page: Page, ids: readonly BlessingId[]): Promise<void> {
@@ -246,42 +200,82 @@ async function stopAutoCleave(page: Page): Promise<void> {
   });
 }
 
-test.describe('Chrono Blade combat and respawns', () => {
+test.describe('Chrono Blade combat and waves', () => {
   test.use({ viewport: { width: 1280, height: 720 } });
 
-  test.describe('respawn timing', () => {
-    test.describe.configure({ retries: 0 });
+  for (const draft of [true, false]) {
+    test(`the first wave waits through ${draft ? 'a blessing draft' : 'a pause'} and defeated monsters stay gone`, async ({ page }) => {
+      const waveBudget = { timeout: Math.max(45_000, slow(12_000)) };
+      test.setTimeout(waveBudget.timeout * 3);
+      await startBlade(page, waveBudget);
+      expect(await readBlade(page)).toMatchObject({ waveElapsed: 0, waveMarker: false, alive: enemyCount });
+      await startWaveClock(page, waveBudget);
+      await killPack(page, draft);
+      if (!draft) await page.keyboard.press('Escape');
+      expect(await readBlade(page)).toMatchObject(draft ? { phase: 'blessing' } : { gameplayPaused: true });
+      const frozenAt = await page.evaluate((elapsed) => {
+        const scene = (window as BladeWindow).__gk!.playScene;
+        scene.waveElapsed = elapsed;
+        return scene.waveElapsed;
+      }, waveSpawnTime(0) - 1);
 
-    test('all monsters revive after the blessing draft outlasts the old timer', async ({ page }) => {
-      test.setTimeout(slow(60000));
-      await startBlade(page, respawnBudget);
-      const corpses = await killPack(page, true);
-      expect(corpses).toHaveLength(enemyCount);
-      expect(await readBlade(page)).toMatchObject({ phase: 'blessing', alive: 0, kills: enemyCount });
-
-      await waitPastOldRespawnDeadline(page);
-      expect(await readBlade(page)).toMatchObject({ phase: 'blessing', alive: 0 });
-      await page.keyboard.press('1');
-      await expect.poll(async () => (await readBlade(page)).phase, respawnBudget).toBe('overworld');
-      await expectFrozenThenShortenRespawns(page);
-      await expectRevived(page, corpses);
+      await waitSceneClock(page, 1200, waveBudget);
+      expect(await readBlade(page)).toMatchObject({ waveElapsed: frozenAt, waveIndex: 0, alive: 0, kills: enemyCount });
+      await page.keyboard.press(draft ? '1' : 'Escape');
+      await page.waitForFunction(() => (window as BladeWindow).__gk?.playScene.waveMarker.visible, undefined, waveBudget);
+      await expect.poll(async () => (await readBlade(page)).waveIndex, waveBudget).toBe(1);
+      expect(await readBlade(page)).toMatchObject({
+        phase: 'overworld', waveMarker: false, alive: waveSpawnCount(0, 0), kills: enemyCount,
+      });
+      const reward = await page.evaluate(() => {
+        const scene = (window as BladeWindow).__gk!.playScene;
+        const enemy = scene.enemies[0]!;
+        scene.run.timeLeft = 30;
+        scene.killEnemy(enemy, false);
+        return { pursues: enemy.pursues, kills: scene.run.stats.kills, time: scene.run.timeLeft };
+      });
+      expect(reward).toEqual({ pursues: true, kills: enemyCount + 1, time: 31 });
     });
+  }
 
-    test('all monsters stay dead through a long pause and revive after resuming', async ({ page }) => {
-      test.setTimeout(slow(60000));
-      await startBlade(page, respawnBudget);
-      const corpses = await killPack(page, false);
-      expect(corpses).toHaveLength(enemyCount);
-      await page.keyboard.press('Escape');
-      await expect.poll(async () => (await readBlade(page)).gameplayPaused, respawnBudget).toBe(true);
+  test('waves rotate edges, trim to the live cap, and stop once the gate opens', async ({ page }) => {
+    await startBlade(page);
+    await startWaveClock(page);
+    await expect.poll(() => page.evaluate(() => (
+      (window as BladeWindow).__gk!.playScene.cameras.main.worldView.centerX
+    )), stepBudget).toBeGreaterThan(995);
+    const advanceToWave = (index: number) => page.evaluate((elapsed) => {
+      (window as BladeWindow).__gk!.playScene.waveElapsed = elapsed;
+    }, waveSpawnTime(index));
 
-      await waitPastOldRespawnDeadline(page);
-      expect(await readBlade(page)).toMatchObject({ gameplayPaused: true, alive: 0 });
-      await page.keyboard.press('Escape');
-      await expect.poll(async () => (await readBlade(page)).gameplayPaused, respawnBudget).toBe(false);
-      await expectFrozenThenShortenRespawns(page);
-      await expectRevived(page, corpses);
+    await advanceToWave(0);
+    await expect.poll(async () => (await readBlade(page)).alive, stepBudget).toBe(MAX_LIVE_ENEMIES);
+    await page.evaluate(() => {
+      const scene = (window as BladeWindow).__gk!.playScene;
+      scene.killEnemy(scene.enemies[0]!, false);
     });
+    await advanceToWave(1);
+    await expect.poll(async () => (await readBlade(page)).alive, stepBudget).toBe(MAX_LIVE_ENEMIES);
+    const { spawnX, cameraRight } = await page.evaluate(() => {
+      const scene = (window as BladeWindow).__gk!.playScene;
+      return { spawnX: scene.enemies.at(-1)!.x, cameraRight: scene.cameras.main.worldView.right };
+    });
+    expect(spawnX).toBeGreaterThan(cameraRight);
+    expect(spawnX - cameraRight).toBeLessThanOrEqual(63);
+
+    await page.evaluate((elapsed) => {
+      const scene = (window as BladeWindow).__gk!.playScene;
+      scene.run.stats.kills = scene.gateQuota - 1;
+      scene.waveElapsed = elapsed;
+    }, waveSpawnTime(2) - 1);
+    await expect.poll(async () => (await readBlade(page)).waveMarker, stepBudget).toBe(true);
+    await page.evaluate((elapsed) => {
+      const scene = (window as BladeWindow).__gk!.playScene;
+      scene.killEnemy(scene.enemies[0]!, false);
+      scene.waveElapsed = elapsed;
+    }, waveSpawnTime(2));
+    await expect.poll(async () => (await readBlade(page)).waveMarker, stepBudget).toBe(false);
+    expect(await readBlade(page)).toMatchObject({ phase: 'overworld', alive: MAX_LIVE_ENEMIES - 1, kills: GATE_QUOTA, waveIndex: 2 });
   });
 
   for (const blessings of [[], ['thunder-dash'], ['twin-echo'], ['thunder-dash', 'twin-echo']] as const) {
