@@ -130,13 +130,15 @@ describe('renderGamePage', () => {
   it('keeps the wrapper navigation compact and puts lobby support above the shared footer', () => {
     const lobby = renderLobby([game()], legacy, opts);
     const support = `<a class="support" data-sponsor-location="games_lobby" href="${SUPPORT_URL}" target="_blank" rel="noopener">`;
+    const footerEnd = '<a href="https://games.kymistudio.tw/">GAMES</a><a href="https://kymistudio.tw/privacy">隱私權政策</a></nav>';
     expect(html).not.toContain('class="site-nav"');
     expect(html).not.toContain('class="footer"');
     expect(html).not.toContain(support);
     expect(html).toContain('← 回遊戲大廳');
     expect(lobby.indexOf(support)).toBeGreaterThan(0);
     expect(lobby.indexOf(support)).toBeLessThan(lobby.indexOf('<footer'));
-    expect(lobby).toContain('<footer class="footer">');
+    expect(lobby.match(/<footer class="footer">/g)).toHaveLength(1);
+    expect(lobby).toContain(footerEnd);
     expect(lobby).toContain('aria-current="page">GAMES</a>');
     expect(lobby).toContain('aria-controls="nav-menu"');
     expect(SUPPORT_URL).toBe('https://p.ecpay.com.tw/17369E9');

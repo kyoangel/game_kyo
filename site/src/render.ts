@@ -206,7 +206,7 @@ document.querySelectorAll('.js-year').forEach(function (el) { el.textContent = n
 function lobbyFooter() {
   return `<footer class="footer">
   <p class="footer__brand">KYMI STUDIO</p>
-  <nav class="footer__links" aria-label="站點連結"><a href="https://kymistudio.tw/">主站</a><a href="https://blog.kymistudio.tw/">BLOG</a><a href="https://games.kymistudio.tw/">GAMES</a></nav>
+  <nav class="footer__links" aria-label="站點連結"><a href="https://kymistudio.tw/">主站</a><a href="https://blog.kymistudio.tw/">BLOG</a><a href="https://games.kymistudio.tw/">GAMES</a><a href="https://kymistudio.tw/privacy">隱私權政策</a></nav>
   <div class="footer__contact"><a class="footer__contact-label" href="mailto:hello@kymistudio.tw">hello@kymistudio.tw</a></div>
   <p class="footer__copyright">© <span class="js-year">${new Date().getFullYear()}</span> KYMI STUDIO 趣味工作室. All rights reserved.</p>
 </footer>`;
