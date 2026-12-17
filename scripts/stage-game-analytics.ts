@@ -1,4 +1,4 @@
-// Only the website build uses GA. Native and portal game builds share the same sources.
+// Add GA to the hand-maintained 404 and remove any old GA block from Merge10.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { analyticsHead } from '../site/src/analytics.ts';
@@ -11,11 +11,13 @@ for (const path of ['404.html', 'merge10/index.html']) {
   if (path === '404.html' && !existsSync(file)) continue;
   let html = readFileSync(file, 'utf8').replace(/<!-- ga:start -->[\s\S]*?<!-- ga:end -->\n?/g, '');
   if (!html.includes('</head>')) throw new Error(`缺少 head：${path}`);
-  if (path === '404.html') {
-    // Pages can serve this hand-maintained file at a missing URL on any level.
-    html = html.replace(/<link\b[^>]*\srel=(["'])(?:shortcut\s+)?icon\1[^>]*>[ \t]*\r?\n?/gi, '');
-    html = html.replace('</head>', `${faviconLink('/')}\n</head>`);
+  if (path === 'merge10/index.html') {
+    writeFileSync(file, html);
+    continue;
   }
+  // Pages can serve this hand-maintained file at a missing URL on any level.
+  html = html.replace(/<link\b[^>]*\srel=(["'])(?:shortcut\s+)?icon\1[^>]*>[ \t]*\r?\n?/gi, '');
+  html = html.replace('</head>', `${faviconLink('/')}\n</head>`);
   const head = analyticsHead('/');
   writeFileSync(file, html.replace('</head>', `<!-- ga:start -->\n${head}\n<!-- ga:end -->\n</head>`));
 }
