@@ -1,7 +1,7 @@
 import type Phaser from 'phaser';
 import { getKit, type ResultsContext } from '@gf/game-kit';
 import { LAST_RUN_KEY, META_KEY } from './PlayScene.ts';
-import { formatRunTime, saveRunRewards } from './results-state.ts';
+import { formatRunTime, nextCampUnlock, saveRunRewards } from './results-state.ts';
 import type { RunSummary } from './sim.ts';
 import { addFantasyButton, drawFantasyPanel } from './ui.ts';
 
@@ -83,7 +83,17 @@ export function chronoBladeResults(scene: Phaser.Scene, ctx: ResultsContext): vo
     arm();
   });
   if (summary) {
-    void saveRunRewards(summary, () => kit.save.getJSON(META_KEY, null), (meta) => kit.save.setJSON(META_KEY, meta)).then(() => {
+    void saveRunRewards(summary, () => kit.save.getJSON(META_KEY, null), (meta) => kit.save.setJSON(META_KEY, meta)).then((meta) => {
+      if (!alive) return;
+      const next = nextCampUnlock(meta);
+      if (next) {
+        const label = kit.t('resultsNextUnlock')
+          .replace('{name}', kit.t(next.nameKey))
+          .replace('{shards}', String(next.shardsToGo));
+        const hint = scene.add.text(cx, cy + 112, label, { fontFamily: font, fontSize: '18px', color: '#ffd95a' })
+          .setName('cb-results-next-unlock').setOrigin(0.5).setDepth(12);
+        if (hint.width > 500) hint.setScale(500 / hint.width);
+      }
       saved = true;
       arm();
     }, () => {

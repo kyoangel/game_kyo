@@ -361,7 +361,7 @@ export class PlayScene extends Phaser.Scene {
         this.buildHeroRig();
         this.buildHud();
         this.showDiegeticStartGuide();
-        this.kit.showFirstRunControls(this, 'moveHint', 'touchHint', 228);
+        this.kit.showFirstRunControls(this, 'moveHint', 'touchHint', (height) => height - 86);
         this.cameras.main.setBounds(0, 0, WORLD_W, WORLD_H);
         this.cameras.main.startFollow(this.heroContainer, true, 0.14, 0.14);
         this.ready = true;
@@ -731,6 +731,7 @@ export class PlayScene extends Phaser.Scene {
 
   private dismissStartGuide(): void {
     if (!this.guideBox) return;
+    this.children.getByName('gk:first-run-controls')?.destroy();
     const b = this.guideBox;
     this.guideBox = undefined;
     this.tweens.add({ targets: b, alpha: 0, duration: 220, onComplete: () => b.destroy() });

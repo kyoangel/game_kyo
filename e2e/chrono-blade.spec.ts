@@ -610,6 +610,13 @@ test.describe('Chrono Blade custom results', () => {
       await page.evaluate(() => (window as BladeWindow).releaseBladeSave!());
       await expect.poll(async () => (await state()).saves, resultsBudget).toBe(1);
       expect(await state()).toMatchObject({ armed: false, restarts: 0 });
+      if (outcome === 'victory') {
+        const balance = await page.evaluate((key) => (JSON.parse(localStorage.getItem(key)!) as MetaSave).shards, metaKey);
+        expect(balance).toBeGreaterThanOrEqual(40);
+        expect(balance).toBeLessThan(120);
+        await expect.poll(async () => (await state()).labels, resultsBudget)
+          .toContain(`Next: Storm Daggers — ${120 - balance} shards to go`);
+      }
 
       await page.evaluate(() => {
         const gk = (window as BladeWindow).__gk!;
