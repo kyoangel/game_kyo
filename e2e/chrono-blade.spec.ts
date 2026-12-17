@@ -36,6 +36,7 @@ interface BladeScene {
   run: RunState;
   meta: MetaSave;
   enemies: Enemy[];
+  gateQuota: number;
   time: Phaser.Time.Clock;
   swingCount: number;
   swingCooldown: number;
@@ -82,6 +83,7 @@ async function startBlade(page: Page, budget = stepBudget): Promise<void> {
 async function enterBladeBoss(page: Page): Promise<void> {
   await page.evaluate(() => {
     const scene = (window as BladeWindow).__gk!.playScene;
+    scene.run.stats.firstSpawnKills = scene.gateQuota;
     scene.heroX = 1000;
     scene.heroY = 210;
   });

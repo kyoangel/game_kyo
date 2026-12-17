@@ -2,7 +2,11 @@ import Phaser from 'phaser';
 import { ensureTextures, getKit, type Fx, type GameInput, type Kit } from '@gf/game-kit';
 import { ensureChronoBladeArt } from './art.ts';
 import {
+  CRYSTAL_TIME_BONUS,
+  KILL_TIME_BONUS,
+  PARRY_TIME_BONUS,
   addFever,
+  addRunTime,
   applyBossDamage,
   applyPadUpgrade,
   calculateRunShards,
@@ -11,8 +15,10 @@ import {
   createBossState,
   createRunState,
   defaultMeta,
+  gateQuotaForLoop,
   grantXpAndGold,
   padUpgradeCost,
+  recordEnemyDefeat,
   rollBlessingChoices,
   sanitizeMeta,
   stepFever,
@@ -32,6 +38,7 @@ const WORLD_H = 1400;
 const VILLAGE_POS = { x: 1000, y: 1120 };
 const VILLAGE_RADIUS = 230;
 const GATE_POS = { x: 1000, y: 210 };
+const GATE_RADIUS = 72;
 const SHRINE_POS = { x: 1580, y: 690 };
 const ENEMY_RESPAWN_SECONDS = 8;
 
@@ -47,6 +54,7 @@ interface EnemyObj {
   xp: number;
   gold: number;
   alive: boolean;
+  firstSpawn: boolean;
   respawnTimer: number;
   chillTimer: number;
   aiTimer: number;
@@ -145,6 +153,9 @@ export class PlayScene extends Phaser.Scene {
   private props: PropObj[] = [];
   private orbs: OrbObj[] = [];
   private pads: PadObj[] = [];
+  private gateLabel!: Phaser.GameObjects.Text;
+  private gateQuota = 0;
+  private nextGateNoticeAt = 0;
   private shrineUsed = false;
   private shrineObj?: Phaser.GameObjects.Container;
   private worldTime = 0;
@@ -220,6 +231,7 @@ export class PlayScene extends Phaser.Scene {
     this.hitStopTimer = 0;
 
     this.enemies = [];
+    this.nextGateNoticeAt = 0;
     this.props = [];
     this.orbs = [];
     this.pads = [];
@@ -396,8 +408,8 @@ export class PlayScene extends Phaser.Scene {
     // Northern Demon Gate Portal
     const gateImg = this.add.image(GATE_POS.x, GATE_POS.y, 'cb-gate').setScale(0.62);
     this.tweens.add({ targets: gateImg, scale: 0.66, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-    const gateTxt = this.add
-      .text(GATE_POS.x, GATE_POS.y - 68, `${this.kit.t('bossGateLabel')}  •  ${this.kit.t(`boss.${this.run.biome}`)}`, {
+    this.gateLabel = this.add
+      .text(GATE_POS.x, GATE_POS.y - 68, '', {
         fontFamily: this.kit.theme.font,
         fontSize: '20px',
         fontStyle: 'bold',
@@ -406,7 +418,7 @@ export class PlayScene extends Phaser.Scene {
         strokeThickness: 5,
       })
       .setOrigin(0.5);
-    this.overworldLayer.add([gateImg, gateTxt]);
+    this.overworldLayer.add([gateImg, this.gateLabel]);
 
     // Eastern Chrono Shrine (Free mid-run Blessing!)
     const shrineImg = this.add.image(0, 0, 'cb-shrine').setScale(0.56);
@@ -462,6 +474,7 @@ export class PlayScene extends Phaser.Scene {
       [860, 360], [1000, 340], [1140, 360], [1280, 420],
     ];
     for (const [x, y] of knightSpawns) this.spawnEnemy('knight', x, y);
+    this.gateQuota = gateQuotaForLoop(this.run.loop, this.enemies.length);
   }
 
   private spawnProp(kind: 'crate' | 'crystal', x: number, y: number): void {
@@ -502,6 +515,7 @@ export class PlayScene extends Phaser.Scene {
       xp: table.xp,
       gold: table.gold,
       alive: true,
+      firstSpawn: true,
       respawnTimer: 0,
       chillTimer: 0,
       aiTimer: 0.4 + Math.random() * 0.8,
@@ -654,18 +668,21 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private showDiegeticStartGuide(): void {
-    const { width, height } = this.scale;
-    const bg = drawFantasyPanel(this, 0, 0, 440, 62, { border: 0x42f5ff, alpha: 0.9 });
+    const { width } = this.scale;
     const txt = this.add
       .text(0, 0, this.kit.t('startPrompt'), {
         fontFamily: this.kit.theme.font,
         fontSize: '19px',
         fontStyle: 'bold',
+        align: 'center',
         color: '#fff6cf',
         stroke: '#18102b',
         strokeThickness: 4,
       })
       .setOrigin(0.5);
+    const panelWidth = Math.max(440, txt.width + 36);
+    const panelHeight = Math.max(62, txt.height + 16);
+    const bg = drawFantasyPanel(this, 0, 0, panelWidth, panelHeight, { border: 0x42f5ff, alpha: 0.9 });
     this.guideBox = this.add.container(width / 2, 146, [bg, txt]).setScrollFactor(0).setDepth(108);
     this.tweens.add({ targets: this.guideBox, y: 152, duration: 650, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
   }
@@ -695,13 +712,13 @@ export class PlayScene extends Phaser.Scene {
       this.dismissStartGuide();
     }
 
-    // Countdown clock (pauses inside Village Sanctuary & before first input!)
+    // The village shields the hero, while the clock keeps running after first input.
     const inVillage =
       this.run.phase === 'overworld' &&
       Phaser.Math.Distance.Between(this.heroX, this.heroY, VILLAGE_POS.x, VILLAGE_POS.y) <= VILLAGE_RADIUS;
     this.run.inVillage = inVillage;
 
-    if (!this.awaitingFirstInput && !inVillage) {
+    if (!this.awaitingFirstInput) {
       this.run.timeLeft = Math.max(0, this.run.timeLeft - dt);
       if (this.run.timeLeft <= 0) {
         this.finishRun('timeUp');
@@ -1022,7 +1039,10 @@ export class PlayScene extends Phaser.Scene {
     e.respawnTimer = ENEMY_RESPAWN_SECONDS;
     e.container.setVisible(false);
     e.telegraphLine?.clear();
-    this.run.stats.kills += 1;
+    recordEnemyDefeat(this.run, e.firstSpawn);
+    if (e.firstSpawn) {
+      this.popFloatingText(e.x, e.y - 64, `+${KILL_TIME_BONUS}s`, '#42f5ff', 26, false);
+    }
     this.idleSinceKill = 0;
 
     if (this.run.blessings['vampiric-edge']) {
@@ -1049,8 +1069,8 @@ export class PlayScene extends Phaser.Scene {
     this.kit.audio.sfx('pickup');
     this.fx.burst(p.x, p.y, { color: p.kind === 'crystal' ? 0x42f5ff : 0xffd95a, count: 14, speed: 260, lifespanMs: 360 });
     if (p.kind === 'crystal') {
-      this.run.timeLeft += 3.0;
-      this.popFloatingText(p.x, p.y - 26, '+3.0s!', '#42f5ff', 26, false);
+      addRunTime(this.run, CRYSTAL_TIME_BONUS);
+      this.popFloatingText(p.x, p.y - 26, `+${CRYSTAL_TIME_BONUS}s`, '#42f5ff', 26, false);
     } else {
       this.spawnOrb('gold', p.x - 10, p.y, 10);
       this.spawnOrb('gold', p.x + 10, p.y, 10);
@@ -1129,6 +1149,7 @@ export class PlayScene extends Phaser.Scene {
       e.telegraphTimer = 0;
       e.chillTimer = 0;
       e.sprite.clearTint();
+      e.firstSpawn = false;
       e.alive = true;
       e.container.setVisible(true);
     }
@@ -1190,10 +1211,22 @@ export class PlayScene extends Phaser.Scene {
       return;
     }
 
-    // 3. Northern Demon Gate -> Enter Alive Boss Sanctum!
-    if (Phaser.Math.Distance.Between(this.heroX, this.heroY, GATE_POS.x, GATE_POS.y) < 72) {
-      this.enterBossArena();
-      return;
+    // 3. The Demon Gate opens after enough first-spawn defeats.
+    if (Phaser.Math.Distance.Between(this.heroX, this.heroY, GATE_POS.x, GATE_POS.y) < GATE_RADIUS) {
+      if (this.run.stats.firstSpawnKills >= this.gateQuota) {
+        this.enterBossArena();
+        return;
+      }
+      const angle = Phaser.Math.Angle.Between(GATE_POS.x, GATE_POS.y, this.heroX, this.heroY);
+      const pushRadius = GATE_RADIUS + 16;
+      this.heroX = GATE_POS.x + Math.cos(angle) * pushRadius;
+      this.heroY = Phaser.Math.Clamp(GATE_POS.y + Math.sin(angle) * pushRadius, 130, WORLD_H - 70);
+      this.heroContainer.setPosition(this.heroX, this.heroY);
+      this.dashTimer = 0;
+      if (this.worldTime >= this.nextGateNoticeAt) {
+        this.nextGateNoticeAt = this.worldTime + 0.65;
+        this.popFloatingText(GATE_POS.x, GATE_POS.y + 72, this.kit.t('gateSealed'), '#ff6b81', 24, false).setDepth(130);
+      }
     }
 
     // 4. Reactive Enemy AI (Slime hops, Goblin flanks, Bone Knight telegraphed lunges!)
@@ -1401,7 +1434,7 @@ export class PlayScene extends Phaser.Scene {
   private enterBossArena(): void {
     this.run.phase = 'boss';
     this.run.inVillage = false;
-    this.run.timeLeft = this.run.timeLeft < 15 ? 15 : this.run.timeLeft + 8;
+    addRunTime(this.run, this.run.timeLeft < 15 ? 15 - this.run.timeLeft : 8);
     this.bossState = createBossState(this.run.loop);
     this.bossAiState = 'stalk';
     this.bossAiTimer = 1.1;
@@ -1578,9 +1611,11 @@ export class PlayScene extends Phaser.Scene {
       }
 
       if (fb.parried) {
-        if (Phaser.Math.Distance.Between(fb.x, fb.y, this.bossX, this.bossY) < 76) {
+        if (boss.hp > 0 && Phaser.Math.Distance.Between(fb.x, fb.y, this.bossX, this.bossY) < 76) {
           fb.sprite.destroy();
           this.bossProjectiles.splice(i, 1);
+          addRunTime(this.run, PARRY_TIME_BONUS);
+          this.popFloatingText(fb.x, fb.y - 26, `+${PARRY_TIME_BONUS}s`, '#42f5ff', 26, true);
           const staggerBonus = this.run.blessings['fireball-parry'] ? 68 : 45;
           this.damageBoss(fb.dmg, staggerBonus, true);
         }
@@ -1708,7 +1743,7 @@ export class PlayScene extends Phaser.Scene {
     });
   }
 
-  private popFloatingText(x: number, y: number, label: string, color: string, size: number, screenSpace: boolean): void {
+  private popFloatingText(x: number, y: number, label: string, color: string, size: number, screenSpace: boolean): Phaser.GameObjects.Text {
     const t = this.add
       .text(x, y, label, {
         fontFamily: this.kit.theme.font,
@@ -1722,6 +1757,7 @@ export class PlayScene extends Phaser.Scene {
       .setDepth(95);
     if (screenSpace) t.setScrollFactor(0);
     this.tweens.add({ targets: t, y: y - 42, alpha: 0, duration: 540, ease: 'Cubic.easeOut', onComplete: () => t.destroy() });
+    return t;
   }
 
   private openPause(): void {
@@ -1849,15 +1885,23 @@ export class PlayScene extends Phaser.Scene {
     this.feverLabel.setText(this.run.feverTimer > 0 ? this.kit.t('feverActive') : 'FEVER');
     this.goldText.setText(`${this.run.gold} G`);
 
-    const urgent = this.run.timeLeft <= 10 && !this.run.inVillage;
+    const urgent = this.run.timeLeft <= 10;
     this.timerText.setText(this.run.timeLeft.toFixed(1)).setColor(urgent ? '#ff2e4c' : '#fff6cf');
-    this.timerSubText.setText(
-      this.run.inVillage
-        ? this.kit.t('villageSafe')
-        : this.run.phase === 'overworld'
-          ? `${this.kit.t(`biome.${this.run.biome}`)}  •  LOOP ${this.run.loop}`
-          : '',
-    );
+    if (this.run.phase === 'overworld') {
+      const kills = Math.min(this.run.stats.firstSpawnKills, this.gateQuota);
+      const open = kills >= this.gateQuota;
+      const progress = `${this.kit.t('gateProgress')} ${kills}/${this.gateQuota}`;
+      const biome = this.kit.t(`biome.${this.run.biome}`);
+      const loop = `${this.kit.t('loopLabel')} ${this.run.loop}`;
+      this.timerSubText.setText(`${progress}  •  ${biome}  •  ${loop}`);
+      const gateStatus = this.kit.t(open ? 'gateOpen' : 'gateSealed');
+      const bossName = this.kit.t(`boss.${this.run.biome}`);
+      this.gateLabel
+        .setText(`${this.kit.t('bossGateLabel')}  •  ${bossName}  •  ${gateStatus}`)
+        .setColor(open ? '#42f5ff' : '#ff6b81');
+    } else {
+      this.timerSubText.setText('');
+    }
 
     const dashW = (this.isMobile ? 168 : 148) - 12;
     const dashPct = 1 - Math.min(1, this.dashCooldown / stats.dashCooldown);

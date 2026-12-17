@@ -82,6 +82,15 @@ export const UPGRADE_KEYS: readonly UpgradeKey[] = ['hourglass', 'whetstone', 'v
 export const UPGRADE_COSTS: readonly number[] = [25, 55, 100, 165, 250];
 export const MAX_UPGRADE_RANK = UPGRADE_COSTS.length;
 
+export const GATE_QUOTA = 12;
+const GATE_QUOTA_PER_LOOP = 2;
+const MAX_GATE_QUOTA = 20;
+export const CLOCK_MAX = 60;
+export const KILL_TIME_BONUS = 1.5;
+export const PARRY_TIME_BONUS = 2;
+export const CRYSTAL_TIME_BONUS = 3;
+export const BOSS_HP_MULT = 3;
+
 export const FORGE_COSTS: readonly number[] = [18, 38, 70, 120];
 export const FORGE_ATK_BONUS: readonly number[] = [5, 7, 10, 14];
 export const ANVIL_COSTS: readonly number[] = [16, 34, 64, 110];
@@ -126,7 +135,7 @@ export interface RunState {
   fever: number;
   feverTimer: number;
   blessings: Partial<Record<BlessingId, number>>;
-  stats: { kills: number; parries: number; maxCombo: number; bossDmgPct: number };
+  stats: { kills: number; firstSpawnKills: number; parries: number; maxCombo: number; bossDmgPct: number };
 }
 
 export interface ComputedHeroStats {
@@ -199,6 +208,10 @@ export function biomeForLoop(loop: number): BiomeId {
   return biomes[(Math.max(1, Math.floor(loop)) - 1) % biomes.length]!;
 }
 
+export function gateQuotaForLoop(loop: number, firstSpawnCount: number): number {
+  return Math.min(firstSpawnCount, MAX_GATE_QUOTA, GATE_QUOTA + Math.max(0, Math.floor(loop) - 1) * GATE_QUOTA_PER_LOOP);
+}
+
 export function xpForLevel(level: number): number {
   return Math.round(24 + (level - 1) * 18 + Math.pow(level - 1, 1.25) * 6);
 }
@@ -223,8 +236,20 @@ export function createRunState(save: MetaSave): RunState {
     fever: 0,
     feverTimer: 0,
     blessings: {},
-    stats: { kills: 0, parries: 0, maxCombo: 0, bossDmgPct: 0 },
+    stats: { kills: 0, firstSpawnKills: 0, parries: 0, maxCombo: 0, bossDmgPct: 0 },
   };
+}
+
+export function addRunTime(run: RunState, seconds: number): void {
+  run.timeLeft = Math.min(CLOCK_MAX, run.timeLeft + seconds);
+}
+
+export function recordEnemyDefeat(run: RunState, firstSpawn: boolean): void {
+  run.stats.kills += 1;
+  if (firstSpawn) {
+    run.stats.firstSpawnKills += 1;
+    addRunTime(run, KILL_TIME_BONUS);
+  }
 }
 
 export function computeHeroStats(run: RunState, save: MetaSave): ComputedHeroStats {
@@ -336,7 +361,7 @@ export function grantXpAndGold(
     run.hp = Math.min(run.maxHp, run.hp + Math.round(run.maxHp * 0.25));
     if (run.level === 3 || run.level === 6) triggerBlessing = true;
     if (run.blessings['chrono-freeze']) {
-      run.timeLeft += 2.0;
+      addRunTime(run, 2);
       timeBonus += 2.0;
     }
   }
@@ -356,7 +381,7 @@ export function rollBlessingChoices(run: RunState, rng: () => number = Math.rand
 
 export function createBossState(loop: number): BossState {
   const scale = Math.pow(1.45, Math.max(0, loop - 1));
-  const maxHp = Math.round(320 * scale);
+  const maxHp = Math.round(320 * scale) * BOSS_HP_MULT;
   const atk = Math.round(16 * Math.pow(1.25, Math.max(0, loop - 1)));
   return { hp: maxHp, maxHp, atk, stagger: 0, staggerTimer: 0, enraged: false };
 }
