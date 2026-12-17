@@ -5,7 +5,7 @@ import type { Strings } from '@gf/game-kit';
  *
  * Standing rule: a new game ships in English and Traditional Chinese from its first version. Put every visible text
  * here in both languages (HUD, shop, results, missions, pause, hints, buttons) and never hard-code it in a scene.
- * Acceptance: docs/specs/game-platform/architecture.md 3.3. Completeness test to copy: games/harbor-handoff/src/strings.test.ts.
+ * Acceptance: docs/specs/game-platform/architecture.md 3.3. The shared scripts/dictionaries.test.ts runs in npm test.
  */
 export const strings: Strings = {
   en: {},

@@ -26,7 +26,7 @@ Produced by `npm run publish:prep -- <slug>` (writes `dist/publish/<slug>-crazyg
 
 ## Manual: before uploading
 
-- [ ] Language: in a non-Chinese browser every screen is English, with no Chinese left over. `build:portals` zips follow the browser language; `scripts/build-submission.ts` packages are English only and fail the build if Chinese text remains. New games must have both languages from the first version (`architecture.md` 3.3).
+- [ ] Language: in a non-Chinese browser every screen is English, with no Chinese left over. `build:portals` zips follow the browser language. `scripts/build-submission.ts` packages are English only and fail the build if Chinese text remains. New games must have both languages from the first version (`architecture.md` 3.3). `npm test` automatically checks dictionaries for every game under `games/` via `scripts/dictionaries.test.ts`.
 - [ ] Look at each cover PNG and the video frames the skill shows you (no borders, only the title text, no store logos or icons).
 - [ ] If file upload from the repo is refused or flattens `assets/`, drag the contents of `dist/portals/crazygames/<slug>/` into the upload zone yourself.
 
