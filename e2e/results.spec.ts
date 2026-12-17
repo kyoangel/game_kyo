@@ -17,9 +17,11 @@ const slugs = readdirSync('games')
 
 // Games whose results screen restarts only from its main button (height as a share of the canvas); the rest retry on any tap.
 const RETRY_BUTTON_Y: Record<string, number> = { 'chrono-rush': 606 / 720 };
+// Games whose results screen ignores taps outside its buttons and retries from a key (Chrono Blade: R = its primary button).
+const RETRY_KEY: Record<string, string> = { 'chrono-blade': 'r' };
 
 for (const slug of slugs) {
-  test(`${slug}: results overlay shows over a paused play scene and tap retries`, async ({ page }) => {
+  test(`${slug}: results overlay shows over a paused play scene and retries`, async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
     page.on('console', (m) => {
@@ -45,7 +47,8 @@ for (const slug of slugs) {
     const retried = () => (window as unknown as W).__gk?.state === 'playing' && (window as unknown as W).__gk!.activeScenes.includes('Play') && !(window as unknown as W).__gk!.activeScenes.includes('GKGameOver');
     const deadline = Date.now() + slow(8000);
     while (!(await page.evaluate(retried)) && Date.now() < deadline) {
-      await page.mouse.click(x + width / 2, y + height * (RETRY_BUTTON_Y[slug] ?? 0.5));
+      if (RETRY_KEY[slug]) await page.keyboard.press(RETRY_KEY[slug]!);
+      else await page.mouse.click(x + width / 2, y + height * (RETRY_BUTTON_Y[slug] ?? 0.5));
       await page.waitForTimeout(300);
     }
     expect(await page.evaluate(retried)).toBe(true);

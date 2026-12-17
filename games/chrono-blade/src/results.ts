@@ -1,8 +1,11 @@
-import Phaser from 'phaser';
+import type Phaser from 'phaser';
 import { getKit, type ResultsContext } from '@gf/game-kit';
 import { LAST_RUN_KEY, META_KEY } from './PlayScene.ts';
-import { defaultMeta, sanitizeMeta, type RunSummary } from './sim.ts';
+import { formatRunTime, saveRunRewards } from './results-state.ts';
+import type { RunSummary } from './sim.ts';
 import { addFantasyButton, drawFantasyPanel } from './ui.ts';
+
+const RESULTS_ARM_DELAY_MS = 1000;
 
 export function chronoBladeResults(scene: Phaser.Scene, ctx: ResultsContext): void {
   const kit = getKit(scene);
@@ -10,22 +13,8 @@ export function chronoBladeResults(scene: Phaser.Scene, ctx: ResultsContext): vo
   const cx = ctx.cx ?? width / 2;
   const cy = ctx.landscape ? height * 0.5 : height * 0.65;
   const font = kit.theme.font;
-
   const summary = scene.game.registry.get(LAST_RUN_KEY) as RunSummary | undefined;
   scene.game.registry.set(LAST_RUN_KEY, undefined);
-
-  if (summary) {
-    void kit.save.getJSON<unknown>(META_KEY, null).then((raw) => {
-      const m = sanitizeMeta(raw ?? defaultMeta());
-      const nextLoop = summary.won ? Math.max(m.highestLoop, summary.loop + 1) : m.highestLoop;
-      return kit.save.setJSON(META_KEY, {
-        ...m,
-        shards: m.shards + summary.shardsEarned,
-        highestLoop: nextLoop,
-        selectedLoop: summary.won ? summary.loop + 1 : m.selectedLoop,
-      });
-    });
-  }
 
   const won = summary?.won === true;
   const accent = won ? 0xffd95a : 0xff2e4c;
@@ -41,63 +30,80 @@ export function chronoBladeResults(scene: Phaser.Scene, ctx: ResultsContext): vo
       stroke: '#18102b',
       strokeThickness: 6,
     })
+    .setName('cb-results-title')
     .setOrigin(0.5)
     .setDepth(12);
 
-  if (summary) {
-    const rows: Array<[string, string, string]> = [
-      [kit.t('statKills'), `${summary.kills}`, '#ffffff'],
-      [kit.t('statParries'), `${summary.parries}`, '#42f5ff'],
-      [kit.t('statBoss'), `${Math.round(summary.bossDmgPct * 100)}%`, '#ffd95a'],
-      [kit.t('statShards'), `+${summary.shardsEarned}`, '#42f5ff'],
-    ];
-    rows.forEach(([label, val, col], i) => {
-      const ry = cy - 88 + i * 54;
-      scene.add.rectangle(cx, ry, 470, 42, 0x140c29, 0.85).setStrokeStyle(1, 0x44326e).setDepth(11);
-      scene.add.text(cx - 210, ry, label, { fontFamily: font, fontSize: '18px', fontStyle: 'bold', color: '#cbd5e1' }).setOrigin(0, 0.5).setDepth(12);
-      scene.add.text(cx + 210, ry, val, { fontFamily: font, fontSize: '22px', fontStyle: 'bold', color: col }).setOrigin(1, 0.5).setDepth(12);
-    });
-  }
-
-  addFantasyButton(scene, cx - 126, cy + 162, kit.t('campBtn'), {
-    width: 214,
-    height: 54,
-    fill: 0x3b2868,
-    shade: 0x1e1338,
-    border: 0x42f5ff,
-    fontSize: 20,
-    depth: 12,
-    onClick: () => {
-      kit.audio.sfx('click');
-      kit.goTo('Camp');
-    },
-  });
-
-  addFantasyButton(scene, cx + 126, cy + 162, kit.t(won ? 'nextLoop' : 'playAgain'), {
-    width: 230,
-    height: 54,
-    fill: 0xf08c18,
-    shade: 0x995312,
-    border: 0xffd95a,
-    fontSize: 20,
-    depth: 12,
-    onClick: () => {
-      kit.audio.sfx('medal');
-      kit.start();
-    },
+  const rows: Array<[string, string, string]> = [
+    ['statElapsed', formatRunTime(summary?.activeSeconds ?? 0), '#ffffff'],
+    ['statKills', `${summary?.kills ?? 0}`, '#ffffff'],
+    ['statShards', `+${summary?.shardsEarned ?? 0}`, '#42f5ff'],
+    ['statBest', `${ctx.best}`, '#ffd95a'],
+  ];
+  rows.forEach(([key, value, color], i) => {
+    const ry = cy - 88 + i * 54;
+    scene.add.rectangle(cx, ry, 470, 42, 0x140c29, 0.85).setStrokeStyle(1, 0x44326e).setDepth(11);
+    scene.add.text(cx - 210, ry, kit.t(key), { fontFamily: font, fontSize: '18px', color: '#cbd5e1' }).setOrigin(0, 0.5).setDepth(12);
+    scene.add.text(cx + 210, ry, value, { fontFamily: font, fontSize: '22px', fontStyle: 'bold', color }).setOrigin(1, 0.5).setDepth(12);
   });
 
   let alive = true;
-  const onKey = (e: KeyboardEvent): void => {
-    if (!alive) return;
-    if (e.code === 'KeyR') {
+  let delayElapsed = false;
+  let saved = !summary;
+  let armed = false;
+  let navigating = false;
+
+  const navigate = (toCamp = false): void => {
+    if (!alive || !armed || navigating) return;
+    navigating = true;
+    if (toCamp) {
+      kit.audio.sfx('click');
+      kit.goTo('Camp');
+    } else {
       kit.audio.sfx('medal');
       kit.start();
     }
   };
+
+  const arm = (): void => {
+    if (!alive || !delayElapsed || !saved || armed) return;
+    armed = true;
+    addFantasyButton(scene, cx - 126, cy + 162, kit.t('campBtn'), {
+      width: 214, height: 54, fill: 0x3b2868, shade: 0x1e1338, border: 0x42f5ff, fontSize: 20, depth: 12,
+      onClick: () => navigate(true),
+    });
+    addFantasyButton(scene, cx + 126, cy + 162, kit.t(won ? 'nextLoop' : 'playAgain'), {
+      width: 230, height: 54, fill: 0xf08c18, shade: 0x995312, border: 0xffd95a, fontSize: 20, depth: 12,
+      onClick: () => navigate(),
+    }).setName('cb-results-primary');
+  };
+
+  const timer = scene.time.delayedCall(RESULTS_ARM_DELAY_MS, () => {
+    delayElapsed = true;
+    arm();
+  });
+  if (summary) {
+    void saveRunRewards(summary, () => kit.save.getJSON(META_KEY, null), (meta) => kit.save.setJSON(META_KEY, meta)).then(() => {
+      saved = true;
+      arm();
+    }, () => {
+      if (!alive) return;
+      scene.add.text(cx, cy + 112, kit.t('resultsSaveError'), {
+        fontFamily: font, fontSize: '20px', color: '#ff899b',
+      }).setOrigin(0.5).setDepth(12);
+      // A lost reward is better than a stuck screen: let the player move on.
+      saved = true;
+      arm();
+    });
+  }
+
+  const onKey = (event: KeyboardEvent): void => {
+    if (event.code === 'KeyR' && !event.repeat) navigate();
+  };
   window.addEventListener('keydown', onKey, true);
   scene.events.once('shutdown', () => {
     alive = false;
+    timer.remove();
     window.removeEventListener('keydown', onKey, true);
   });
 }

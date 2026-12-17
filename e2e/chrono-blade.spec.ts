@@ -33,6 +33,8 @@ interface Enemy {
 }
 
 interface BladeScene {
+  game: Phaser.Game;
+  kit: { start(): void; save: { setJSON(key: string, value: unknown): Promise<void> } };
   ready: boolean;
   run: RunState;
   meta: MetaSave;
@@ -57,6 +59,9 @@ interface BladeScene {
   bossState?: BossState;
   bossAiState: string;
   bossAiTimer: number;
+  activeSeconds: number;
+  finishRun(reason: 'timeUp'): void;
+  damageBoss(damage: number, hit: 'dash', isBig: boolean): void;
   killEnemy(enemy: Enemy, isDash: boolean): void;
   damageHero(damage: number): void;
   spawnOrb(kind: 'gold' | 'xp', x: number, y: number, value: number): void;
@@ -66,11 +71,15 @@ interface BladeScene {
 type BladeWindow = Window & {
   __gk?: { activeScenes: string[]; gameplayPaused: boolean; playScene: BladeScene };
   bladeTimerElapsed?: boolean;
+  releaseBladeSave?: () => void;
+  bladeSaves?: number;
+  bladeRestarts?: number;
 };
 
 const enemyCount = 17;
 const metaKey = 'gk:chrono-blade:v1:chronoBlade:meta';
 const stepBudget = { timeout: slow(5000) };
+const resultsBudget = { timeout: Math.max(35_000, slow(8000)) };
 
 function waitForOverworld(page: Page, budget = stepBudget) {
   return page.waitForFunction(() => {
@@ -88,20 +97,28 @@ async function startBlade(page: Page, budget = stepBudget): Promise<void> {
   await waitForOverworld(page, budget);
 }
 
+function waitForResultsAction(page: Page) {
+  return page.waitForFunction(() => {
+    const gk = (window as BladeWindow).__gk;
+    return gk?.activeScenes.includes('GKGameOver')
+      && Boolean(gk.playScene.game.scene.getScene('GKGameOver').children.getByName('cb-results-primary'));
+  }, undefined, resultsBudget);
+}
+
 async function startWaveClock(page: Page, budget = stepBudget): Promise<void> {
   await page.keyboard.down('KeyS');
   await expect.poll(async () => (await readBlade(page)).waveElapsed, budget).toBeGreaterThan(0);
   await page.keyboard.up('KeyS');
 }
 
-async function enterBladeBoss(page: Page): Promise<void> {
+async function enterBladeBoss(page: Page, budget = stepBudget): Promise<void> {
   await page.evaluate(() => {
     const scene = (window as BladeWindow).__gk!.playScene;
     scene.run.stats.kills = scene.gateQuota;
     scene.heroX = 1000;
     scene.heroY = 210;
   });
-  await expect.poll(async () => (await readBlade(page)).phase, stepBudget).toBe('boss');
+  await expect.poll(async () => (await readBlade(page)).phase, budget).toBe('boss');
 }
 
 function readBlade(page: Page) {
@@ -446,11 +463,11 @@ test.describe('Chrono Blade restarts after the boss', () => {
 
   for (const route of ['pause menu', 'defeat results'] as const) {
     test(`a meadow draft returns to combat after restarting from the ${route}`, async ({ page }) => {
-      test.setTimeout(slow(16000));
+      test.setTimeout(resultsBudget.timeout * 3);
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
-      await startBlade(page);
-      await enterBladeBoss(page);
+      await startBlade(page, resultsBudget);
+      await enterBladeBoss(page, resultsBudget);
 
       if (route === 'pause menu') {
         await page.keyboard.press('Escape');
@@ -460,10 +477,10 @@ test.describe('Chrono Blade restarts after the boss', () => {
           const scene = (window as BladeWindow).__gk!.playScene;
           scene.damageHero(scene.run.hp);
         });
-        await page.waitForFunction(() => (window as BladeWindow).__gk?.activeScenes.includes('GKGameOver'), undefined, stepBudget);
+        await waitForResultsAction(page);
       }
       await page.keyboard.press('r');
-      await waitForOverworld(page);
+      await waitForOverworld(page, resultsBudget);
       expect((await readBlade(page)).alive).toBe(enemyCount);
 
       // Enter the meadow shrine, then take the first card through the real input handler.
@@ -519,4 +536,96 @@ test.describe('Chrono Blade restarts after the boss', () => {
     expect(Object.values(afterDraft.blessings).reduce((total, rank) => total + rank, 0)).toBe(2);
     expect(errors).toEqual([]);
   });
+});
+
+test.describe('Chrono Blade custom results', () => {
+  test.use({ viewport: { width: 1280, height: 720 } });
+
+  for (const { outcome, locale, title, action } of [
+    { outcome: 'victory', locale: 'en', title: 'DEMON LORD SLAIN!', action: 'key' },
+    { outcome: 'defeat', locale: 'zh-TW', title: '勇者倒下', action: 'button' },
+    { outcome: 'timeUp', locale: 'zh-TW', title: '時間耗盡', action: 'key' },
+  ] as const) {
+    test(`${outcome} waits for the delay and save, then accepts one deliberate restart`, async ({ page }) => {
+      test.setTimeout(resultsBudget.timeout * 4);
+      await page.addInitScript((lang) => localStorage.setItem('gk:lang', lang), locale);
+      await startBlade(page, resultsBudget);
+      if (outcome === 'victory') {
+        await enterBladeBoss(page, resultsBudget);
+        await page.keyboard.down('Space');
+      }
+      await page.evaluate((reason) => {
+        const browser = window as BladeWindow;
+        const play = browser.__gk!.playScene;
+        browser.bladeSaves = 0;
+        browser.bladeRestarts = 0;
+        const start = play.kit.start.bind(play.kit);
+        play.kit.start = () => {
+          browser.bladeRestarts! += 1;
+          start();
+        };
+        const write = play.kit.save.setJSON.bind(play.kit.save);
+        const hold = new Promise<void>((release) => { browser.releaseBladeSave = release; });
+        play.kit.save.setJSON = async (key, value) => {
+          if (key === 'chronoBlade:meta') await hold;
+          await write(key, value);
+          if (key === 'chronoBlade:meta') browser.bladeSaves! += 1;
+        };
+        play.activeSeconds = 65;
+        if (reason === 'victory') {
+          play.run.timeLeft = 0.01;
+          play.damageBoss(100_000, 'dash', true);
+        } else if (reason === 'defeat') play.damageHero(play.run.hp * 2);
+        else play.finishRun('timeUp');
+      }, outcome);
+      await page.waitForFunction(() => {
+        const gk = (window as BladeWindow).__gk;
+        if (!gk?.activeScenes.includes('GKGameOver')) return false;
+        const results = gk.playScene.game.scene.getScene('GKGameOver');
+        if (!results.children.getByName('cb-results-title')) return false;
+        results.time.paused = true;
+        return true;
+      }, undefined, resultsBudget);
+      const state = () => page.evaluate(() => {
+        const browser = window as BladeWindow;
+        const results = browser.__gk!.playScene.game.scene.getScene('GKGameOver');
+        return {
+          armed: Boolean(results.children.getByName('cb-results-primary')),
+          labels: results.children.list.filter((child) => child.type === 'Text').map((child) => (child as Phaser.GameObjects.Text).text),
+          restarts: browser.bladeRestarts, saves: browser.bladeSaves,
+        };
+      });
+      expect(await state()).toMatchObject({ armed: false, restarts: 0, saves: 0 });
+      expect((await state()).labels).toEqual(expect.arrayContaining([title, '1:05', locale === 'en' ? 'Best Score' : '最高分']));
+
+      if (outcome === 'victory') {
+        await page.keyboard.down('Space');
+        await page.keyboard.down('Space');
+        await page.keyboard.up('Space');
+      }
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('r');
+      await page.locator('canvas').click({ position: { x: 766, y: 522 } });
+      expect(await state()).toMatchObject({ armed: false, restarts: 0, saves: 0 });
+      await page.evaluate(() => (window as BladeWindow).releaseBladeSave!());
+      await expect.poll(async () => (await state()).saves, resultsBudget).toBe(1);
+      expect(await state()).toMatchObject({ armed: false, restarts: 0 });
+
+      await page.evaluate(() => {
+        const gk = (window as BladeWindow).__gk!;
+        gk.playScene.game.scene.getScene('GKGameOver').time.paused = false;
+      });
+      await waitForResultsAction(page);
+      await page.keyboard.press('Space');
+      await page.keyboard.press('Enter');
+      await page.locator('canvas').click({ position: { x: 1100, y: 575 } });
+      expect(await state()).toMatchObject({ armed: true, restarts: 0, saves: 1 });
+      if (action === 'button') await page.locator('canvas').click({ position: { x: 766, y: 522 } });
+      else await page.keyboard.press('r');
+      await waitForOverworld(page, resultsBudget);
+      await page.keyboard.press('r');
+      expect(await page.evaluate(() => (window as BladeWindow).bladeRestarts)).toBe(1);
+      expect((await readBlade(page)).meta.selectedLoop).toBe(outcome === 'victory' ? 2 : 1);
+    });
+  }
 });

@@ -142,6 +142,7 @@ export interface RunSummary {
   bossDmgPct: number;
   shardsEarned: number;
   timeLeft: number;
+  activeSeconds: number;
 }
 
 export interface RunState {

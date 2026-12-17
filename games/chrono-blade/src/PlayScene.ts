@@ -182,6 +182,7 @@ export class PlayScene extends Phaser.Scene {
   private shrineUsed = false;
   private shrineObj?: Phaser.GameObjects.Container;
   private worldTime = 0;
+  private activeSeconds = 0;
 
   // Boss Arena entities (Unified Top-Down Controls!)
   private bossLayer?: Phaser.GameObjects.Container;
@@ -268,6 +269,7 @@ export class PlayScene extends Phaser.Scene {
     this.shrineUsed = false;
     this.shrineObj = undefined;
     this.worldTime = 0;
+    this.activeSeconds = 0;
 
     this.bossLayer = undefined;
     this.bossState = undefined;
@@ -751,6 +753,7 @@ export class PlayScene extends Phaser.Scene {
     this.run.inVillage = inVillage;
 
     if (!this.awaitingFirstInput) {
+      this.activeSeconds += Math.min(dt, this.run.timeLeft);
       this.run.timeLeft = Math.max(0, this.run.timeLeft - dt);
       if (this.run.timeLeft <= 0) {
         this.finishRun('timeUp');
@@ -766,6 +769,7 @@ export class PlayScene extends Phaser.Scene {
 
     this.updateHeroMovement(dt, vec);
     this.tryAutoCleave();
+    if (this.runEnded) return;
 
     if (this.run.phase === 'overworld') {
       this.updateOverworld(dt);
@@ -773,8 +777,9 @@ export class PlayScene extends Phaser.Scene {
       this.updateBossArena(dt);
     }
 
+    if (this.runEnded) return;
     this.updateOrbs(dt);
-    if (!this.runEnded && this.pendingBlessingPicks > 0) this.openBlessingDraft();
+    if (this.pendingBlessingPicks > 0) this.openBlessingDraft();
     this.syncMusic();
     this.updateHud();
   }
@@ -1864,11 +1869,12 @@ export class PlayScene extends Phaser.Scene {
       this.fx.burst(this.bossX, this.bossY, { color: 0xffd95a, count: 36, speed: 380, lifespanMs: 650 });
       this.kit.audio.sfx('newBest');
       this.bossContainer?.setVisible(false);
-      this.time.delayedCall(650, () => this.finishRun('victory'));
+      this.finishRun('victory');
     }
   }
 
   private damageHero(rawDmg: number): void {
+    if (this.runEnded) return;
     const stats = computeHeroStats(this.run, this.meta);
     const dmg = Math.max(2, Math.round(rawDmg * (1 - stats.dmgReduction)));
     this.run.hp = Math.max(0, this.run.hp - dmg);
@@ -2004,10 +2010,12 @@ export class PlayScene extends Phaser.Scene {
       bossDmgPct: this.run.stats.bossDmgPct,
       shardsEarned,
       timeLeft: this.run.timeLeft,
+      activeSeconds: this.activeSeconds,
     };
     this.game.registry.set(LAST_RUN_KEY, summary);
     const score = this.run.stats.kills * 50 + this.run.stats.parries * 200 + (won ? 2000 * this.run.loop : 0);
-    this.kit.gameOver(score);
+    if (won) this.time.delayedCall(650, () => void this.kit.gameOver(score));
+    else void this.kit.gameOver(score);
   }
 
   private syncMusic(): void {

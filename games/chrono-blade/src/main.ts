@@ -22,6 +22,7 @@ void defineGame({
   titleLogo: 'cb-logo',
   titleExtras: chronoBladeTitleExtras,
   results: chronoBladeResults,
+  customResultsScreen: true,
   theme: {
     bgTop: 0x120926,
     bgBottom: 0x2b1e4a,

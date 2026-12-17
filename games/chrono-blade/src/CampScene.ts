@@ -81,7 +81,7 @@ export class CampScene extends Phaser.Scene {
       .setScale(0.54)
       .setDepth(5);
 
-    addFantasyButton(this, width - 116, 43, this.kit.t('playAgain'), {
+    addFantasyButton(this, width - 116, 43, this.kit.t('campPlay'), {
       width: 196,
       height: 50,
       fill: 0xf08c18,
