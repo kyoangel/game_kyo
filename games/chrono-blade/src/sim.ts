@@ -94,7 +94,7 @@ const BLESSING_EFFECTS = {
 } as const;
 
 export const UPGRADE_KEYS: readonly UpgradeKey[] = ['hourglass', 'whetstone', 'vitality', 'greed', 'swiftness'];
-export const UPGRADE_COSTS: readonly number[] = [25, 55, 100, 165, 250];
+export const UPGRADE_COSTS: readonly number[] = [40, 75, 120, 180, 260];
 export const MAX_UPGRADE_RANK = UPGRADE_COSTS.length;
 
 export const GATE_QUOTA = 40;
@@ -359,22 +359,22 @@ export function padUpgradeCost(kind: 'forge' | 'anvil', currentTier: number): nu
   return currentTier >= table.length ? null : table[currentTier]!;
 }
 
-export function applyPadUpgrade(run: RunState, save: MetaSave, kind: 'forge' | 'anvil'): { ok: boolean; bonusText: string } {
+export function applyPadUpgrade(run: RunState, save: MetaSave, kind: 'forge' | 'anvil'): { ok: boolean; gain: number } {
   const tier = kind === 'forge' ? run.weaponTier : run.armorTier;
   const cost = padUpgradeCost(kind, tier);
-  if (cost === null || run.gold < cost) return { ok: false, bonusText: '' };
+  if (cost === null || run.gold < cost) return { ok: false, gain: 0 };
   run.gold -= cost;
   if (kind === 'forge') {
     const gain = FORGE_ATK_BONUS[tier]!;
     run.weaponTier += 1;
-    return { ok: true, bonusText: `+${gain} ATK!` };
+    return { ok: true, gain };
   }
   const gain = ANVIL_HP_BONUS[tier]!;
   run.armorTier += 1;
   const nextStats = computeHeroStats(run, save);
   run.maxHp = nextStats.maxHp;
   run.hp = Math.min(run.maxHp, run.hp + gain);
-  return { ok: true, bonusText: `+${gain} HP & DEF!` };
+  return { ok: true, gain };
 }
 
 export function grantXpAndGold(
@@ -478,10 +478,10 @@ export function calculateRunShards(run: RunState, save: MetaSave, won: boolean):
   const greedMult = 1 + save.upgrades.greed * 0.2;
   const loopMult = 1 + (run.loop - 1) * 0.4;
   const base =
-    run.stats.kills * 1.5 +
+    run.stats.kills * 0.75 +
     run.level * 5 +
-    Math.floor(run.stats.bossDmgPct * 35) +
-    (won ? 45 + Math.floor(run.timeLeft * 1.5) : 0);
+    Math.floor(run.stats.bossDmgPct * 20) +
+    (won ? 15 + Math.floor(run.timeLeft * 1.0) : 0);
   return Math.max(8, Math.round(base * greedMult * loopMult));
 }
 

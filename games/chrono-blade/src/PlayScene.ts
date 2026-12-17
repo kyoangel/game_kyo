@@ -35,6 +35,7 @@ import {
   type RunState,
   type RunSummary,
 } from './sim.ts';
+import { isPortraitTouch, PORTRAIT_EVENT } from './rotate.ts';
 import { addFantasyButton, drawFantasyPanel } from './ui.ts';
 
 export const META_KEY = 'chronoBlade:meta';
@@ -46,7 +47,8 @@ const VILLAGE_POS = { x: 1000, y: 1120 };
 const VILLAGE_RADIUS = 230;
 const GATE_POS = { x: 1000, y: 210 };
 const GATE_RADIUS = 72;
-const SHRINE_POS = { x: 1580, y: 690 };
+// Inside the spawn view (camera 360-1640 x 680-1400) and below the top-right HUD, so the label shows on the first screen.
+const SHRINE_POS = { x: 1560, y: 830 };
 const GATE_NOTICE_HOLD_MS = 1000;
 const FLOAT_TEXT_FADE_MS = 540;
 const ENEMY_BOUNDS = { left: 80, right: WORLD_W - 80, top: 140, bottom: WORLD_H - 80 };
@@ -336,11 +338,16 @@ export class PlayScene extends Phaser.Scene {
       this.triggerDashCleave();
     };
     this.input.on('pointerdown', onPointerDown);
+    const onPortrait = (): void => {
+      if (alive) this.pauseForRotate();
+    };
+    this.game.events.on(PORTRAIT_EVENT, onPortrait);
 
     this.events.once('shutdown', () => {
       alive = false;
       window.removeEventListener('keydown', onKeyDown, true);
       this.input.off('pointerdown', onPointerDown);
+      this.game.events.off(PORTRAIT_EVENT, onPortrait);
       this.kit.audio.music.stop();
     });
 
@@ -361,6 +368,7 @@ export class PlayScene extends Phaser.Scene {
         this.kit.audio.music.start();
         this.syncMusic();
         this.updateHud();
+        if (isPortraitTouch()) this.pauseForRotate();
       })
       .catch(() => {
         if (!alive) return;
@@ -590,7 +598,7 @@ export class PlayScene extends Phaser.Scene {
     // Top-left Hero HP + XP + Level Cluster
     drawFantasyPanel(this, 198, 44, 368, 70, { depth: 100, scrollFactor: 0, border: 0xffd95a });
     this.lvText = this.add
-      .text(28, 28, 'LV 1', { fontFamily: font, fontSize: '22px', fontStyle: 'bold', color: '#ffd95a', stroke: '#18102b', strokeThickness: 4 })
+      .text(28, 28, this.fmt('hudLevel', { n: 1 }), { fontFamily: font, fontSize: '22px', fontStyle: 'bold', color: '#ffd95a', stroke: '#18102b', strokeThickness: 4 })
       .setOrigin(0, 0.5)
       .setScrollFactor(0)
       .setDepth(102);
@@ -610,7 +618,7 @@ export class PlayScene extends Phaser.Scene {
     this.add.rectangle(192, 56, 166, 12, 0x120a24).setOrigin(0, 0.5).setScrollFactor(0).setDepth(101);
     this.feverFill = this.add.rectangle(194, 56, 0, 8, 0xffd95a).setOrigin(0, 0.5).setScrollFactor(0).setDepth(102);
     this.feverLabel = this.add
-      .text(275, 56, 'FEVER', { fontFamily: font, fontSize: '12px', fontStyle: 'bold', color: '#fff6cf', stroke: '#18102b', strokeThickness: 3 })
+      .text(275, 56, this.kit.t('feverLabel'), { fontFamily: font, fontSize: '12px', fontStyle: 'bold', color: '#fff6cf', stroke: '#18102b', strokeThickness: 3 })
       .setOrigin(0.5)
       .setScrollFactor(0)
       .setDepth(103);
@@ -1166,7 +1174,9 @@ export class PlayScene extends Phaser.Scene {
             this.popFloatingText(
               this.heroX,
               this.heroY - 56,
-              res.timeBonus > 0 ? `LV ${this.run.level}! +${res.timeBonus}s` : `LEVEL ${this.run.level}!`,
+              res.timeBonus > 0
+                ? this.fmt('levelUpTime', { n: this.run.level, s: res.timeBonus })
+                : this.fmt('levelUp', { n: this.run.level }),
               '#ffd95a',
               26,
               this.run.phase === 'boss',
@@ -1283,13 +1293,13 @@ export class PlayScene extends Phaser.Scene {
             this.dashCooldown = 0;
             this.kit.audio.sfx('shield');
             this.fx.burst(pad.x, pad.y, { color: 0x2ee88a, count: 16, speed: 240, lifespanMs: 380 });
-            this.popFloatingText(pad.x, pad.y - 44, 'FULL HP!', '#2ee88a', 24, false);
+            this.popFloatingText(pad.x, pad.y - 44, this.kit.t('fullHp'), '#2ee88a', 24, false);
           } else {
             const res = applyPadUpgrade(this.run, this.meta, pad.kind);
             if (res.ok) {
               this.kit.audio.sfx('medal');
               this.fx.burst(pad.x, pad.y, { color: pad.color, count: 18, speed: 260, lifespanMs: 380 });
-              this.popFloatingText(pad.x, pad.y - 44, res.bonusText, '#ffd95a', 24, false);
+              this.popFloatingText(pad.x, pad.y - 44, this.fmt(pad.kind === 'forge' ? 'forgeGain' : 'anvilGain', { n: res.gain }), '#ffd95a', 24, false);
               this.refreshPadLabels();
             }
           }
@@ -1921,6 +1931,17 @@ export class PlayScene extends Phaser.Scene {
     return t;
   }
 
+  /** Localized text with {name} placeholders. */
+  private fmt(key: string, vars: Record<string, string | number>): string {
+    return this.kit.t(key).replace(/\{(\w+)\}/g, (m, name: string) => (name in vars ? String(vars[name]) : m));
+  }
+
+  /** The rotate prompt hides the game, so a live run must not keep ticking behind it. */
+  private pauseForRotate(): void {
+    if (!this.ready || this.runEnded || this.pausedByUser || this.run.phase === 'blessing') return;
+    this.openPause();
+  }
+
   private openPause(): void {
     this.pausedByUser = true;
     this.kit.session.pauseGameplay();
@@ -2039,13 +2060,13 @@ export class PlayScene extends Phaser.Scene {
 
   private updateHud(): void {
     const stats = computeHeroStats(this.run, this.meta);
-    this.lvText.setText(`LV ${this.run.level}`);
+    this.lvText.setText(this.fmt('hudLevel', { n: this.run.level }));
     this.hpFill.width = Math.max(0, 246 * (this.run.hp / this.run.maxHp));
     this.hpText.setText(`${this.run.hp} / ${this.run.maxHp}`);
     this.xpFill.width = Math.max(0, 146 * (this.run.xp / this.run.xpNext));
     this.feverFill.width = Math.max(0, 162 * (this.run.feverTimer > 0 ? this.run.feverTimer / 6 : this.run.fever / 100));
     this.feverFill.setFillStyle(this.run.feverTimer > 0 ? 0x42f5ff : 0xffd95a);
-    this.feverLabel.setText(this.run.feverTimer > 0 ? this.kit.t('feverActive') : 'FEVER');
+    this.feverLabel.setText(this.run.feverTimer > 0 ? this.kit.t('feverActive') : this.kit.t('feverLabel'));
     this.goldText.setText(`${this.run.gold} G`);
 
     const urgent = this.run.timeLeft <= 10;

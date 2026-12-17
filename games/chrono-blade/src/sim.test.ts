@@ -37,6 +37,8 @@ import {
   unlockOrEquipWeapon,
   waveSpawnCount,
   waveSpawnTime,
+  MAX_UPGRADE_RANK,
+  UPGRADE_COSTS,
   xpForLevel,
 } from './sim.ts';
 
@@ -279,5 +281,43 @@ describe('chrono-blade pure simulation', () => {
     expect(upgraded?.upgrades.whetstone).toBe(1);
     const equipped = unlockOrEquipWeapon(upgraded!, 'twin-daggers');
     expect(equipped?.equippedWeapon).toBe('twin-daggers');
+  });
+
+  it('pays 0.75 shard per kill and 1 per second left on a win', () => {
+    const save = defaultMeta();
+    const run = createRunState(save);
+    run.stats.kills = 40;
+    run.level = 7;
+    run.stats.bossDmgPct = 1;
+    run.timeLeft = 30;
+    // 40 * 0.75 + 7 * 5 + 20 (boss share) + 15 (win) + 30 = 130 (1.4.0 paid 220)
+    expect(calculateRunShards(run, save, true)).toBe(130);
+    // A loss pays no win bonus and no time: 30 + 35 + 20 = 85
+    expect(calculateRunShards(run, save, false)).toBe(85);
+    // 3 kills stay at the floor of 8
+    const short = createRunState(save);
+    short.stats.kills = 3;
+    short.level = 1;
+    expect(calculateRunShards(short, save, false)).toBe(8);
+  });
+
+  it('prices camp upgrades so a first win buys about three rank-1 upgrades, not all five', () => {
+    expect(UPGRADE_COSTS).toEqual([40, 75, 120, 180, 260]);
+    expect(MAX_UPGRADE_RANK).toBe(5);
+    expect(purchaseCampUpgrade({ ...defaultMeta(), shards: 39 }, 'whetstone')).toBeNull();
+    expect(purchaseCampUpgrade({ ...defaultMeta(), shards: 40 }, 'whetstone')).toMatchObject({ shards: 0, upgrades: { whetstone: 1 } });
+  });
+
+  it('reports the pad gain as a number for localized floating text', () => {
+    const save = defaultMeta();
+    const run = createRunState(save);
+    run.gold = 200;
+    const forge = applyPadUpgrade(run, save, 'forge');
+    const anvil = applyPadUpgrade(run, save, 'anvil');
+    expect(forge).toMatchObject({ ok: true, gain: expect.any(Number) });
+    expect(anvil).toMatchObject({ ok: true, gain: expect.any(Number) });
+    expect(forge.gain).toBeGreaterThan(0);
+    expect(anvil.gain).toBeGreaterThan(0);
+    expect(forge).not.toHaveProperty('bonusText');
   });
 });

@@ -256,8 +256,8 @@ test.describe('Chrono Blade combat and waves', () => {
 
     await page.evaluate(() => {
       const scene = (window as BladeWindow).__gk!.playScene;
-      scene.heroX = 1580;
-      scene.heroY = 690;
+      scene.heroX = 1560;
+      scene.heroY = 830;
     });
     await expect.poll(async () => (await readBlade(page)).phase, stepBudget).toBe('blessing');
     await page.keyboard.press('1');
@@ -486,8 +486,8 @@ test.describe('Chrono Blade restarts after the boss', () => {
       // Enter the meadow shrine, then take the first card through the real input handler.
       await page.evaluate(() => {
         const scene = (window as BladeWindow).__gk!.playScene;
-        scene.heroX = 1580;
-        scene.heroY = 690;
+        scene.heroX = 1560;
+        scene.heroY = 830;
       });
       await expect.poll(async () => (await readBlade(page)).phase, stepBudget).toBe('blessing');
       await page.keyboard.press('1');
@@ -628,4 +628,49 @@ test.describe('Chrono Blade custom results', () => {
       expect((await readBlade(page)).meta.selectedLoop).toBe(outcome === 'victory' ? 2 : 1);
     });
   }
+});
+
+test.describe('portrait phones', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('a rotate prompt covers the game in portrait, pauses a live run, and goes away in landscape', async ({ page }) => {
+    const prompt = page.locator('#cb-rotate');
+    await page.addInitScript(() => localStorage.setItem('gk:lang', 'zh-TW'));
+    await page.goto('/chrono-blade/');
+    await page.waitForFunction(() => (window as BladeWindow).__gk?.activeScenes.includes('GKTitle'), undefined, stepBudget);
+    await expect(prompt).toBeVisible(stepBudget);
+    await expect(prompt).toHaveText('請將手機轉為橫向遊玩');
+
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(prompt).toBeHidden(stepBudget);
+    const canvas = page.locator('canvas');
+    const bounds = (await canvas.boundingBox())!;
+    await canvas.click({ position: { x: bounds.width / 2, y: bounds.height * 353 / 720 } });
+    await waitForOverworld(page);
+    await page.keyboard.down('KeyS');
+    await expect.poll(async () => (await readBlade(page)).gameplayPaused, stepBudget).toBe(false);
+    await page.keyboard.up('KeyS');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(prompt).toBeVisible(stepBudget);
+    await expect.poll(async () => (await readBlade(page)).gameplayPaused, stepBudget).toBe(true);
+    const timeLeft = await page.evaluate(() => (window as BladeWindow).__gk!.playScene.run.timeLeft);
+    await page.waitForTimeout(600);
+    expect(await page.evaluate(() => (window as BladeWindow).__gk!.playScene.run.timeLeft)).toBe(timeLeft);
+
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(prompt).toBeHidden(stepBudget);
+  });
+});
+
+test.describe('desktop', () => {
+  test.use({ viewport: { width: 720, height: 1280 } });
+
+  test('never shows the rotate prompt, even in a tall window', async ({ page }) => {
+    await page.goto('/chrono-blade/?lang=en');
+    await page.waitForFunction(() => (window as BladeWindow).__gk?.activeScenes.includes('GKTitle'), undefined, stepBudget);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.setViewportSize({ width: 720, height: 1280 });
+    await expect(page.locator('#cb-rotate')).toBeHidden();
+  });
 });

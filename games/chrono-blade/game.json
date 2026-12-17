@@ -1,13 +1,13 @@
 {
   "slug": "chrono-blade",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "title": {
     "en": "Chrono Blade",
     "zh-TW": "時光斬勇者"
   },
   "description": {
-    "en": "Slash against the ticking clock! Carve through monster hordes with sweeping Chrono-Blade cleaves, step onto glowing Village Forge pads to upgrade mid-sprint, draft game-changing Roguelike Blessings, and parry the Demon Lord's fireballs right back into his face!",
-    "zh-TW": "與倒數時鐘賽跑的極速斬擊動作 RPG！揮舞時光聖劍橫掃怪物群、踩過村莊發光鍛造陣零停頓秒強化、局內三選一 Roguelike 祝福，並用衝刺斬將魔王火球彈反轟暈討伐！"
+    "en": "Slash against a ticking clock! Monster waves pour in from every side: cut down 40 to break the Demon Gate's seal, draft Roguelike Blessings that stack up to rank 3, then reflect the Demon Lord's fireballs to shatter his armor. Every kill buys a second. Spend Chrono Shards at camp and push on to the next loop.",
+    "zh-TW": "與倒數時鐘賽跑的斬擊動作遊戲！怪物從四面八方一波波湧來：擊敗 40 隻打破魔王門封印，挑選最多可升到 3 階的 Roguelike 祝福，再彈反魔王的火球擊碎他的護甲。每擊敗一隻就多爭取一秒。回營地用時光碎片強化，挑戰下一個輪迴。"
   },
   "instructions": {
     "en": "Move with WASD, arrow keys, or the touch joystick. Auto-cleave nearby enemies. Press Space or Shift, click, or tap Dash to dash-cleave and reflect fireballs. The first move or dash starts the clock, which keeps ticking in the village while you use upgrade pads. Defeat monsters to open the Demon Gate. Each monster defeated adds 1 second. Break crystals for 3 seconds and land reflected hits on the boss for 2 seconds, up to 45 seconds on the clock. Choose a Blessing when offered.",
