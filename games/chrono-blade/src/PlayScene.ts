@@ -10,6 +10,7 @@ import {
   addRunTime,
   applyBossDamage,
   applyPadUpgrade,
+  blessingEffect,
   bossEntryTime,
   calculateRunShards,
   computeCleaveDamage,
@@ -20,6 +21,7 @@ import {
   gateQuotaForLoop,
   grantXpAndGold,
   padUpgradeCost,
+  rankUpBlessing,
   recordEnemyDefeat,
   rollBlessingChoices,
   sanitizeMeta,
@@ -27,6 +29,7 @@ import {
   waveSpawnCount,
   waveSpawnTime,
   type BlessingId,
+  type BossHitSource,
   type BossState,
   type MetaSave,
   type RunState,
@@ -187,6 +190,7 @@ export class PlayScene extends Phaser.Scene {
   private bossY = 230;
   private bossContainer?: Phaser.GameObjects.Container;
   private bossSprite?: Phaser.GameObjects.Image;
+  private bossArmorRing?: Phaser.GameObjects.Graphics;
   private bossShadow?: Phaser.GameObjects.Ellipse;
   private bossStaggerStars: Phaser.GameObjects.Image[] = [];
   private bossAiState: 'stalk' | 'chargeFan' | 'leapUp' | 'leapSlam' | 'staggered' = 'stalk';
@@ -214,6 +218,7 @@ export class PlayScene extends Phaser.Scene {
   private guideBox?: Phaser.GameObjects.Container;
   private blessingReturnPhase: 'overworld' | 'boss' = 'overworld';
   private blessingOverlay: Phaser.GameObjects.GameObject[] = [];
+  private pendingBlessingPicks = 0;
   private pauseOverlay: Phaser.GameObjects.GameObject[] = [];
   private isMobile = false;
   private lastMusicSig = '';
@@ -270,6 +275,7 @@ export class PlayScene extends Phaser.Scene {
     this.bossY = 230;
     this.bossContainer = undefined;
     this.bossSprite = undefined;
+    this.bossArmorRing = undefined;
     this.bossShadow = undefined;
     this.bossStaggerStars = [];
     this.bossAiState = 'stalk';
@@ -285,6 +291,7 @@ export class PlayScene extends Phaser.Scene {
     this.guideBox = undefined;
     this.blessingReturnPhase = 'overworld';
     this.blessingOverlay = [];
+    this.pendingBlessingPicks = 0;
     this.pauseOverlay = [];
     this.lastMusicSig = '';
 
@@ -304,6 +311,7 @@ export class PlayScene extends Phaser.Scene {
       if (this.pausedByUser && e.code === 'KeyR' && !e.repeat) this.kit.start();
       if (this.pausedByUser) return;
       if (this.run.phase === 'blessing') {
+        if (e.repeat) return;
         if (e.code === 'Digit1') this.pickBlessingIndex(0);
         else if (e.code === 'Digit2') this.pickBlessingIndex(1);
         else if (e.code === 'Digit3') this.pickBlessingIndex(2);
@@ -766,6 +774,7 @@ export class PlayScene extends Phaser.Scene {
     }
 
     this.updateOrbs(dt);
+    if (!this.runEnded && this.pendingBlessingPicks > 0) this.openBlessingDraft();
     this.syncMusic();
     this.updateHud();
   }
@@ -840,9 +849,10 @@ export class PlayScene extends Phaser.Scene {
     this.kit.audio.sfx('rush');
     this.executeCleave(this.heroAimAngle, true);
 
-    // Thunder Dash Blessing: call 3 lightning bolts along dash path!
-    if (this.run.blessings['thunder-dash']) {
-      for (let i = 1; i <= 3; i++) {
+    // Thunder Dash calls lightning bolts along the dash path.
+    const thunderDash = blessingEffect('thunder-dash', this.run.blessings['thunder-dash']);
+    if (thunderDash) {
+      for (let i = 1; i <= thunderDash.bolts; i++) {
         this.time.delayedCall(i * 55, () => {
           if (this.runEnded || this.pausedByUser) return;
           this.strikeLightning(this.heroX, this.heroY, Math.round(stats.atk * 1.2));
@@ -906,8 +916,10 @@ export class PlayScene extends Phaser.Scene {
   private executeCleave(aimAngle: number, isDash: boolean, isEcho = false): void {
     const stats = computeHeroStats(this.run, this.meta);
     if (!isEcho) this.swingCount += 1;
-    const isWhirlwind = !isEcho && Boolean(this.run.blessings.whirlwind) && this.swingCount % 2 === 0;
-    const range = stats.cleaveRange * (isDash ? 1.25 : isWhirlwind ? 1.28 : 1);
+    const whirlwind = blessingEffect('whirlwind', this.run.blessings.whirlwind);
+    const whirlwindBonus = !isEcho && this.swingCount % 2 === 0 ? (whirlwind?.rangeBonus ?? 0) : 0;
+    const isWhirlwind = whirlwindBonus > 0;
+    const range = stats.cleaveRange * (isDash ? 1.25 : 1 + whirlwindBonus / 100);
     const arcRad = Phaser.Math.DegToRad(isDash || isWhirlwind ? 360 : stats.cleaveArcDeg);
 
     // Animate articulated weapon swing!
@@ -923,7 +935,8 @@ export class PlayScene extends Phaser.Scene {
     this.drawSlashTrail(this.heroX, this.heroY, aimAngle, range, arcRad, isDash || isWhirlwind, isEcho);
 
     // Twin Echo Slash blessing fires a delayed spectral second cleave!
-    if (!isEcho && this.run.blessings['twin-echo']) {
+    const echo = blessingEffect('twin-echo', this.run.blessings['twin-echo']);
+    if (!isEcho && echo) {
       this.time.delayedCall(140, () => {
         if (!this.runEnded && !this.pausedByUser && this.run.phase !== 'blessing') {
           this.executeCleave(aimAngle, false, true);
@@ -941,16 +954,17 @@ export class PlayScene extends Phaser.Scene {
 
     const feverOn = this.run.feverTimer > 0;
     const isCrit = isDash || Math.random() < 0.16;
-    const echoMult = isEcho ? 0.55 : 1;
+    const echoMult = isEcho && echo ? echo.damage / 100 : 1;
 
     if (this.run.phase === 'overworld') {
       let hitAny = false;
+      const freeze = blessingEffect('chrono-freeze', this.run.blessings['chrono-freeze']);
       for (const e of this.enemies) {
         if (!e.alive || !inArc(e.x, e.y, 26)) continue;
         hitAny = true;
         const dmg = Math.max(1, Math.round(computeCleaveDamage(stats, { isDash, isCrit, feverActive: feverOn }) * echoMult));
         e.hp -= dmg;
-        if (this.run.blessings['chrono-freeze']) e.chillTimer = 1.6;
+        if (freeze) e.chillTimer = freeze.duration;
 
         // Knockback & white hit flash
         const ang = Phaser.Math.Angle.Between(this.heroX, this.heroY, e.x, e.y);
@@ -1002,13 +1016,11 @@ export class PlayScene extends Phaser.Scene {
         const staggered = this.bossState.staggerTimer > 0;
         const dmg = Math.max(
           1,
-          Math.round(computeCleaveDamage(stats, { isDash, isCrit, bossStaggered: staggered, feverActive: feverOn }) * echoMult),
+          Math.round(computeCleaveDamage(stats, { isDash, isCrit, feverActive: feverOn }) * echoMult),
         );
-        const staggerGain = isDash ? 14 : 5;
-        this.damageBoss(dmg, staggerGain, isCrit || staggered);
-        if (this.run.blessings['vampiric-edge'] && isCrit) {
-          this.run.hp = Math.min(this.run.maxHp, this.run.hp + Math.round(this.run.maxHp * 0.04));
-        }
+        this.damageBoss(dmg, isDash ? 'dash' : 'cleave', isCrit || staggered);
+        const vampiric = blessingEffect('vampiric-edge', this.run.blessings['vampiric-edge']);
+        if (vampiric && isCrit) this.healHeroByPercent(vampiric.critHeal);
       }
     }
   }
@@ -1053,7 +1065,7 @@ export class PlayScene extends Phaser.Scene {
       }
     } else if (this.run.phase === 'boss' && this.bossState && this.bossAiState !== 'leapUp') {
       if (Phaser.Math.Distance.Between(x, y, this.bossX, this.bossY) < 120) {
-        this.damageBoss(dmg, 10, true);
+        this.damageBoss(dmg, 'lightning', true);
       }
     }
   }
@@ -1067,9 +1079,8 @@ export class PlayScene extends Phaser.Scene {
     this.popFloatingText(e.x, e.y - 64, `+${KILL_TIME_BONUS}s`, '#42f5ff', 26, false);
     this.idleSinceKill = 0;
 
-    if (this.run.blessings['vampiric-edge']) {
-      this.run.hp = Math.min(this.run.maxHp, this.run.hp + Math.round(this.run.maxHp * 0.06));
-    }
+    const vampiric = blessingEffect('vampiric-edge', this.run.blessings['vampiric-edge']);
+    if (vampiric) this.healHeroByPercent(vampiric.killHeal);
 
     const stats = computeHeroStats(this.run, this.meta);
     if (addFever(this.run, isDash ? 18 : 12, stats.weapon)) {
@@ -1082,6 +1093,10 @@ export class PlayScene extends Phaser.Scene {
     this.fx.burst(e.x, e.y, { color: 0xffd95a, count: 10, speed: 240, lifespanMs: 320 });
     this.spawnOrb('gold', e.x, e.y, e.gold);
     this.spawnOrb('xp', e.x, e.y, e.xp);
+  }
+
+  private healHeroByPercent(percent: number): void {
+    this.run.hp = Math.min(this.run.maxHp, this.run.hp + Math.round(this.run.maxHp * percent / 100));
   }
 
   private breakProp(p: PropObj): void {
@@ -1151,7 +1166,7 @@ export class PlayScene extends Phaser.Scene {
               26,
               this.run.phase === 'boss',
             );
-            if (res.triggerBlessing) this.openBlessingDraft();
+            this.pendingBlessingPicks += res.draftLevels.length;
           }
         }
       }
@@ -1292,7 +1307,7 @@ export class PlayScene extends Phaser.Scene {
       this.shrineUsed = true;
       this.shrineObj?.setAlpha(0.35);
       this.kit.audio.sfx('newBest');
-      this.openBlessingDraft();
+      this.pendingBlessingPicks += 1;
       return;
     }
 
@@ -1317,11 +1332,12 @@ export class PlayScene extends Phaser.Scene {
     }
 
     // 4. Reactive Enemy AI (Slime hops, Goblin flanks, Bone Knight telegraphed lunges!)
+    const freeze = blessingEffect('chrono-freeze', this.run.blessings['chrono-freeze']);
     for (const e of this.enemies) {
       if (!e.alive) continue;
       e.chillTimer = Math.max(0, e.chillTimer - dt);
       e.hitCooldown = Math.max(0, e.hitCooldown - dt);
-      const speedMult = e.chillTimer > 0 ? 0.65 : 1;
+      const speedMult = e.chillTimer > 0 && freeze ? 1 - freeze.slow / 100 : 1;
       const dist = Phaser.Math.Distance.Between(e.x, e.y, this.heroX, this.heroY);
       const aggro = dist < 380 && !this.run.inVillage;
 
@@ -1411,12 +1427,19 @@ export class PlayScene extends Phaser.Scene {
 
   private openBlessingDraft(): void {
     const phase = this.run.phase;
+    if (this.pendingBlessingPicks === 0 || this.blessingOverlay.length > 0) return;
+    if (phase !== 'overworld' && phase !== 'boss' && phase !== 'blessing') return;
+    const choices = rollBlessingChoices(this.run);
+    if (choices.length === 0) {
+      this.pendingBlessingPicks = 0;
+      if (phase === 'blessing') this.run.phase = this.blessingReturnPhase;
+      return;
+    }
+    this.pendingBlessingPicks -= 1;
     if (phase === 'overworld' || phase === 'boss') this.blessingReturnPhase = phase;
     this.run.phase = 'blessing';
-    this.clearBlessingOverlay();
     const { width, height } = this.scale;
     const font = this.kit.theme.font;
-    const choices = rollBlessingChoices(this.run);
     this.blessingOverlay.push(this.add.rectangle(width / 2, height / 2, width, height, 0x0b0618, 0.72).setScrollFactor(0).setDepth(200));
     this.blessingOverlay.push(
       this.add
@@ -1434,7 +1457,7 @@ export class PlayScene extends Phaser.Scene {
     );
     this.blessingOverlay.push(
       this.add
-        .text(width / 2, 174, this.kit.t('blessingSub'), {
+        .text(width / 2, 174, this.kit.t(this.isMobile ? 'blessingSubTouch' : 'blessingSub'), {
           fontFamily: font,
           fontSize: '18px',
           fontStyle: 'bold',
@@ -1450,18 +1473,21 @@ export class PlayScene extends Phaser.Scene {
     const cardW = 280;
     const cardH = 330;
     const gap = 34;
-    const startX = width / 2 - (cardW + gap);
+    const startX = width / 2 - (choices.length - 1) * (cardW + gap) / 2;
 
     choices.forEach((id, idx) => {
       const cx = startX + idx * (cardW + gap);
       const cy = height / 2 + 40;
       const panel = drawFantasyPanel(this, cx, cy, cardW, cardH, { border: 0x42f5ff, depth: 202, scrollFactor: 0 });
       const icon = this.add.image(cx, cy - 82, `cb-bless-${id}`).setScale(0.75).setScrollFactor(0).setDepth(203);
-      const keyBadge = this.add
-        .text(cx, cy - 140, `[ ${idx + 1} ]`, { fontFamily: font, fontSize: '16px', fontStyle: 'bold', color: '#42f5ff' })
-        .setOrigin(0.5)
-        .setScrollFactor(0)
-        .setDepth(203);
+      if (!this.isMobile) {
+        const keyBadge = this.add
+          .text(cx, cy - 140, `[ ${idx + 1} ]`, { fontFamily: font, fontSize: '16px', fontStyle: 'bold', color: '#42f5ff' })
+          .setOrigin(0.5)
+          .setScrollFactor(0)
+          .setDepth(203);
+        this.blessingOverlay.push(keyBadge);
+      }
       const nameTxt = this.add
         .text(cx, cy + 4, this.kit.t(`blessing.${id}.name`), {
           fontFamily: font,
@@ -1475,8 +1501,20 @@ export class PlayScene extends Phaser.Scene {
         .setOrigin(0.5)
         .setScrollFactor(0)
         .setDepth(203);
+      const rank = (this.run.blessings[id] ?? 0) + 1;
+      const rankLabel = this.kit.t('blessingRank').replace('{rank}', String(rank));
+      const rankTxt = this.add
+        .text(cx, cy + 36, rankLabel, { fontFamily: font, fontSize: '17px', fontStyle: 'bold', color: '#ffd95a' })
+        .setOrigin(0.5)
+        .setScrollFactor(0)
+        .setDepth(203);
+      let description = this.kit.t(`blessing.${id}.desc`);
+      const effect = blessingEffect(id, rank)!;
+      for (const [key, value] of Object.entries(effect)) {
+        description = description.replace(`{${key}}`, String(value));
+      }
       const descTxt = this.add
-        .text(cx, cy + 68, this.kit.t(`blessing.${id}.desc`), {
+        .text(cx, cy + 91, description, {
           fontFamily: font,
           fontSize: '17px',
           color: '#e2e8f0',
@@ -1493,9 +1531,11 @@ export class PlayScene extends Phaser.Scene {
         .setDepth(205)
         .setInteractive({ useHandCursor: true });
       zone.setData('blessingId', id);
-      zone.on('pointerdown', () => this.applyBlessing(id));
+      zone.on('pointerdown', () => {
+        if (zone.active) this.applyBlessing(id);
+      });
 
-      this.blessingOverlay.push(panel, icon, keyBadge, nameTxt, descTxt, zone);
+      this.blessingOverlay.push(panel, icon, nameTxt, rankTxt, descTxt, zone);
     });
   }
 
@@ -1506,11 +1546,12 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private applyBlessing(id: BlessingId): void {
-    this.run.blessings[id] = (this.run.blessings[id] ?? 0) + 1;
+    if (this.run.phase !== 'blessing' || !rankUpBlessing(this.run, id)) return;
     this.kit.audio.sfx('newBest');
     this.clearBlessingOverlay();
-    this.run.phase = this.blessingReturnPhase;
-    this.popFloatingText(this.heroX, this.heroY - 58, this.kit.t(`blessing.${id}.name`), '#42f5ff', 26, this.run.phase === 'boss');
+    this.popFloatingText(this.heroX, this.heroY - 58, this.kit.t(`blessing.${id}.name`), '#42f5ff', 26, this.blessingReturnPhase === 'boss');
+    if (this.pendingBlessingPicks > 0) this.openBlessingDraft();
+    else this.run.phase = this.blessingReturnPhase;
   }
 
   private clearBlessingOverlay(): void {
@@ -1573,13 +1614,17 @@ export class PlayScene extends Phaser.Scene {
     this.bossY = 260;
     this.bossShadow = this.add.ellipse(0, 56, 110, 34, 0x18102b, 0.45);
     this.bossSprite = this.add.image(0, 0, `cb-boss-${this.run.biome}`).setScale(0.62);
+    this.bossArmorRing = this.add.graphics();
+    this.bossArmorRing.fillStyle(0x66caff, 0.10).fillCircle(0, 0, 58);
+    this.bossArmorRing.lineStyle(4, 0x8edaff, 0.92).strokeCircle(0, 0, 58);
+    this.bossArmorRing.lineStyle(2, 0xd6f5ff, 0.60).strokeCircle(0, 0, 64);
     this.bossStaggerStars = [];
     for (let i = 0; i < 3; i++) {
       const s = this.add.image(0, -68, 'cb-icon-star').setScale(0.6).setVisible(false);
       this.bossStaggerStars.push(s);
     }
     this.bossContainer = this.add
-      .container(this.bossX, this.bossY, [this.bossShadow, this.bossSprite, ...this.bossStaggerStars])
+      .container(this.bossX, this.bossY, [this.bossShadow, this.bossSprite, this.bossArmorRing, ...this.bossStaggerStars])
       .setScrollFactor(0)
       .setDepth(22);
 
@@ -1603,6 +1648,20 @@ export class PlayScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(107);
     this.bossHpBarGroup = this.add.container(0, 0, [panel, this.bossHpFill, this.bossStaggerFill, this.bossHpLabel]).setDepth(105);
+
+    const armorHint = this.add
+      .text(bx, by + 43, this.kit.t('bossArmorHint'), {
+        fontFamily: this.kit.theme.font,
+        fontSize: '20px',
+        fontStyle: 'bold',
+        color: '#fff6cf',
+        backgroundColor: '#18102b',
+        padding: { x: 12, y: 4 },
+      })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(108);
+    this.tweens.add({ targets: armorHint, alpha: 0, delay: 2500, duration: 350, onComplete: () => armorHint.destroy() });
   }
 
   private updateBossArena(dt: number): void {
@@ -1621,6 +1680,7 @@ export class PlayScene extends Phaser.Scene {
       });
       if (boss.staggerTimer === 0) {
         this.bossSprite.setScale(0.62, 0.62);
+        this.bossArmorRing?.setVisible(true);
         this.bossStaggerStars.forEach((s) => s.setVisible(false));
         this.bossAiState = 'stalk';
         this.bossAiTimer = 0.8;
@@ -1687,6 +1747,7 @@ export class PlayScene extends Phaser.Scene {
     this.bossX = Phaser.Math.Clamp(this.bossX, 116, this.scale.width - 116);
     this.bossY = Phaser.Math.Clamp(this.bossY, 198, this.scale.height - 96);
     this.bossContainer.setPosition(this.bossX, this.bossY);
+    this.bossArmorRing?.setY(this.bossSprite.y);
 
     // 2. Update Boss Fireballs & Parried Chrono Comets!
     for (let i = this.bossProjectiles.length - 1; i >= 0; i--) {
@@ -1707,8 +1768,7 @@ export class PlayScene extends Phaser.Scene {
           this.bossProjectiles.splice(i, 1);
           addRunTime(this.run, PARRY_TIME_BONUS);
           this.popFloatingText(fb.x, fb.y - 26, `+${PARRY_TIME_BONUS}s`, '#42f5ff', 26, true);
-          const staggerBonus = this.run.blessings['fireball-parry'] ? 68 : 45;
-          this.damageBoss(fb.dmg, staggerBonus, true);
+          this.damageBoss(fb.dmg, 'reflected-fireball', true);
         }
       } else if (Phaser.Math.Distance.Between(fb.x, fb.y, this.heroX, this.heroY) < 30 && this.invulnTimer <= 0) {
         fb.sprite.destroy();
@@ -1759,6 +1819,8 @@ export class PlayScene extends Phaser.Scene {
     fb.dmg = Math.round(stats.atk * 2.4);
     fb.sprite.setTexture('cb-fireball-parried').setScale(0.72);
     this.run.stats.parries += 1;
+    const vampiric = blessingEffect('vampiric-edge', this.run.blessings['vampiric-edge']);
+    if (vampiric) this.healHeroByPercent(vampiric.critHeal);
     addFever(this.run, 25, stats.weapon);
 
     this.hitStopTimer = 0.06;
@@ -1771,10 +1833,11 @@ export class PlayScene extends Phaser.Scene {
     this.tweens.add({ targets: ring, scale: 3.2, alpha: 0, duration: 240, onComplete: () => ring.destroy() });
   }
 
-  private damageBoss(dmg: number, staggerGain: number, isBig: boolean): void {
+  private damageBoss(dmg: number, hit: BossHitSource, isBig: boolean): void {
     const boss = this.bossState;
     if (!boss || boss.hp <= 0) return;
-    const res = applyBossDamage(boss, dmg, staggerGain);
+    const res = applyBossDamage(boss, dmg, hit, this.run.blessings['fireball-parry']);
+    if (res.damage === 0) return;
     this.run.stats.bossDmgPct = 1 - boss.hp / boss.maxHp;
 
     this.bossSprite?.setTintFill(0xffffff);
@@ -1784,9 +1847,10 @@ export class PlayScene extends Phaser.Scene {
     this.hitStopTimer = isBig ? 0.045 : 0.025;
     this.fx.shake(isBig ? 0.25 : 0.12);
     this.kit.audio.sfx(isBig ? 'shieldBreak' : 'click');
-    this.popFloatingText(this.bossX + (Math.random() - 0.5) * 40, this.bossY - 56, isBig ? `${dmg}!` : `${dmg}`, isBig ? '#ffd95a' : '#ffffff', isBig ? 30 : 22, true);
+    this.popFloatingText(this.bossX + (Math.random() - 0.5) * 40, this.bossY - 56, isBig ? `${res.damage}!` : `${res.damage}`, isBig ? '#ffd95a' : '#ffffff', isBig ? 30 : 22, true);
 
     if (res.newlyStaggered) {
+      this.bossArmorRing?.setVisible(false);
       this.kit.audio.sfx('newBest');
       this.subtleFlash(0xffd95a, 200, 0.16);
       this.popFloatingText(this.scale.width / 2, 184, this.kit.t('staggered'), '#ffd95a', 30, true);

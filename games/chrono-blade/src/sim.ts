@@ -78,6 +78,21 @@ export const BLESSING_IDS: readonly BlessingId[] = [
   'chrono-freeze',
 ];
 
+export const MAX_BLESSING_RANK = 3;
+const BLESSING_LEVELS = [2, 3, 5, 7, 9];
+const BLESSING_EFFECTS = {
+  whirlwind: [{ rangeBonus: 28 }, { rangeBonus: 38 }, { rangeBonus: 48 }],
+  'thunder-dash': [
+    { bolts: 3, cooldownReduction: 20 }, { bolts: 3, cooldownReduction: 25 }, { bolts: 3, cooldownReduction: 30 },
+  ],
+  'fireball-parry': [{ stagger: 68 }, { stagger: 78 }, { stagger: 88 }],
+  'vampiric-edge': [{ killHeal: 6, critHeal: 4 }, { killHeal: 8, critHeal: 5 }, { killHeal: 10, critHeal: 6 }],
+  'twin-echo': [{ damage: 55 }, { damage: 65 }, { damage: 75 }],
+  'chrono-freeze': [
+    { slow: 35, duration: 1.6, seconds: 2 }, { slow: 35, duration: 2, seconds: 3 }, { slow: 35, duration: 2.4, seconds: 4 },
+  ],
+} as const;
+
 export const UPGRADE_KEYS: readonly UpgradeKey[] = ['hourglass', 'whetstone', 'vitality', 'greed', 'swiftness'];
 export const UPGRADE_COSTS: readonly number[] = [25, 55, 100, 165, 250];
 export const MAX_UPGRADE_RANK = UPGRADE_COSTS.length;
@@ -93,7 +108,12 @@ export const CLOCK_MAX = 45;
 export const KILL_TIME_BONUS = 1;
 export const PARRY_TIME_BONUS = 2;
 export const CRYSTAL_TIME_BONUS = 3;
-export const BOSS_HP_MULT = 4.5;
+export const BOSS_HP_MULT = 3;
+export const BOSS_ARMOR_DAMAGE_MULT = 0.18;
+export const BOSS_STAGGER_DAMAGE_CAP = 0.30;
+const BOSS_STAGGER_DAMAGE_MULT = 2;
+const BOSS_STAGGER_BY_HIT = { cleave: 2, dash: 3, lightning: 2, 'reflected-fireball': 50 } as const;
+export type BossHitSource = keyof typeof BOSS_STAGGER_BY_HIT;
 export const BOSS_ENTRY_FLOOR = 20;
 const BOSS_ENTRY_BONUS = 8;
 
@@ -163,6 +183,7 @@ export interface BossState {
   atk: number;
   stagger: number;
   staggerTimer: number;
+  staggerDamageTaken: number;
   enraged: boolean;
 }
 
@@ -282,7 +303,8 @@ export function computeHeroStats(run: RunState, save: MetaSave): ComputedHeroSta
   const dmgReduction = Math.min(0.45, run.armorTier * 0.06);
 
   const speedMult = (1 + save.upgrades.swiftness * 0.08) * weapon.moveSpeedMult * (feverOn ? 1.35 : 1);
-  const dashCdMult = (1 - save.upgrades.swiftness * 0.08) * (run.blessings['thunder-dash'] ? 0.8 : 1);
+  const thunderDash = blessingEffect('thunder-dash', run.blessings['thunder-dash']);
+  const dashCdMult = (1 - save.upgrades.swiftness * 0.08) * (1 - (thunderDash?.cooldownReduction ?? 0) / 100);
   const cleaveRange = Math.round(weapon.cleaveRange * (feverOn ? 1.4 : 1));
   const swingInterval = Math.max(0.14, weapon.swingInterval * (feverOn ? 0.76 : 1));
 
@@ -302,13 +324,12 @@ export function computeHeroStats(run: RunState, save: MetaSave): ComputedHeroSta
 
 export function computeCleaveDamage(
   stats: ComputedHeroStats,
-  opts: { isDash?: boolean; isCrit?: boolean; bossStaggered?: boolean; feverActive?: boolean } = {},
+  opts: { isDash?: boolean; isCrit?: boolean; feverActive?: boolean } = {},
 ): number {
   let mult = 1;
   if (opts.isDash) mult *= 1.85;
   if (opts.isCrit) mult *= 1.45;
   if (opts.feverActive) mult *= 1.25;
-  if (opts.bossStaggered) mult *= 2.0;
   return Math.max(1, Math.round(stats.atk * mult));
 }
 
@@ -360,12 +381,13 @@ export function grantXpAndGold(
   save: MetaSave,
   xpRaw: number,
   goldRaw: number,
-): { levelsGained: number; triggerBlessing: boolean; timeBonus: number } {
+): { levelsGained: number; draftLevels: number[]; timeBonus: number } {
   const stats = computeHeroStats(run, save);
   run.gold += Math.round(goldRaw * stats.goldMult);
   run.xp += xpRaw;
   let levelsGained = 0;
-  let triggerBlessing = false;
+  const draftLevels: number[] = [];
+  const freezeSeconds = blessingEffect('chrono-freeze', run.blessings['chrono-freeze'])?.seconds ?? 0;
   let timeBonus = 0;
   while (run.xp >= run.xpNext) {
     run.xp -= run.xpNext;
@@ -375,18 +397,31 @@ export function grantXpAndGold(
     const nextStats = computeHeroStats(run, save);
     run.maxHp = nextStats.maxHp;
     run.hp = Math.min(run.maxHp, run.hp + Math.round(run.maxHp * 0.25));
-    if (run.level === 3 || run.level === 6) triggerBlessing = true;
-    if (run.blessings['chrono-freeze']) {
-      addRunTime(run, 2);
-      timeBonus += 2.0;
+    if (BLESSING_LEVELS.includes(run.level)) draftLevels.push(run.level);
+    if (freezeSeconds > 0) {
+      addRunTime(run, freezeSeconds);
+      timeBonus += freezeSeconds;
     }
   }
-  return { levelsGained, triggerBlessing, timeBonus };
+  return { levelsGained, draftLevels, timeBonus };
+}
+
+export function blessingEffect<Id extends BlessingId>(
+  id: Id,
+  rank = 0,
+): (typeof BLESSING_EFFECTS)[Id][number] | undefined {
+  return BLESSING_EFFECTS[id][rank - 1];
+}
+
+export function rankUpBlessing(run: RunState, id: BlessingId): boolean {
+  const rank = run.blessings[id] ?? 0;
+  if (rank >= MAX_BLESSING_RANK) return false;
+  run.blessings[id] = rank + 1;
+  return true;
 }
 
 export function rollBlessingChoices(run: RunState, rng: () => number = Math.random): BlessingId[] {
-  const pool = BLESSING_IDS.filter((id) => !run.blessings[id]);
-  const source = pool.length >= 3 ? [...pool] : [...BLESSING_IDS];
+  const source = BLESSING_IDS.filter((id) => (run.blessings[id] ?? 0) < MAX_BLESSING_RANK);
   const out: BlessingId[] = [];
   while (out.length < 3 && source.length > 0) {
     const idx = Math.floor(rng() * source.length);
@@ -399,21 +434,34 @@ export function createBossState(loop: number): BossState {
   const scale = Math.pow(1.45, Math.max(0, loop - 1));
   const maxHp = Math.round(Math.round(320 * scale) * BOSS_HP_MULT);
   const atk = Math.round(16 * Math.pow(1.25, Math.max(0, loop - 1)));
-  return { hp: maxHp, maxHp, atk, stagger: 0, staggerTimer: 0, enraged: false };
+  return { hp: maxHp, maxHp, atk, stagger: 0, staggerTimer: 0, staggerDamageTaken: 0, enraged: false };
 }
 
 export function applyBossDamage(
   boss: BossState,
   dmg: number,
-  staggerGain: number,
-): { defeated: boolean; newlyStaggered: boolean; newlyEnraged: boolean } {
-  boss.hp = Math.max(0, boss.hp - Math.max(1, Math.round(dmg)));
+  hit: BossHitSource,
+  parryRank = 0,
+): { damage: number; defeated: boolean; newlyStaggered: boolean; newlyEnraged: boolean } {
+  const staggered = boss.staggerTimer > 0;
+  const damageMult = staggered ? BOSS_STAGGER_DAMAGE_MULT : BOSS_ARMOR_DAMAGE_MULT;
+  const damageBudget = staggered
+    ? Math.max(0, Math.floor(boss.maxHp * BOSS_STAGGER_DAMAGE_CAP) - boss.staggerDamageTaken)
+    : boss.hp;
+  const damage = Math.min(boss.hp, damageBudget, Math.max(1, Math.round(dmg * damageMult)));
+  boss.hp -= damage;
+  if (staggered) boss.staggerDamageTaken += damage;
   let newlyStaggered = false;
-  if (boss.staggerTimer <= 0 && staggerGain > 0 && boss.hp > 0) {
+  if (!staggered && boss.hp > 0) {
+    const baseStagger = BOSS_STAGGER_BY_HIT[hit];
+    const staggerGain = hit === 'reflected-fireball'
+      ? Math.max(baseStagger, blessingEffect('fireball-parry', parryRank)?.stagger ?? 0)
+      : baseStagger;
     boss.stagger = Math.min(100, boss.stagger + staggerGain);
     if (boss.stagger >= 100) {
       boss.stagger = 0;
       boss.staggerTimer = 3.0;
+      boss.staggerDamageTaken = 0;
       newlyStaggered = true;
     }
   }
@@ -422,7 +470,7 @@ export function applyBossDamage(
     boss.enraged = true;
     newlyEnraged = true;
   }
-  return { defeated: boss.hp <= 0, newlyStaggered, newlyEnraged };
+  return { damage, defeated: boss.hp <= 0, newlyStaggered, newlyEnraged };
 }
 
 export function calculateRunShards(run: RunState, save: MetaSave, won: boolean): number {

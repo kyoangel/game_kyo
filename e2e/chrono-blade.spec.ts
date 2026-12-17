@@ -1,6 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import type Phaser from 'phaser';
-import { BLESSING_IDS, GATE_QUOTA, MAX_LIVE_ENEMIES, waveSpawnCount, waveSpawnTime, xpForLevel, type BlessingId, type BossState, type MetaSave, type RunState } from '../games/chrono-blade/src/sim.ts';
+import {
+  BLESSING_IDS, GATE_QUOTA, MAX_BLESSING_RANK, MAX_LIVE_ENEMIES, waveSpawnCount, waveSpawnTime, xpForLevel,
+  type BlessingId, type BossState, type MetaSave, type RunState,
+} from '../games/chrono-blade/src/sim.ts';
 import { exerciseHud } from './fixtures/chrono-controls.ts';
 import { slow } from './fixtures/slow.ts';
 
@@ -39,6 +42,8 @@ interface BladeScene {
   waveElapsed: number;
   waveIndex: number;
   waveMarker: Phaser.GameObjects.Graphics;
+  pendingBlessingPicks: number;
+  blessingOverlay: Phaser.GameObjects.GameObject[];
   time: Phaser.Time.Clock;
   swingCount: number;
   swingCooldown: number;
@@ -77,7 +82,9 @@ function waitForOverworld(page: Page, budget = stepBudget) {
 async function startBlade(page: Page, budget = stepBudget): Promise<void> {
   await page.goto('/chrono-blade/?lang=en');
   await page.waitForFunction(() => (window as BladeWindow).__gk?.activeScenes.includes('GKTitle'), undefined, budget);
-  await page.locator('canvas').click({ position: { x: 640, y: 353 } });
+  const canvas = page.locator('canvas');
+  const bounds = (await canvas.boundingBox())!;
+  await canvas.click({ position: { x: bounds.width / 2, y: bounds.height * 353 / 720 } });
   await waitForOverworld(page, budget);
 }
 
@@ -110,6 +117,7 @@ function readBlade(page: Page) {
       waveIndex: scene.waveIndex,
       waveElapsed: scene.waveElapsed,
       waveMarker: scene.waveMarker.visible,
+      pendingBlessingPicks: scene.pendingBlessingPicks,
       bossHp: scene.bossState?.hp ?? 0,
       dashCooldown: scene.dashCooldown,
       dashTimer: scene.dashTimer,
@@ -142,15 +150,18 @@ async function killPack(page: Page, openDraft: boolean): Promise<void> {
     scene.heroX = 1000;
     scene.heroY = 1120;
     for (const enemy of scene.enemies) scene.killEnemy(enemy, false);
-    if (draft) scene.openBlessingDraft();
+    if (draft) {
+      scene.pendingBlessingPicks += 1;
+      scene.openBlessingDraft();
+    }
   }, openDraft);
 }
 
 async function pickBlessings(page: Page, ids: readonly BlessingId[]): Promise<void> {
   for (const id of ids) {
-    await page.evaluate(({ id, all }) => {
+    await page.evaluate(({ id, all, rankCap }) => {
       const scene = (window as BladeWindow).__gk!.playScene;
-      const pool = all.filter((option) => !scene.run.blessings[option]);
+      const pool = all.filter((option) => (scene.run.blessings[option] ?? 0) < rankCap);
       // Fix the first card draw while leaving Phaser's subsequent random calls intact.
       const random = Math.random;
       const firstDraw = (pool.indexOf(id) + 0.5) / pool.length;
@@ -161,11 +172,12 @@ async function pickBlessings(page: Page, ids: readonly BlessingId[]): Promise<vo
           drewFirst = true;
           return firstDraw;
         };
+        scene.pendingBlessingPicks += 1;
         scene.openBlessingDraft();
       } finally {
         Math.random = random;
       }
-    }, { id, all: BLESSING_IDS });
+    }, { id, all: BLESSING_IDS, rankCap: MAX_BLESSING_RANK });
     await page.keyboard.press('1');
     await expect.poll(async () => (await readBlade(page)).blessings[id], stepBudget).toBe(1);
   }
@@ -202,6 +214,41 @@ async function stopAutoCleave(page: Page): Promise<void> {
 
 test.describe('Chrono Blade combat and waves', () => {
   test.use({ viewport: { width: 1280, height: 720 } });
+
+  test('XP bursts queue five separate picks and the shrine offers one more past level 9', async ({ page }) => {
+    await startBlade(page);
+    const firstBurst = xpForLevel(1) + xpForLevel(2) + xpForLevel(3);
+    const secondBurst = Array.from({ length: 7 }, (_, i) => xpForLevel(i + 4)).reduce((sum, xp) => sum + xp, 0);
+    await page.evaluate(({ first, second }) => {
+      const scene = (window as BladeWindow).__gk!.playScene;
+      scene.spawnOrb('xp', scene.heroX, scene.heroY, first);
+      scene.spawnOrb('xp', scene.heroX, scene.heroY, second);
+    }, { first: firstBurst, second: secondBurst });
+    await expect.poll(async () => (await readBlade(page)).phase, stepBudget).toBe('blessing');
+    expect(await readBlade(page)).toMatchObject({ level: 11, pendingBlessingPicks: 4, blessings: {} });
+
+    await page.keyboard.press('1');
+    await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit1', repeat: true })));
+    expect(await readBlade(page)).toMatchObject({ phase: 'blessing', pendingBlessingPicks: 3 });
+    for (let remaining = 2; remaining >= 0; remaining--) {
+      await page.keyboard.press('1');
+      expect(await readBlade(page)).toMatchObject({ phase: 'blessing', pendingBlessingPicks: remaining });
+    }
+    await page.keyboard.press('1');
+    expect(await readBlade(page)).toMatchObject({ phase: 'overworld', pendingBlessingPicks: 0 });
+
+    await page.evaluate(() => {
+      const scene = (window as BladeWindow).__gk!.playScene;
+      scene.heroX = 1580;
+      scene.heroY = 690;
+    });
+    await expect.poll(async () => (await readBlade(page)).phase, stepBudget).toBe('blessing');
+    await page.keyboard.press('1');
+    await waitSceneClock(page, 220);
+    const state = await readBlade(page);
+    expect(state).toMatchObject({ phase: 'overworld', pendingBlessingPicks: 0 });
+    expect(Object.values(state.blessings).reduce((total, rank) => total + rank, 0)).toBe(6);
+  });
 
   for (const draft of [true, false]) {
     test(`the first wave waits through ${draft ? 'a blessing draft' : 'a pause'} and defeated monsters stay gone`, async ({ page }) => {
@@ -358,11 +405,39 @@ test.describe('Chrono Blade combat and waves', () => {
 
     await expect.poll(async () => (await readBlade(page)).alive, stepBudget).toBe(enemyCount);
     const restarted = await readBlade(page);
-    expect(restarted).toMatchObject({ phase: 'overworld', gameplayPaused: false, kills: 0, meta: saved });
+    expect(restarted).toMatchObject({ phase: 'overworld', gameplayPaused: false, kills: 0, pendingBlessingPicks: 0, meta: saved });
     expect(restarted.blessings).toEqual({});
     const beforeCleave = await aimAtTarget(page, 'auto');
     await expect.poll(async () => (await readBlade(page)).enemyHp, stepBudget).toBeLessThan(beforeCleave.hp);
     expect(await page.evaluate((key) => localStorage.getItem(key), metaKey)).toBe(JSON.stringify(saved));
+  });
+});
+
+for (const touch of [false, true]) test.describe(`Chrono Blade ${touch ? 'touch' : 'desktop'} draft`, () => {
+  test.use({ viewport: touch ? { width: 844, height: 390 } : { width: 1280, height: 720 }, hasTouch: touch, isMobile: touch });
+
+  test('centers the only eligible card and skips the remaining pick when all blessings are maxed', async ({ page }) => {
+    await startBlade(page);
+    const deck = await page.evaluate(({ all, rankCap }) => {
+      const scene = (window as BladeWindow).__gk!.playScene;
+      for (const id of all) scene.run.blessings[id] = rankCap;
+      scene.run.blessings.whirlwind = rankCap - 1;
+      scene.pendingBlessingPicks = 2;
+      scene.openBlessingDraft();
+      const texts = scene.blessingOverlay.filter((object) => object.type === 'Text') as Phaser.GameObjects.Text[];
+      const cards = scene.blessingOverlay.filter((object) => object.type === 'Zone') as Phaser.GameObjects.Zone[];
+      return { labels: texts.map((text) => text.text), cards: cards.map(({ x, y }) => ({ x, y })) };
+    }, { all: BLESSING_IDS, rankCap: MAX_BLESSING_RANK });
+    const prompt = touch ? 'Tap a card' : 'Click a card or press its number';
+    expect(deck.labels).toEqual(expect.arrayContaining([prompt, 'Rank 3', expect.stringContaining('48% range')]));
+    expect(deck.labels.filter((label) => /^\[/.test(label))).toEqual(touch ? [] : ['[ 1 ]']);
+    expect(deck.cards).toEqual([{ x: 640, y: 400 }]);
+
+    const canvas = page.locator('canvas');
+    const bounds = (await canvas.boundingBox())!;
+    if (touch) await canvas.tap({ position: { x: bounds.width / 2, y: bounds.height * 400 / 720 } });
+    else await page.keyboard.press('1');
+    expect(await readBlade(page)).toMatchObject({ phase: 'overworld', pendingBlessingPicks: 0, blessings: { whirlwind: 3 } });
   });
 });
 
@@ -420,7 +495,7 @@ test.describe('Chrono Blade restarts after the boss', () => {
     });
   }
 
-  test('a level-up draft in the boss arena returns to the boss fight', async ({ page }) => {
+  test('queued level-up drafts in the boss arena return to the boss fight', async ({ page }) => {
     test.setTimeout(slow(12000));
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -428,18 +503,20 @@ test.describe('Chrono Blade restarts after the boss', () => {
     await enterBladeBoss(page);
     const bossHp = (await readBlade(page)).bossHp;
 
-    // Collect an orb through updateOrbs so the ordinary level-3 draft opens in the arena.
+    // One XP orb crosses both level-2 and level-3 draft milestones.
     await page.evaluate((xp) => {
       const scene = (window as BladeWindow).__gk!.playScene;
       scene.spawnOrb('xp', scene.heroX, scene.heroY, xp);
     }, xpForLevel(1) + xpForLevel(2));
     await expect.poll(async () => (await readBlade(page)).phase, stepBudget).toBe('blessing');
-    expect((await readBlade(page)).level).toBe(3);
+    expect(await readBlade(page)).toMatchObject({ level: 3, pendingBlessingPicks: 1 });
+    await page.keyboard.press('1');
+    expect(await readBlade(page)).toMatchObject({ phase: 'blessing', pendingBlessingPicks: 0 });
     await page.keyboard.press('1');
     await expect.poll(async () => (await readBlade(page)).phase, stepBudget).toBe('boss');
     const afterDraft = await readBlade(page);
     expect(afterDraft.bossHp).toBe(bossHp);
-    expect(Object.keys(afterDraft.blessings)).toHaveLength(1);
+    expect(Object.values(afterDraft.blessings).reduce((total, rank) => total + rank, 0)).toBe(2);
     expect(errors).toEqual([]);
   });
 });

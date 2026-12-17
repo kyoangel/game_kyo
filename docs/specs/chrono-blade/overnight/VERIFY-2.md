@@ -68,3 +68,11 @@ too short. At 1,440 HP (4.5x) it lasts 4.3–6.9 s against a Lv7 hero, because h
 level-3 and level-6 drafts). Min HP 82–93 of about 150, so the run is still easy. Round 3 (more draft levels) will raise both picks and hero
 power, so retune the boss (HP, phases, or a damage gate on parries) in that round. The arrival-frame shot is taken at the spawn tick, when the
 formation is still off-screen, so the on-screen claim rests on the per-frame metric, not a picture.
+
+## Live 1.2.0 (bundle index-B82iiTWk.js, 1280x720, playtest/live120.mjs = the live110 approach: unchanged bundle + `window.__live=` before `new at.Game(`, 1 match; shots playtest/live120/)
+| lang | Rush 12 s (hold W + dash) | Hunt (same run) | Boss | Result | Console |
+|---|---|---|---|---|---|
+| en | **PASS**: no boss, Gate 9/40, pushed back to y 293 | gate 40/40 at 48.3 s | 1,440 HP, won at 55.6 s, Lv7, 0 parries, 31.7 s left | **PASS**: GKGameOver | **PASS**: 0 |
+| zh-TW | **PASS**: no boss, 魔王門 10/40, y 292 | gate 40/40 at 48.0 s | 1,440 HP, won at 57.9 s, Lv7, 0 parries, 29.2 s left | **PASS**: GKGameOver | **PASS**: 0 |
+Live matches local 2b: about 56 s per run, a 7–10 s boss. Gate open and boss start fall on the same moment because the rush phase left the
+hero at the gate, so the 40th kill there sent it straight in.

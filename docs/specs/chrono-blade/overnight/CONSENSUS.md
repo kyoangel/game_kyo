@@ -56,3 +56,11 @@ The verifier showed loop 1 is 7–9 s of active play. 12 of the 17 monsters sit 
   3. 1.3.0 picks and ranks (plan-2-3.md).
   4. 1.4.0 results (plan-2-3.md, fixes the Space skip).
   5. 1.5.0 polish: zh-TW leftovers, touch draft text, shrine label, camp label, portrait rotate prompt, first-win shard flood.
+
+## Update 01:08: boss armor (round 3b, inside 1.3.0)
+The boss lasted 4–7 s even at 4.5x HP, because hero damage outscales boss HP (verify-2.md Round 2b). Lead proposal (Q-R4.md), agy agrees (r4-agy.md).
+Codex's round-2 view already put parry at the centre ("convert parries into boss time").
+- **Armor:** the boss takes 35% damage while armored and full damage x2 while staggered (the existing stagger window). Boss HP goes back to x3 (960 on loop 1).
+- **Stagger:** +50 per reflected fireball (Chrono Parry+ ranks keep their higher values), +10 per Dash-Cleave hit, so players who cannot parry still win, only slower (agy's guard).
+- **Readability:** a visible armor shield while armored and a one-line hint on boss entry: "Reflect fireballs to break his armor!" (en and zh-TW).
+- **Target:** a 15–25 s fight, with parries as the fastest way to win.

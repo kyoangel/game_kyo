@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BLESSING_IDS,
+  BOSS_ARMOR_DAMAGE_MULT,
   BOSS_ENTRY_FLOOR,
   BOSS_HP_MULT,
+  BOSS_STAGGER_DAMAGE_CAP,
   CLOCK_MAX,
   CRYSTAL_TIME_BONUS,
   KILL_TIME_BONUS,
   MAX_LIVE_ENEMIES,
+  MAX_BLESSING_RANK,
   PARRY_TIME_BONUS,
   WAVE_FIRST,
   WAVE_INTERVAL,
@@ -14,6 +18,7 @@ import {
   applyBossDamage,
   applyPadUpgrade,
   biomeForLoop,
+  blessingEffect,
   bossEntryTime,
   calculateRunShards,
   computeCleaveDamage,
@@ -25,12 +30,14 @@ import {
   getWeaponSpec,
   grantXpAndGold,
   purchaseCampUpgrade,
+  rankUpBlessing,
   recordEnemyDefeat,
   rollBlessingChoices,
   stepFever,
   unlockOrEquipWeapon,
   waveSpawnCount,
   waveSpawnTime,
+  xpForLevel,
 } from './sim.ts';
 
 describe('chrono-blade pure simulation', () => {
@@ -94,10 +101,10 @@ describe('chrono-blade pure simulation', () => {
     expect(biomeForLoop(3)).toBe('caldera');
     expect(biomeForLoop(4)).toBe('meadow');
 
-    expect(BOSS_HP_MULT).toBe(4.5);
-    expect(createBossState(1)).toMatchObject({ hp: 1440, maxHp: 1440, atk: 16 });
-    expect(createBossState(2)).toMatchObject({ hp: 2088, maxHp: 2088, atk: 20 });
-    expect(createBossState(3)).toMatchObject({ hp: 3029, maxHp: 3029, atk: 25 });
+    expect(BOSS_HP_MULT).toBe(3);
+    expect(createBossState(1)).toMatchObject({ hp: 960, maxHp: 960, atk: 16 });
+    expect(createBossState(2)).toMatchObject({ hp: 1392, maxHp: 1392, atk: 20 });
+    expect(createBossState(3)).toMatchObject({ hp: 2019, maxHp: 2019, atk: 25 });
   });
 
   it('triggers Fever Mode at 100 and boosts speed, cleave range, and damage', () => {
@@ -136,25 +143,127 @@ describe('chrono-blade pure simulation', () => {
     expect(after.maxHp).toBeGreaterThan(before.maxHp);
   });
 
-  it('triggers 3 distinct blessings on LV3 & LV6 and staggers/enrages boss on parries', () => {
+  it('reports every draft milestone in an XP burst and none after level 9', () => {
     const save = defaultMeta();
     const run = createRunState(save);
-    const lvlRes = grantXpAndGold(run, save, 90, 20);
-    expect(run.level).toBeGreaterThanOrEqual(3);
-    expect(lvlRes.triggerBlessing).toBe(true);
+    const burst = Array.from({ length: 8 }, (_, i) => xpForLevel(i + 1)).reduce((sum, xp) => sum + xp, 0);
+    expect(grantXpAndGold(run, save, burst, 20)).toMatchObject({ levelsGained: 8, draftLevels: [2, 3, 5, 7, 9] });
+    expect(run.level).toBe(9);
+    expect(grantXpAndGold(run, save, xpForLevel(9) + xpForLevel(10), 0).draftLevels).toEqual([]);
+    expect(run.level).toBe(11);
+  });
 
-    const picks = rollBlessingChoices(run, () => 0.1);
-    expect(picks).toHaveLength(3);
-    expect(new Set(picks).size).toBe(3);
+  it('draws distinct eligible blessings and shrinks the hand as ranks max out', () => {
+    const run = createRunState(defaultMeta());
+    run.blessings = { whirlwind: 3, 'thunder-dash': 1, 'fireball-parry': 2 };
+    expect(rollBlessingChoices(run, () => 0)).toEqual(['thunder-dash', 'fireball-parry', 'vampiric-edge']);
+    for (const id of BLESSING_IDS) run.blessings[id] = 3;
+    run.blessings['thunder-dash'] = 2;
+    run.blessings['fireball-parry'] = 1;
+    expect(rollBlessingChoices(run, () => 0)).toEqual(['thunder-dash', 'fireball-parry']);
+    run.blessings['thunder-dash'] = 3;
+    expect(rollBlessingChoices(run, () => 0)).toEqual(['fireball-parry']);
+    run.blessings['fireball-parry'] = 3;
+    expect(rollBlessingChoices(run, () => 0)).toEqual([]);
+  });
 
+  it('uses the approved blessing values and caps upgrades at rank 3', () => {
+    const save = defaultMeta();
+    const run = createRunState(save);
+    const baseCooldown = computeHeroStats(run, save).dashCooldown;
+    expect(MAX_BLESSING_RANK).toBe(3);
+    expect(blessingEffect('whirlwind', 0)).toBeUndefined();
+    for (const rank of [1, 2, 3]) {
+      expect(rankUpBlessing(run, 'thunder-dash')).toBe(true);
+      expect(run.blessings['thunder-dash']).toBe(rank);
+      expect(computeHeroStats(run, save).dashCooldown).toBeCloseTo(baseCooldown * (1 - (15 + rank * 5) / 100));
+    }
+    expect(rankUpBlessing(run, 'thunder-dash')).toBe(false);
+    expect(run.blessings['thunder-dash']).toBe(3);
+    expect(blessingEffect('whirlwind', 3)).toEqual({ rangeBonus: 48 });
+    expect(blessingEffect('thunder-dash', 3)).toEqual({ bolts: 3, cooldownReduction: 30 });
+    expect(blessingEffect('fireball-parry', 3)).toEqual({ stagger: 88 });
+    expect(blessingEffect('vampiric-edge', 3)).toEqual({ killHeal: 10, critHeal: 6 });
+    expect(blessingEffect('twin-echo', 3)).toEqual({ damage: 75 });
+    expect(blessingEffect('chrono-freeze', 3)).toEqual({ slow: 35, duration: 2.4, seconds: 4 });
+  });
+
+  it('adds rank-scaled Chrono Freeze time on level-up within the existing clock cap', () => {
+    const save = defaultMeta();
+    for (const rank of [1, 2, 3]) {
+      const run = createRunState(save);
+      run.blessings['chrono-freeze'] = rank;
+      expect(grantXpAndGold(run, save, xpForLevel(1), 0).timeBonus).toBe(rank + 1);
+      expect(run.timeLeft).toBe(30 + rank + 1);
+      run.timeLeft = CLOCK_MAX - 1;
+      grantXpAndGold(run, save, xpForLevel(2), 0);
+      expect(run.timeLeft).toBe(CLOCK_MAX);
+    }
+  });
+
+  it('reduces armored boss damage to 18% and doubles damage within the stagger budget', () => {
+    expect(BOSS_ARMOR_DAMAGE_MULT).toBe(0.18);
     const boss = createBossState(1);
-    const hit1 = applyBossDamage(boss, Math.ceil(boss.maxHp * 0.55), 55);
-    expect(hit1.newlyEnraged).toBe(true);
-    expect(hit1.newlyStaggered).toBe(false);
+    expect(applyBossDamage(boss, 100, 'cleave').damage).toBe(18);
+    expect(applyBossDamage(boss, 100, 'lightning').damage).toBe(18);
+    expect(applyBossDamage(boss, 1, 'dash').damage).toBe(1);
+    expect(boss.hp).toBe(boss.maxHp - 37);
+    boss.hp = 600;
+    boss.staggerTimer = 2;
+    expect(applyBossDamage(boss, 50, 'cleave').damage).toBe(100);
+    expect(applyBossDamage(boss, 30, 'reflected-fireball')).toMatchObject({ damage: 60, newlyEnraged: true });
+    expect(boss.staggerTimer).toBe(2);
+    expect(boss.stagger).toBe(7);
+    boss.staggerTimer = 0;
+    expect(applyBossDamage(boss, 100, 'dash').damage).toBe(18);
+  });
 
-    const hit2 = applyBossDamage(boss, 40, 55);
-    expect(hit2.newlyStaggered).toBe(true);
-    expect(boss.staggerTimer).toBe(3.0);
+  it('caps all damage sources at 30% of max HP per stagger and resets the budget on the next break', () => {
+    expect(BOSS_STAGGER_DAMAGE_CAP).toBe(0.30);
+    const boss = createBossState(2);
+    const attack = () => applyBossDamage(boss, 100, 'reflected-fireball');
+    attack();
+    expect(attack()).toMatchObject({ damage: 18, newlyStaggered: true });
+    expect(applyBossDamage(boss, 100, 'cleave').damage).toBe(200);
+    expect(applyBossDamage(boss, 100, 'dash').damage).toBe(200);
+    expect(applyBossDamage(boss, 100, 'lightning').damage).toBe(17); // floor(1392 × 0.30) = 417
+    expect(attack().damage).toBe(0);
+    expect(boss.hp).toBe(boss.maxHp - 36 - 417);
+    expect(boss.staggerTimer).toBe(3);
+
+    boss.staggerTimer = 0;
+    attack();
+    expect(attack().newlyStaggered).toBe(true);
+    expect(applyBossDamage(boss, 300, 'dash').damage).toBe(417);
+  });
+
+  it('breaks armor on the second base reflection and preserves higher Chrono Parry+ gains', () => {
+    const boss = createBossState(1);
+    expect(applyBossDamage(boss, 100, 'reflected-fireball').newlyStaggered).toBe(false);
+    expect(boss.stagger).toBe(50);
+    expect(applyBossDamage(boss, 100, 'reflected-fireball')).toMatchObject({ damage: 18, newlyStaggered: true });
+    expect(boss.stagger).toBe(0);
+    expect(boss.staggerTimer).toBe(3);
+
+    for (const [rank, expected] of [[1, 68], [2, 78], [3, 88]] as const) {
+      const rankedBoss = createBossState(1);
+      applyBossDamage(rankedBoss, 100, 'reflected-fireball', rank);
+      expect(rankedBoss.stagger).toBe(expected);
+    }
+  });
+
+  it('adds 3 stagger for Dash-Cleave and 2 for lightning or normal cleaves', () => {
+    const boss = createBossState(1);
+    expect(applyBossDamage(boss, 10, 'lightning').newlyStaggered).toBe(false);
+    expect(boss.stagger).toBe(2);
+    expect(applyBossDamage(boss, 10, 'cleave').newlyStaggered).toBe(false);
+    expect(boss.stagger).toBe(4);
+    for (let hit = 1; hit < 32; hit++) {
+      expect(applyBossDamage(boss, 10, 'dash').newlyStaggered).toBe(false);
+      expect(boss.stagger).toBe(4 + hit * 3);
+    }
+    expect(applyBossDamage(boss, 10, 'dash').newlyStaggered).toBe(true);
+    expect(boss.staggerTimer).toBe(3);
   });
 
   it('awards shards and unlocks camp upgrades & weapons', () => {
