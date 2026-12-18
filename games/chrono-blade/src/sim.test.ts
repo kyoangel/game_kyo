@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { TIERS } from './difficulty.ts';
 import {
   BLESSING_IDS,
-  BOSS_ARMOR_DAMAGE_MULT,
   BOSS_CLOCK_MAX,
   BOSS_HP_MULT,
   BOSS_STAGGER_DAMAGE_CAP,
   CLOCK_MAX,
   CRYSTAL_TIME_BONUS,
-  KILL_TIME_BONUS,
   MAX_LIVE_ENEMIES,
   MAX_BLESSING_RANK,
   PARRY_TIME_BONUS,
@@ -16,7 +15,7 @@ import {
   WAVE_EARLY_WARNING_TIME,
   addFever,
   addRunTime,
-  applyBossDamage,
+  applyBossDamage as resolveBossDamage,
   applyPadUpgrade,
   biomeForLoop,
   blessingEffect,
@@ -50,6 +49,14 @@ import {
   UPGRADE_COSTS,
   xpForLevel,
 } from './sim.ts';
+
+function applyBossDamage(...args: Parameters<typeof resolveBossDamage>) {
+  const result = resolveBossDamage(...args);
+  Object.assign(args[0], result.boss);
+  return result;
+}
+
+const beginnerArmoredDamage = Math.round(100 * TIERS.beginner.armorMult);
 
 describe('chrono-blade pure simulation', () => {
   it('starts waves at 10 seconds and adds one enemy every two waves', () => {
@@ -98,18 +105,17 @@ describe('chrono-blade pure simulation', () => {
     expect(waveSpawnCount(0, 19, fast)).toBe(3);
   });
 
-  it('adds five gate kills per loop up to 60', () => {
-    const loops = [1, 2, 3, 4, 5, 50];
-    expect(loops.map(gateQuotaForLoop)).toEqual([40, 45, 50, 55, 60, 60]);
+  it('adds five Beginner gate kills per loop up to 88', () => {
+    const loops = [1, 2, 3, 4, 5, 6, 50];
+    expect(loops.map((loop) => gateQuotaForLoop(loop))).toEqual([66, 71, 76, 81, 86, 88, 88]);
   });
 
   it('awards gate progress and one second for every monster defeat', () => {
     const run = createRunState(defaultMeta());
-    expect(KILL_TIME_BONUS).toBe(1);
     recordEnemyDefeat(run);
-    expect(run).toMatchObject({ timeLeft: 31, stats: { kills: 1 } });
+    expect(run).toMatchObject({ timeLeft: 36, stats: { kills: 1 } });
     recordEnemyDefeat(run);
-    expect(run).toMatchObject({ timeLeft: 32, stats: { kills: 2 } });
+    expect(run).toMatchObject({ timeLeft: 37, stats: { kills: 2 } });
   });
 
   it('awards two seconds for reflected hits and three for crystals up to 45 seconds', () => {
@@ -119,7 +125,7 @@ describe('chrono-blade pure simulation', () => {
     expect(CLOCK_MAX).toBe(45);
     addRunTime(run, PARRY_TIME_BONUS);
     addRunTime(run, CRYSTAL_TIME_BONUS);
-    expect(run.timeLeft).toBe(35);
+    expect(run.timeLeft).toBe(40);
     run.timeLeft = 44.5;
     recordEnemyDefeat(run);
     expect(run.timeLeft).toBe(45);
@@ -153,26 +159,26 @@ describe('chrono-blade pure simulation', () => {
     expect(computeHeroStats(run, save).moveSpeed).toBe(322);
   });
 
-  it('cycles 3 distinct biomes and preserves the loop-one boss', () => {
+  it('cycles 3 distinct biomes and uses Beginner stats for the loop-one boss', () => {
     expect(biomeForLoop(1)).toBe('meadow');
     expect(biomeForLoop(2)).toBe('tundra');
     expect(biomeForLoop(3)).toBe('caldera');
     expect(biomeForLoop(4)).toBe('meadow');
 
     expect(BOSS_HP_MULT).toBe(3);
-    expect(createBossState(1)).toMatchObject({ hp: 960, maxHp: 960, atk: 16 });
+    expect(createBossState(1)).toMatchObject({ hp: 960, maxHp: 960, atk: 19 });
   });
 
   // Attack/HP pairs for slime, goblin, knight (including wave elites), and boss.
   it.each([
-    { loop: 1, old: [[7, 22], [11, 42], [16, 78], [16, 960]], tuned: [[7, 22], [11, 42], [16, 78], [16, 960]] },
-    { loop: 2, old: [[9, 31], [13, 59], [20, 109], [20, 1392]], tuned: [[9, 33], [14, 63], [21, 117], [21, 1497]] },
-    { loop: 3, old: [[10, 43], [16, 82], [24, 153], [25, 2019]], tuned: [[11, 44], [18, 84], [26, 156], [27, 2034]] },
-    { loop: 4, old: [[13, 60], [20, 115], [29, 214], [31, 2928]], tuned: [[12, 47], [20, 90], [28, 168], [29, 2631]] },
-    { loop: 5, old: [[16, 85], [24, 161], [35, 300], [39, 4245]], tuned: [[14, 51], [22, 97], [31, 180], [32, 3225]] },
-    { loop: 6, old: [[19, 118], [30, 226], [43, 420], [49, 6153]], tuned: [[15, 54], [24, 103], [34, 191], [35, 3822]] },
-    { loop: 7, old: [[23, 166], [36, 316], [53, 587], [61, 8922]], tuned: [[16, 57], [26, 109], [37, 203], [38, 4416]] },
-    { loop: 8, old: [[28, 232], [44, 443], [64, 822], [76, 12936]], tuned: [[18, 61], [28, 116], [40, 215], [41, 5010]] },
+    { loop: 1, old: [[7, 22], [11, 42], [16, 78], [16, 960]], tuned: [[7, 22], [11, 42], [16, 78], [19, 960]] },
+    { loop: 2, old: [[9, 31], [13, 59], [20, 109], [20, 1392]], tuned: [[9, 33], [14, 63], [21, 117], [25, 1497]] },
+    { loop: 3, old: [[10, 43], [16, 82], [24, 153], [25, 2019]], tuned: [[11, 44], [18, 84], [26, 156], [32, 2034]] },
+    { loop: 4, old: [[13, 60], [20, 115], [29, 214], [31, 2928]], tuned: [[12, 47], [20, 90], [28, 168], [35, 2631]] },
+    { loop: 5, old: [[16, 85], [24, 161], [35, 300], [39, 4245]], tuned: [[14, 51], [22, 97], [31, 180], [38, 3225]] },
+    { loop: 6, old: [[19, 118], [30, 226], [43, 420], [49, 6153]], tuned: [[15, 54], [24, 103], [34, 191], [42, 3822]] },
+    { loop: 7, old: [[23, 166], [36, 316], [53, 587], [61, 8922]], tuned: [[16, 57], [26, 109], [37, 203], [46, 4416]] },
+    { loop: 8, old: [[28, 232], [44, 443], [64, 822], [76, 12936]], tuned: [[18, 61], [28, 116], [40, 215], [49, 5010]] },
   ])('uses the tuned attack and HP in loop $loop', ({ loop, old, tuned }) => {
     const kinds = ['slime', 'goblin', 'knight', 'boss'] as const;
     const actual = kinds.map((kind) => {
@@ -181,7 +187,7 @@ describe('chrono-blade pure simulation', () => {
     });
     expect(actual).toEqual(tuned);
     expect(createBossState(loop)).toMatchObject({ atk: tuned[3]![0], hp: tuned[3]![1], maxHp: tuned[3]![1] });
-    if (loop === 1) expect(actual).toEqual(old);
+    if (loop === 1) expect(actual.slice(0, 3)).toEqual(old.slice(0, 3));
     if (loop === 2 || loop === 3) {
       expect(actual.every(([atk, hp], i) => atk! >= old[i]![0]! && hp! > old[i]![1]!)).toBe(true);
     }
@@ -277,20 +283,19 @@ describe('chrono-blade pure simulation', () => {
       const run = createRunState(save);
       run.blessings['chrono-freeze'] = rank;
       expect(grantXpAndGold(run, save, xpForLevel(1), 0).timeBonus).toBe(rank + 1);
-      expect(run.timeLeft).toBe(30 + rank + 1);
+      expect(run.timeLeft).toBe(35 + rank + 1);
       run.timeLeft = CLOCK_MAX - 1;
       grantXpAndGold(run, save, xpForLevel(2), 0);
       expect(run.timeLeft).toBe(CLOCK_MAX);
     }
   });
 
-  it('reduces armored boss damage to 18% and doubles damage within the stagger budget', () => {
-    expect(BOSS_ARMOR_DAMAGE_MULT).toBe(0.18);
+  it('applies Beginner armor and doubles damage within the stagger budget', () => {
     const boss = createBossState(1);
-    expect(applyBossDamage(boss, 100, 'cleave').damage).toBe(18);
-    expect(applyBossDamage(boss, 100, 'lightning').damage).toBe(18);
+    expect(applyBossDamage(boss, 100, 'cleave').damage).toBe(beginnerArmoredDamage);
+    expect(applyBossDamage(boss, 100, 'lightning').damage).toBe(beginnerArmoredDamage);
     expect(applyBossDamage(boss, 1, 'dash').damage).toBe(1);
-    expect(boss.hp).toBe(boss.maxHp - 37);
+    expect(boss.hp).toBe(boss.maxHp - 2 * beginnerArmoredDamage - 1);
     boss.hp = 600;
     boss.staggerTimer = 2;
     expect(applyBossDamage(boss, 50, 'cleave').damage).toBe(100);
@@ -298,7 +303,7 @@ describe('chrono-blade pure simulation', () => {
     expect(boss.staggerTimer).toBe(2);
     expect(boss.stagger).toBe(7);
     boss.staggerTimer = 0;
-    expect(applyBossDamage(boss, 100, 'dash').damage).toBe(18);
+    expect(applyBossDamage(boss, 100, 'dash').damage).toBe(beginnerArmoredDamage);
   });
 
   it.each([
@@ -313,7 +318,7 @@ describe('chrono-blade pure simulation', () => {
     ['combined pressure below the cooldown floor', { sinceReflect: 20, timeLeft: 110, hpRatio: 1 }, 0.55, 1.35, 1.35],
   ])('scales boss difficulty %s', (_name, inputs, cooldown, meleeDamage, fireballSpeed) => {
     const result = bossDifficulty(inputs);
-    expect(result.armorMult).toBe(0.18);
+    expect(result.armorMult).toBe(TIERS.beginner.armorMult);
     expect(result.cooldownMult).toBeCloseTo(cooldown);
     expect(result.meleeDamageMult).toBeCloseTo(meleeDamage);
     expect(result.fireballSpeedMult).toBeCloseTo(fireballSpeed);
@@ -344,8 +349,8 @@ describe('chrono-blade pure simulation', () => {
     const save = defaultMeta();
     const run = createRunState(save);
     run.stats = { ...run.stats, kills: 31, parries: 3 };
-    expect(summarizeRun(run, save, 'defeat', 15).killsToGate).toBe(9);
-    run.stats.kills = 41;
+    expect(summarizeRun(run, save, 'defeat', 15).killsToGate).toBe(35);
+    run.stats.kills = 67;
     expect(summarizeRun(run, save, 'timeUp', 15).killsToGate).toBe(0);
     run.phase = 'boss';
     const boss = createBossState(1);
@@ -365,12 +370,12 @@ describe('chrono-blade pure simulation', () => {
     const damageCap = Math.floor(boss.maxHp * 0.30);
     const attack = () => applyBossDamage(boss, 100, 'reflected-fireball');
     attack();
-    expect(attack()).toMatchObject({ damage: 18, newlyStaggered: true });
+    expect(attack()).toMatchObject({ damage: beginnerArmoredDamage, newlyStaggered: true });
     expect(applyBossDamage(boss, 100, 'cleave').damage).toBe(200);
     expect(applyBossDamage(boss, 100, 'dash').damage).toBe(200);
     expect(applyBossDamage(boss, 100, 'lightning').damage).toBe(damageCap - 400);
     expect(attack().damage).toBe(0);
-    expect(boss.hp).toBe(boss.maxHp - 36 - damageCap);
+    expect(boss.hp).toBe(boss.maxHp - 2 * beginnerArmoredDamage - damageCap);
     expect(boss.staggerTimer).toBe(3);
 
     boss.staggerTimer = 0;
@@ -383,7 +388,7 @@ describe('chrono-blade pure simulation', () => {
     const boss = createBossState(1);
     expect(applyBossDamage(boss, 100, 'reflected-fireball').newlyStaggered).toBe(false);
     expect(boss.stagger).toBe(50);
-    expect(applyBossDamage(boss, 100, 'reflected-fireball')).toMatchObject({ damage: 18, newlyStaggered: true });
+    expect(applyBossDamage(boss, 100, 'reflected-fireball')).toMatchObject({ damage: beginnerArmoredDamage, newlyStaggered: true });
     expect(boss.stagger).toBe(0);
     expect(boss.staggerTimer).toBe(3);
 
@@ -414,7 +419,7 @@ describe('chrono-blade pure simulation', () => {
     run.stats.kills = 12;
     run.stats.bossDmgPct = 1;
     const earned = calculateRunShards(run, save, true);
-    expect(earned).toBeGreaterThanOrEqual(70);
+    expect(earned).toBe(57);
 
     save = { ...save, shards: 300 };
     const upgraded = purchaseCampUpgrade(save, 'whetstone');
@@ -423,17 +428,15 @@ describe('chrono-blade pure simulation', () => {
     expect(equipped?.equippedWeapon).toBe('twin-daggers');
   });
 
-  it('pays 0.75 shard per kill and 1 per second left on a win', () => {
+  it('caps credited kills at the quota and pays half a shard per second left on a win', () => {
     const save = defaultMeta();
     const run = createRunState(save);
-    run.stats.kills = 40;
+    run.stats.kills = 70;
     run.level = 7;
     run.stats.bossDmgPct = 1;
     run.timeLeft = 30;
-    // 40 * 0.75 + 7 * 5 + 20 (boss share) + 15 (win) + 30 = 130 (1.4.0 paid 220)
-    expect(calculateRunShards(run, save, true)).toBe(130);
-    // A loss pays no win bonus and no time: 30 + 35 + 20 = 85
-    expect(calculateRunShards(run, save, false)).toBe(85);
+    expect(calculateRunShards(run, save, true)).toBe(114);
+    expect(calculateRunShards(run, save, false)).toBe(89);
     // 3 kills stay at the floor of 8
     const short = createRunState(save);
     short.stats.kills = 3;

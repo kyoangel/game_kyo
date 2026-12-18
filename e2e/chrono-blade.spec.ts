@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type Phaser from 'phaser';
 import {
-  BLESSING_IDS, GATE_QUOTA, MAX_BLESSING_RANK, MAX_LIVE_ENEMIES, WAVE_EARLY_WARNING_TIME,
+  BLESSING_IDS, defaultMeta, gateQuotaForLoop, MAX_BLESSING_RANK, MAX_LIVE_ENEMIES, WAVE_EARLY_WARNING_TIME,
   waveKillRate, waveSpawnCount, waveSpawnTime, xpForLevel,
   type BlessingId, type BossState, type MetaSave, type RunState,
 } from '../games/chrono-blade/src/sim.ts';
@@ -37,9 +37,11 @@ interface BladeScene {
   game: Phaser.Game;
   kit: { start(): void; save: { setJSON(key: string, value: unknown): Promise<void> } };
   ready: boolean;
+  tierDebug: { tier: RunState['tier']; step: number; quota: number; minionAtkMult: number; effectiveMinionAtkMult: number };
   run: RunState;
   meta: MetaSave;
   enemies: Enemy[];
+  pads: { kind: 'forge' | 'anvil' | 'fountain'; x: number; y: number; costText: Phaser.GameObjects.Text; cooldown: number }[];
   cameras: Phaser.Cameras.Scene2D.CameraManager;
   gateQuota: number;
   waveElapsed: number;
@@ -63,6 +65,9 @@ interface BladeScene {
   bossAiTimer: number;
   activeSeconds: number;
   finishRun(reason: 'timeUp'): void;
+  updateBossArena(dt: number): void;
+  updateOverworld(dt: number): void;
+  fireBossFan(count: number): void;
   damageBoss(damage: number, hit: 'dash', isBig: boolean): void;
   killEnemy(enemy: Enemy, isDash: boolean): void;
   damageHero(damage: number): void;
@@ -102,6 +107,110 @@ async function startBlade(page: Page, budget = stepBudget, lang = 'en'): Promise
   await waitForOverworld(page, budget);
 }
 
+for (const touch of [false, true]) test.describe(`Chrono Blade Camp tier pills on ${touch ? 'touch' : 'desktop'}`, () => {
+  const viewport = touch ? { width: 844, height: 390 } : { width: 1280, height: 720 };
+  test.use({ viewport, hasTouch: touch, isMobile: touch });
+
+  test('selects unlocked tiers, saves only on Play, and shows the tier in the HUD', async ({ page }, testInfo) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    if (touch) await page.addInitScript(() => localStorage.setItem('gk:lang', 'zh-TW'));
+    await page.goto('/chrono-blade/');
+    await page.waitForFunction(() => (window as BladeWindow).__gk?.activeScenes.includes('GKTitle'));
+    const pressAt = async (x: number, y: number): Promise<void> => {
+      const canvas = (await page.locator('canvas').boundingBox())!;
+      const position = { x: canvas.x + x * canvas.width / 1280, y: canvas.y + y * canvas.height / 720 };
+      if (touch) await page.touchscreen.tap(position.x, position.y);
+      else await page.mouse.click(position.x, position.y);
+    };
+    await pressAt(640, 446);
+    const pills = () => page.evaluate(() => {
+      const camp = (window as BladeWindow).__gk!.playScene.game.scene.getScene('Camp');
+      const scale = camp.game.canvas.getBoundingClientRect().height / camp.scale.height;
+      return ['easy', 'beginner', 'normal', 'hard', 'demon'].flatMap((id) => {
+        const pill = camp.children.getByName(`cb-tier-${id}`) as Phaser.GameObjects.Container | null;
+        if (!pill) return [];
+        const hit = pill.list.find((child): child is Phaser.GameObjects.Zone => child.type === 'Zone')!;
+        const labels = pill.list.filter((child): child is Phaser.GameObjects.Text => child.type === 'Text');
+        return [{
+          id, selected: pill.getData('selected') as boolean, locked: pill.getData('locked') as boolean,
+          height: hit.height * scale, inBounds: labels.every((label) =>
+            Math.abs(label.x) + label.width / 2 <= hit.width / 2 && Math.abs(label.y) + label.height / 2 <= hit.height / 2 + 1),
+          labels: labels.map((label) => label.text).join(' '),
+        }];
+      });
+    });
+    await expect.poll(async () => (await pills()).length).toBe(5);
+    const selected = async () => (await pills()).find((pill) => pill.selected)?.id;
+    expect(await selected()).toBe('beginner');
+    expect((await pills()).every((pill) => pill.height >= 56 && pill.inBounds)).toBe(true);
+    expect((await pills()).filter((pill) => pill.locked).map((pill) => pill.id)).toEqual(['hard', 'demon']);
+    const hard = (await pills())[3]!;
+    if (touch) {
+      expect(hard.labels).toContain('必須彈反');
+      expect(hard.labels).toContain('🔒 通關普通難度');
+      expect((await pills()).map((pill) => pill.labels).join(' ')).not.toMatch(/[a-z]/i);
+    } else {
+      expect(hard.labels).toContain('Parry required');
+      expect(hard.labels).toContain('🔒 Win on Normal');
+    }
+    await pressAt(884, 557);
+    expect(await selected()).toBe('beginner');
+    if (!touch) {
+      await page.keyboard.press('ArrowLeft');
+      expect(await selected()).toBe('easy');
+      await page.keyboard.press('ArrowRight');
+      expect(await selected()).toBe('beginner');
+      await page.keyboard.press('3');
+      expect(await selected()).toBe('normal');
+      await page.keyboard.press('4');
+      await page.keyboard.press('ArrowRight');
+      expect(await selected()).toBe('normal');
+    }
+    await pressAt(640, 557);
+    await expect.poll(selected).toBe('normal');
+    expect(await page.evaluate((key) => localStorage.getItem(key), metaKey)).toBeNull();
+    await testInfo.attach('camp.png', { body: await page.screenshot(), contentType: 'image/png' });
+    if (touch) await pressAt(640, 656);
+    else await page.keyboard.press('r');
+    await waitForOverworld(page);
+    expect(await page.evaluate((key) => (JSON.parse(localStorage.getItem(key)!) as MetaSave).difficulty, metaKey)).toBe('normal');
+    const hud = await page.evaluate(() => {
+      const play = (window as BladeWindow).__gk!.playScene;
+      const label = play.game.scene.getScene('Play').children.getByName('cb-hud-tier') as Phaser.GameObjects.Text;
+      return { tierDebug: play.tierDebug, label: label.text };
+    });
+    expect(hud).toMatchObject({ tierDebug: { tier: 'normal', step: 0, quota: 92, minionAtkMult: 1.7, effectiveMinionAtkMult: 1 },
+      label: touch ? '普通' : 'Normal' });
+    expect(errors).toEqual([]);
+  });
+});
+
+test('Chrono Blade persists a counted loss streak across reloads and clamps the selected tier', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.addInitScript((key) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ difficulty: 'normal' }));
+  }, metaKey);
+  await startBlade(page, resultsBudget);
+  for (const step of [-1, -2, -2]) {
+    await page.evaluate(() => {
+      const play = (window as BladeWindow).__gk!.playScene;
+      play.activeSeconds = 15;
+      play.run.stats.kills = Math.ceil(play.gateQuota / 4);
+      play.finishRun('timeUp');
+    });
+    await waitForResultsAction(page);
+    expect(await page.evaluate((key) => (JSON.parse(localStorage.getItem(key)!) as MetaSave).ddaSteps, metaKey))
+      .toMatchObject({ normal: step, beginner: 0 });
+    await startBlade(page, resultsBudget);
+    expect(await page.evaluate(() => (window as BladeWindow).__gk!.playScene.tierDebug))
+      .toMatchObject({ tier: 'normal', step, quota: 92 });
+  }
+});
+
 function waitForResultsAction(page: Page) {
   return page.waitForFunction(() => {
     const gk = (window as BladeWindow).__gk;
@@ -131,6 +240,73 @@ async function enterBladeBoss(page: Page, budget = stepBudget): Promise<void> {
   await page.keyboard.press('1');
   await expect.poll(async () => (await readBlade(page)).phase, budget).toBe('boss');
 }
+
+test('Chrono Blade applies tuned fountain recovery and pad prices in the village', async ({ page }) => {
+  await page.addInitScript((key) => {
+    localStorage.setItem(key, JSON.stringify({ difficulty: 'normal' }));
+  }, metaKey);
+  await startBlade(page, resultsBudget, 'zh-TW');
+  const result = await page.evaluate(() => {
+    const play = (window as BladeWindow).__gk!.playScene;
+    const fountain = play.pads.find((pad) => pad.kind === 'fountain')!;
+    const forge = play.pads.find((pad) => pad.kind === 'forge')!;
+    const anvil = play.pads.find((pad) => pad.kind === 'anvil')!;
+    const prices = [forge.costText.text, anvil.costText.text];
+    play.run.hp = 20;
+    play.run.gold = 44;
+    const standOn = (pad: typeof fountain): void => {
+      play.heroX = pad.x;
+      play.heroY = pad.y;
+      for (let i = 0; i < 7; i++) play.updateOverworld(0.05);
+    };
+    standOn(fountain);
+    const healed = play.run.hp;
+    const cooldown = fountain.cooldown;
+    standOn(forge);
+    const beforePurchase = play.run.weaponTier;
+    play.run.gold = 45;
+    standOn(forge);
+    const labels = play.game.scene.getScene('Play').children.list
+      .filter((node): node is Phaser.GameObjects.Text => node.type === 'Text').map((node) => node.text);
+    return {
+      prices, healed, cooldown, labels, beforePurchase, gold: play.run.gold,
+      rank: play.run.weaponTier, nextPrice: forge.costText.text,
+    };
+  });
+  expect(result).toMatchObject({
+    prices: ['45 金幣', '40 金幣'], healed: 70, cooldown: 15, beforePurchase: 0, gold: 0, rank: 1, nextPrice: '95 金幣',
+  });
+  expect(result.labels).toContain('+50 生命');
+});
+
+test('Chrono Blade guarantees a fan on Hard even when the boss rolls consecutive leaps', async ({ page }) => {
+  await page.addInitScript((key) => {
+    localStorage.setItem(key, JSON.stringify({ difficulty: 'hard', clearedTiers: ['normal'] }));
+  }, metaKey);
+  await startBlade(page, resultsBudget, 'zh-TW');
+  await enterBladeBoss(page, resultsBudget);
+  const result = await page.evaluate(() => {
+    const play = (window as BladeWindow).__gk!.playScene;
+    const scene = play.game.scene.getScene('Play');
+    const notice = (scene.children.getByName('cb-boss-entry') as Phaser.GameObjects.Text).text;
+    const elapsed: number[] = [];
+    const random = Math.random;
+    const fireFan = play.fireBossFan;
+    let tick = 0;
+    try {
+      Math.random = () => 0.99;
+      play.fireBossFan = () => { elapsed.push(tick / 20); };
+      for (tick = 1; tick <= 220; tick++) play.updateBossArena(0.05);
+    } finally {
+      Math.random = random;
+      play.fireBossFan = fireFan;
+    }
+    return { elapsed, notice };
+  });
+  expect(result.notice).toContain('只有反彈火球能擊破護甲！');
+  expect(result.elapsed.length).toBeGreaterThanOrEqual(3);
+  result.elapsed.forEach((time, index) => expect(time - (result.elapsed[index - 1] ?? 0)).toBeLessThanOrEqual(3.500001));
+});
 
 function readBlade(page: Page) {
   return page.evaluate(() => {
@@ -355,7 +531,7 @@ test.describe('Chrono Blade combat and waves', () => {
       scene.waveElapsed = elapsed;
     }, waveSpawnTime(2));
     await expect.poll(async () => (await readBlade(page)).waveMarker, stepBudget).toBe(false);
-    expect(await readBlade(page)).toMatchObject({ phase: 'overworld', alive: MAX_LIVE_ENEMIES - 1, kills: GATE_QUOTA, waveIndex: 2 });
+    expect(await readBlade(page)).toMatchObject({ phase: 'overworld', alive: MAX_LIVE_ENEMIES - 1, kills: gateQuotaForLoop(1), waveIndex: 2 });
   });
 
   for (const blessings of [[], ['thunder-dash'], ['twin-echo'], ['thunder-dash', 'twin-echo']] as const) {
@@ -419,6 +595,7 @@ test.describe('Chrono Blade combat and waves', () => {
   test('pause-menu restart clears a drafted blessing and keeps the existing meta save', async ({ page }) => {
     test.setTimeout(slow(16000));
     const saved: MetaSave = {
+      ...defaultMeta(),
       shards: 137, unlockedWeapons: ['sunblade', 'twin-daggers'], equippedWeapon: 'sunblade',
       highestLoop: 2, selectedLoop: 2,
       upgrades: { hourglass: 1, whetstone: 1, vitality: 1, greed: 0, swiftness: 0 },
@@ -655,7 +832,7 @@ test.describe('Chrono Blade custom results', () => {
         };
       });
       expect(await state()).toMatchObject({ armed: false, restarts: 0, saves: 0 });
-      expect((await state()).labels).toEqual(expect.arrayContaining([title, '1:05', locale === 'en' ? 'Best Score' : '最高分']));
+      expect((await state()).labels).toEqual(expect.arrayContaining([title, '1:05', locale === 'en' ? 'Beginner' : '新手', locale === 'en' ? 'Best Score' : '最高分']));
 
       if (outcome === 'victory') {
         await page.keyboard.down('Space');
@@ -670,7 +847,9 @@ test.describe('Chrono Blade custom results', () => {
       await expect.poll(async () => (await state()).saves, resultsBudget).toBe(1);
       expect(await state()).toMatchObject({ armed: false, restarts: 0 });
       if (outcome === 'victory') {
-        const balance = await page.evaluate((key) => (JSON.parse(localStorage.getItem(key)!) as MetaSave).shards, metaKey);
+        const save = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!) as MetaSave, metaKey);
+        expect(save).toMatchObject({ ddaSteps: { beginner: 1 }, clearedTiers: ['beginner'] });
+        const balance = save.shards;
         expect(balance).toBeGreaterThanOrEqual(40);
         expect(balance).toBeLessThan(120);
         await expect.poll(async () => (await state()).labels, resultsBudget)
@@ -756,6 +935,9 @@ for (const touch of [false, true]) test.describe(`Chrono Blade ${touch ? 'mobile
       const [title, progress, nearMiss] = lang === 'en' ? screen.en : screen.zh;
       const lines = Object.fromEntries(results.lines.filter((line) => line.name).map((line) => [line.name, line]));
       expect(lines['cb-results-title']?.text).toBe(title);
+      expect(lines['cb-results-tier']?.text).toBe(lang === 'en' ? 'Beginner' : '新手');
+      expect(lines['cb-results-title']!.bottom).toBeLessThan(lines['cb-results-tier']!.top);
+      expect(lines['cb-results-tier']!.bottom).toBeLessThan(Math.min(...results.lines.filter((line) => !line.name).map((line) => line.top)));
       expect(lines['cb-results-progress']?.text).toBe(progress);
       expect(lines['cb-results-near-miss']?.text).toBe(nearMiss);
       if (nearMiss) expect(lines['cb-results-near-miss']?.color).toBe('#ffd95a');

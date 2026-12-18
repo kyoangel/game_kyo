@@ -2,6 +2,7 @@ import type Phaser from 'phaser';
 import { getKit, type ResultsContext } from '@gf/game-kit';
 import { LAST_RUN_KEY, META_KEY } from './PlayScene.ts';
 import { formatRunTime, formatSkillLine, lossProgress, nextCampUnlock, saveRunRewards } from './results-state.ts';
+import { DEFAULT_TIER } from './difficulty.ts';
 import type { RunSummary } from './sim.ts';
 import { addFantasyButton, drawFantasyPanel } from './ui.ts';
 
@@ -22,7 +23,7 @@ export function chronoBladeResults(scene: Phaser.Scene, ctx: ResultsContext): vo
 
   const headingKey = summary?.reason === 'victory' ? 'victory' : summary?.reason === 'defeat' ? 'defeated' : 'timeUp';
   scene.add
-    .text(cx, cy - 172, kit.t(headingKey), {
+    .text(cx, cy - 196, kit.t(headingKey), {
       fontFamily: font,
       fontSize: '36px',
       fontStyle: 'bold',
@@ -33,6 +34,11 @@ export function chronoBladeResults(scene: Phaser.Scene, ctx: ResultsContext): vo
     .setName('cb-results-title')
     .setOrigin(0.5)
     .setDepth(12);
+
+  drawFantasyPanel(scene, cx, cy - 153, 156, 28, { border: accent, depth: 11 });
+  scene.add.text(cx, cy - 153, kit.t(`tier.${summary?.tier ?? DEFAULT_TIER}`), {
+    fontFamily: font, fontSize: '16px', fontStyle: 'bold', color: '#fff6cf',
+  }).setName('cb-results-tier').setOrigin(0.5).setDepth(12);
 
   const rows: Array<[string, string, string]> = [
     ['statElapsed', formatRunTime(summary?.activeSeconds ?? 0), '#ffffff'],

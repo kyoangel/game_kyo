@@ -42,12 +42,12 @@ describe('Chrono Blade results', () => {
       throw new Error('second save key failed');
     });
 
-    const saved = await saveRunRewards({ won: true, loop: 2, shardsEarned: 25 }, read, write);
+    const saved = await saveRunRewards({ won: true, loop: 2, shardsEarned: 25, tier: 'normal', reason: 'victory', activeSeconds: 50, kills: 98, quota: 98, reachedBoss: true, hpRatio: 0.5 }, read, write);
 
     expect(read).toHaveBeenCalledTimes(1);
     expect(write).toHaveBeenCalledTimes(2);
     expect(write.mock.calls[0]![0]).toBe(write.mock.calls[1]![0]);
-    expect(stored).toMatchObject({ shards: 65, highestLoop: 4, selectedLoop: 3 });
+    expect(stored).toMatchObject({ shards: 65, highestLoop: 4, selectedLoop: 3, difficulty: 'normal', clearedTiers: ['normal'], ddaSteps: { normal: 1, beginner: 0 } });
     expect(saved).toBe(stored);
     expect(nextCampUnlock(saved)).toEqual({ nameKey: 'weapon.twin-daggers.name', shardsToGo: 55 });
   });
@@ -78,8 +78,8 @@ describe('Chrono Blade results', () => {
     const read = vi.fn(async () => ({ ...defaultMeta(), highestLoop: 3, selectedLoop: 2 }));
     const write = vi.fn(async (_next: MetaSave) => { throw new Error('save failed'); });
 
-    await expect(saveRunRewards({ won: false, loop: 2, shardsEarned: 8 }, read, write)).rejects.toThrow('save failed');
+    await expect(saveRunRewards({ won: false, loop: 2, shardsEarned: 8, tier: 'beginner', reason: 'defeat', activeSeconds: 15, kills: 18, quota: 71, reachedBoss: false, hpRatio: 0 }, read, write)).rejects.toThrow('save failed');
     expect(write).toHaveBeenCalledTimes(2);
-    expect(write).toHaveBeenLastCalledWith(expect.objectContaining({ shards: 8, highestLoop: 3, selectedLoop: 2 }));
+    expect(write).toHaveBeenLastCalledWith(expect.objectContaining({ shards: 8, highestLoop: 3, selectedLoop: 2, ddaSteps: { ...defaultMeta().ddaSteps, beginner: -1 } }));
   });
 });

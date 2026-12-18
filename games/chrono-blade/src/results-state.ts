@@ -1,3 +1,4 @@
+import { nextDdaStep } from './difficulty.ts';
 import { sanitizeMeta, UPGRADE_COSTS, UPGRADE_KEYS, WEAPONS, type MetaSave, type RunSummary } from './sim.ts';
 
 export function formatRunTime(activeSeconds: number): string {
@@ -41,7 +42,7 @@ export function nextCampUnlock(meta: MetaSave): { nameKey: string; shardsToGo: n
 }
 
 export async function saveRunRewards(
-  summary: Pick<RunSummary, 'won' | 'loop' | 'shardsEarned'>,
+  summary: Pick<RunSummary, 'won' | 'loop' | 'shardsEarned' | 'tier' | 'reason' | 'activeSeconds' | 'kills' | 'quota' | 'reachedBoss' | 'hpRatio'>,
   read: () => Promise<unknown>,
   write: (next: MetaSave) => Promise<void>,
 ): Promise<MetaSave> {
@@ -52,6 +53,11 @@ export async function saveRunRewards(
       const nextLoop = summary.loop + 1;
       snapshot = {
         ...meta,
+        difficulty: summary.tier,
+        ddaSteps: { ...meta.ddaSteps, [summary.tier]: nextDdaStep(meta.ddaSteps[summary.tier], summary) },
+        clearedTiers: summary.won && !meta.clearedTiers.includes(summary.tier)
+          ? [...meta.clearedTiers, summary.tier]
+          : meta.clearedTiers,
         shards: meta.shards + summary.shardsEarned,
         highestLoop: summary.won ? Math.max(meta.highestLoop, nextLoop) : meta.highestLoop,
         selectedLoop: summary.won ? nextLoop : meta.selectedLoop,

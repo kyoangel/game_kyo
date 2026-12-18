@@ -1,3 +1,5 @@
+import { clampDdaStep, ddaMultipliers, DEFAULT_TIER, defaultDdaSteps, isTierId, isTierUnlocked, minionAttackMultiplier, sanitizeDdaSteps, TIERS, type TierId } from './difficulty.ts';
+
 export type BiomeId = 'meadow' | 'tundra' | 'caldera';
 export type EnemyKind = 'slime' | 'goblin' | 'knight';
 export type WeaponId = 'sunblade' | 'twin-daggers' | 'crimson-greatsword';
@@ -99,9 +101,6 @@ export const UPGRADE_KEYS: readonly UpgradeKey[] = ['hourglass', 'whetstone', 'v
 export const UPGRADE_COSTS: readonly number[] = [40, 75, 120, 180, 260];
 export const MAX_UPGRADE_RANK = UPGRADE_COSTS.length;
 
-export const GATE_QUOTA = 40;
-const GATE_QUOTA_PER_LOOP = 5;
-const MAX_GATE_QUOTA = 60;
 export const WAVE_FIRST = 10;
 export const WAVE_INTERVAL = 9;
 export const WAVE_WARNING_TIME = 1.5;
@@ -113,11 +112,9 @@ const WAVE_KILLS_PER_SECOND_PER_BONUS = 0.6;
 const WAVE_MAX_BONUS = 4;
 export const MAX_LIVE_ENEMIES = 22;
 export const CLOCK_MAX = 45;
-export const KILL_TIME_BONUS = 1;
 export const PARRY_TIME_BONUS = 2;
 export const CRYSTAL_TIME_BONUS = 3;
 export const BOSS_HP_MULT = 3;
-export const BOSS_ARMOR_DAMAGE_MULT = 0.18;
 const NO_REFLECT_DELAY = 8;
 const NO_REFLECT_RAMP = 10;
 const NO_REFLECT_COOLDOWN_MULT = 0.75;
@@ -127,9 +124,6 @@ const TIME_SURPLUS_COOLDOWN_SCALE = 200;
 const TIME_SURPLUS_COOLDOWN_FLOOR = 0.65;
 const TIME_SURPLUS_FIREBALL_SPEED_SCALE = 140;
 const TIME_SURPLUS_FIREBALL_SPEED_CAP = 0.35;
-const HP_MERCY_THRESHOLD = 0.35;
-const HP_MERCY_COOLDOWN_MULT = 1.35;
-const HP_MERCY_MELEE_DAMAGE_MULT = 0.8;
 const BOSS_COOLDOWN_MIN = 0.55;
 const BOSS_COOLDOWN_MAX = 1.4;
 export const BOSS_STAGGER_DAMAGE_CAP = 0.30;
@@ -157,6 +151,9 @@ export const ANVIL_COSTS: readonly number[] = [16, 34, 64, 110];
 export const ANVIL_HP_BONUS: readonly number[] = [22, 32, 45, 65];
 
 export interface MetaSave {
+  difficulty: TierId;
+  ddaSteps: Record<TierId, number>;
+  clearedTiers: TierId[];
   shards: number;
   unlockedWeapons: WeaponId[];
   equippedWeapon: WeaponId;
@@ -166,6 +163,10 @@ export interface MetaSave {
 }
 
 export interface RunSummary {
+  tier: TierId;
+  quota: number;
+  reachedBoss: boolean;
+  hpRatio: number;
   won: boolean;
   reason: 'victory' | 'defeat' | 'timeUp';
   loop: number;
@@ -184,6 +185,8 @@ export interface RunSummary {
 }
 
 export interface RunState {
+  tier: TierId;
+  step: number;
   phase: 'overworld' | 'blessing' | 'bossPrep' | 'boss' | 'victory' | 'defeat';
   bossPrep: BossPrep | null;
   loop: number;
@@ -233,10 +236,15 @@ export interface BossState {
   staggerTimer: number;
   staggerDamageTaken: number;
   enraged: boolean;
+  nextLockLine: number;
+  lockArmed: boolean;
 }
 
 export function defaultMeta(): MetaSave {
   return {
+    difficulty: DEFAULT_TIER,
+    ddaSteps: defaultDdaSteps(),
+    clearedTiers: [],
     shards: 0,
     unlockedWeapons: ['sunblade'],
     equippedWeapon: 'sunblade',
@@ -264,7 +272,14 @@ export function sanitizeMeta(raw: unknown): MetaSave {
       upgrades[k] = Math.max(0, Math.min(MAX_UPGRADE_RANK, Math.floor(v)));
     }
   }
+  const clearedTiers = Array.isArray(r.clearedTiers) ? [...new Set(r.clearedTiers.filter(isTierId))] : [];
+  const difficulty = isTierId(r.difficulty) && isTierUnlocked(r.difficulty, clearedTiers)
+    ? r.difficulty
+    : DEFAULT_TIER;
   return {
+    difficulty,
+    ddaSteps: sanitizeDdaSteps(r.ddaSteps),
+    clearedTiers,
     shards: Math.max(0, Math.floor(Number(r.shards) || 0)),
     unlockedWeapons: unlocked,
     equippedWeapon: equipped,
@@ -283,8 +298,9 @@ export function biomeForLoop(loop: number): BiomeId {
   return biomes[(Math.max(1, Math.floor(loop)) - 1) % biomes.length]!;
 }
 
-export function gateQuotaForLoop(loop: number): number {
-  return Math.min(MAX_GATE_QUOTA, GATE_QUOTA + Math.max(0, Math.floor(loop) - 1) * GATE_QUOTA_PER_LOOP);
+export function gateQuotaForLoop(loop: number, tier = DEFAULT_TIER): number {
+  const { first, perLoop, cap } = TIERS[tier].gate;
+  return Math.min(cap, first + Math.max(0, Math.floor(loop) - 1) * perLoop);
 }
 
 export function waveSpawnTime(waveIndex: number): number {
@@ -310,9 +326,24 @@ export function nextWaveDueAt(elapsed: number, scheduledAt: number, liveEnemies:
     : scheduledAt;
 }
 
-export function waveSpawnCount(waveIndex: number, liveEnemies: number, killRate = 0): number {
-  const waveSize = 5 + Math.floor(waveIndex / 2) + waveKillBonus(killRate);
+export function waveSpawnCount(waveIndex: number, liveEnemies: number, killRate = 0, tier = DEFAULT_TIER, step = 0): number {
+  const baseSize = 5 + Math.floor(waveIndex / 2) + waveKillBonus(killRate);
+  const waveSize = Math.round(baseSize * TIERS[tier].waveSizeMult * ddaMultipliers(step).wave);
   return Math.min(waveSize, Math.max(0, MAX_LIVE_ENEMIES - liveEnemies));
+}
+
+// Carry fractional knights across waves so small waves still honor the share modifier.
+export function waveEnemyKinds(waveIndex: number, count: number, tier: TierId, knightCarry: number) {
+  const baselineKnights = waveIndex >= 2 ? Math.floor((count + 2) / 4) : 0;
+  const budget = baselineKnights * TIERS[tier].knightShareMult + knightCarry;
+  const knights = Math.floor(budget);
+  const kinds = Array.from({ length: count }, (_, i): EnemyKind => {
+    const knight = knights === baselineKnights
+      ? knights > 0 && i % 4 === 1
+      : Math.floor((i + 2) * knights / count) > Math.floor((i + 1) * knights / count);
+    return knight ? 'knight' : i % 2 === 0 ? 'slime' : 'goblin';
+  });
+  return { kinds, knightCarry: budget - knights };
 }
 
 export function xpForLevel(level: number): number {
@@ -323,11 +354,13 @@ export function createRunState(save: MetaSave): RunState {
   const loop = Math.max(1, save.selectedLoop);
   const startMaxHp = 100 + save.upgrades.vitality * 20;
   return {
+    tier: save.difficulty,
+    step: clampDdaStep(save.ddaSteps[save.difficulty]),
     phase: 'overworld',
     bossPrep: null,
     loop,
     biome: biomeForLoop(loop),
-    timeLeft: Math.min(CLOCK_MAX, 30 + save.upgrades.hourglass * 3),
+    timeLeft: Math.min(CLOCK_MAX, TIERS[save.difficulty].startClock + save.upgrades.hourglass * 3),
     inVillage: false,
     level: 1,
     xp: 0,
@@ -367,7 +400,7 @@ export function bossClockOnEntry(left: number): { base: number; left: number; to
 
 export function recordEnemyDefeat(run: RunState): void {
   run.stats.kills += 1;
-  addRunTime(run, KILL_TIME_BONUS);
+  addRunTime(run, TIERS[run.tier].killBonus);
 }
 
 export function computeHeroStats(run: RunState, save: MetaSave): ComputedHeroStats {
@@ -435,14 +468,30 @@ export function stepFever(run: RunState, dt: number, idleSec: number): void {
   }
 }
 
-export function padUpgradeCost(kind: 'forge' | 'anvil', currentTier: number): number | null {
+export function fountainRecovery(run: Pick<RunState, 'tier' | 'hp' | 'maxHp'>) {
+  const { fountainHealPct, fountainCooldown } = TIERS[run.tier];
+  return {
+    healed: Math.min(run.maxHp - run.hp, Math.round(run.maxHp * fountainHealPct / 100)),
+    cooldown: fountainCooldown,
+    fullHeal: fountainHealPct === 100,
+  };
+}
+
+export function padUpgradeCost(kind: 'forge' | 'anvil', rank: number, tier: TierId): number | null {
   const table = kind === 'forge' ? FORGE_COSTS : ANVIL_COSTS;
-  return currentTier >= table.length ? null : table[currentTier]!;
+  const baseCost = table[rank];
+  return baseCost === undefined ? null : Math.round(baseCost * TIERS[tier].padCostMult);
+}
+
+export function shouldShowForgeHint(run: RunState, alreadyShown: boolean): boolean {
+  if (alreadyShown || !TIERS[run.tier].forgeHint) return false;
+  return [padUpgradeCost('forge', run.weaponTier, run.tier), padUpgradeCost('anvil', run.armorTier, run.tier)]
+    .some((cost) => cost !== null && run.gold >= cost);
 }
 
 export function applyPadUpgrade(run: RunState, save: MetaSave, kind: 'forge' | 'anvil'): { ok: boolean; gain: number } {
   const tier = kind === 'forge' ? run.weaponTier : run.armorTier;
-  const cost = padUpgradeCost(kind, tier);
+  const cost = padUpgradeCost(kind, tier, run.tier);
   if (cost === null || run.gold < cost) return { ok: false, gain: 0 };
   run.gold -= cost;
   if (kind === 'forge') {
@@ -478,7 +527,7 @@ export function grantXpAndGold(
     levelsGained += 1;
     const nextStats = computeHeroStats(run, save);
     run.maxHp = nextStats.maxHp;
-    run.hp = Math.min(run.maxHp, run.hp + Math.round(run.maxHp * 0.25));
+    run.hp = Math.min(run.maxHp, run.hp + Math.round(run.maxHp * TIERS[run.tier].levelUpHealPct / 100));
     if (BLESSING_LEVELS.includes(run.level)) draftLevels.push(run.level);
     if (freezeSeconds > 0) {
       addRunTime(run, freezeSeconds);
@@ -512,7 +561,9 @@ export function rollBlessingChoices(run: RunState, rng: () => number = Math.rand
   return out;
 }
 
-export function combatStatsForLoop(kind: EnemyKind | 'boss', loop: number): { atk: number; maxHp: number } {
+export function combatStatsForLoop(
+  kind: EnemyKind | 'boss', loop: number, tier = DEFAULT_TIER, step = 0, activeSeconds = Infinity,
+): { atk: number; maxHp: number } {
   const steps = Math.max(0, Math.floor(loop) - 1);
   const earlySteps = Math.min(2, steps);
   const lateSteps = steps - earlySteps;
@@ -521,15 +572,21 @@ export function combatStatsForLoop(kind: EnemyKind | 'boss', loop: number): { at
   const atkScale = 1 + earlySteps * curve.earlyAtk + lateSteps * curve.lateAtk;
   const hpScale = 1 + earlySteps * curve.earlyHp + lateSteps * curve.lateHp;
   const hpMult = kind === 'boss' ? BOSS_HP_MULT : 1;
-  return { atk: Math.round(base.atk * atkScale), maxHp: Math.round(base.hp * hpScale) * hpMult };
+  const spec = TIERS[tier];
+  const tierAtk = kind === 'boss' ? spec.bossAtkMult : minionAttackMultiplier(tier, activeSeconds);
+  const tierHp = kind === 'boss' ? spec.bossHpMult : spec.minionHpMult;
+  return {
+    atk: Math.round(Math.round(base.atk * atkScale) * tierAtk * ddaMultipliers(step).atk),
+    maxHp: Math.round(Math.round(base.hp * hpScale) * hpMult * tierHp),
+  };
 }
 
-export function createBossState(loop: number): BossState {
-  const { atk, maxHp } = combatStatsForLoop('boss', loop);
-  return { hp: maxHp, maxHp, atk, stagger: 0, staggerTimer: 0, staggerDamageTaken: 0, enraged: false };
+export function createBossState(loop: number, tier = DEFAULT_TIER, step = 0): BossState {
+  const { atk, maxHp } = combatStatsForLoop('boss', loop, tier, step);
+  return { hp: maxHp, maxHp, atk, stagger: 0, staggerTimer: 0, staggerDamageTaken: 0, enraged: false, nextLockLine: 0, lockArmed: false };
 }
 
-export function bossDifficulty({ sinceReflect, timeLeft, hpRatio }: { sinceReflect: number; timeLeft: number; hpRatio: number }): {
+export function bossDifficulty({ sinceReflect, timeLeft, hpRatio }: { sinceReflect: number; timeLeft: number; hpRatio: number }, tier = DEFAULT_TIER, step = 0): {
   armorMult: number;
   cooldownMult: number;
   meleeDamageMult: number;
@@ -537,15 +594,16 @@ export function bossDifficulty({ sinceReflect, timeLeft, hpRatio }: { sinceRefle
 } {
   const noReflectPressure = Math.min(1, Math.max(0, (sinceReflect - NO_REFLECT_DELAY) / NO_REFLECT_RAMP));
   const timeSurplus = Math.max(0, timeLeft - TIME_SURPLUS_THRESHOLD);
-  const hpMercy = hpRatio <= HP_MERCY_THRESHOLD;
+  const mercy = TIERS[tier].mercy;
+  const hpMercy = mercy && hpRatio <= mercy.threshold ? mercy : null;
   const noReflectCooldown = 1 + noReflectPressure * (NO_REFLECT_COOLDOWN_MULT - 1);
   const timeSurplusCooldown = Math.max(TIME_SURPLUS_COOLDOWN_FLOOR, 1 - timeSurplus / TIME_SURPLUS_COOLDOWN_SCALE);
-  const cooldown = noReflectCooldown * timeSurplusCooldown * (hpMercy ? HP_MERCY_COOLDOWN_MULT : 1);
+  const cooldown = noReflectCooldown * timeSurplusCooldown * (hpMercy?.cooldownMult ?? 1);
   const noReflectMeleeDamage = 1 + noReflectPressure * (NO_REFLECT_MELEE_DAMAGE_MULT - 1);
   return {
-    armorMult: BOSS_ARMOR_DAMAGE_MULT,
-    cooldownMult: Math.min(BOSS_COOLDOWN_MAX, Math.max(BOSS_COOLDOWN_MIN, cooldown)),
-    meleeDamageMult: noReflectMeleeDamage * (hpMercy ? HP_MERCY_MELEE_DAMAGE_MULT : 1),
+    armorMult: TIERS[tier].armorMult,
+    cooldownMult: Math.min(BOSS_COOLDOWN_MAX, Math.max(BOSS_COOLDOWN_MIN, cooldown)) * ddaMultipliers(step).cooldown,
+    meleeDamageMult: noReflectMeleeDamage * (hpMercy?.meleeMult ?? 1),
     fireballSpeedMult: 1 + Math.min(TIME_SURPLUS_FIREBALL_SPEED_CAP, timeSurplus / TIME_SURPLUS_FIREBALL_SPEED_SCALE),
   };
 }
@@ -554,52 +612,70 @@ export function stepBossAiTimer(timer: number, dt: number, enraged: boolean, coo
   return timer - dt * (enraged ? 1.28 : 1) / cooldownMult;
 }
 
+export function bossStaggerGain(tier: TierId, hit: BossHitSource, parryRank = 0): number {
+  if (hit === 'reflected-fireball') {
+    return Math.max(BOSS_STAGGER_BY_HIT[hit], blessingEffect('fireball-parry', parryRank)?.stagger ?? 0);
+  }
+  return TIERS[tier].parryRequired ? 0 : BOSS_STAGGER_BY_HIT[hit];
+}
+
 export function applyBossDamage(
-  boss: BossState,
+  current: BossState,
   dmg: number,
   hit: BossHitSource,
   parryRank = 0,
-  armorMult = BOSS_ARMOR_DAMAGE_MULT,
-): { damage: number; defeated: boolean; newlyStaggered: boolean; newlyEnraged: boolean } {
+  tier = DEFAULT_TIER,
+) {
+  const boss = { ...current };
   const staggered = boss.staggerTimer > 0;
-  const damageMult = staggered ? BOSS_STAGGER_DAMAGE_MULT : armorMult;
+  const damageMult = staggered ? BOSS_STAGGER_DAMAGE_MULT : TIERS[tier].armorMult;
   const damageBudget = staggered
     ? Math.max(0, Math.floor(boss.maxHp * BOSS_STAGGER_DAMAGE_CAP) - boss.staggerDamageTaken)
     : boss.hp;
-  const damage = Math.min(boss.hp, damageBudget, Math.max(1, Math.round(dmg * damageMult)));
-  boss.hp -= damage;
+  const requestedDamage = Math.min(boss.hp, damageBudget, damageMult > 0 ? Math.max(1, Math.round(dmg * damageMult)) : 0);
+
+  const lines = TIERS[tier].lockLines;
+  let targetHp = boss.hp - requestedDamage;
+  for (let i = boss.nextLockLine; i < lines.length; i++) {
+    const lineHp = Math.ceil(boss.maxHp * lines[i]!);
+    if (targetHp >= lineHp) break;
+    if (!boss.lockArmed) {
+      targetHp = lineHp;
+      break;
+    }
+    boss.nextLockLine++;
+    boss.lockArmed = false;
+  }
+  const damage = boss.hp - targetHp;
+  boss.hp = targetHp;
   if (staggered) boss.staggerDamageTaken += damage;
   let newlyStaggered = false;
   if (!staggered && boss.hp > 0) {
-    const baseStagger = BOSS_STAGGER_BY_HIT[hit];
-    const staggerGain = hit === 'reflected-fireball'
-      ? Math.max(baseStagger, blessingEffect('fireball-parry', parryRank)?.stagger ?? 0)
-      : baseStagger;
-    boss.stagger = Math.min(100, boss.stagger + staggerGain);
+    boss.stagger = Math.min(100, boss.stagger + bossStaggerGain(tier, hit, parryRank));
     if (boss.stagger >= 100) {
       boss.stagger = 0;
       boss.staggerTimer = 3.0;
       boss.staggerDamageTaken = 0;
+      boss.lockArmed = boss.nextLockLine < lines.length;
       newlyStaggered = true;
     }
   }
-  let newlyEnraged = false;
-  if (!boss.enraged && boss.hp > 0 && boss.hp <= boss.maxHp * 0.5) {
-    boss.enraged = true;
-    newlyEnraged = true;
-  }
-  return { damage, defeated: boss.hp <= 0, newlyStaggered, newlyEnraged };
+  const newlyEnraged = !boss.enraged && boss.hp > 0 && boss.hp <= boss.maxHp * 0.5;
+  if (newlyEnraged) boss.enraged = true;
+  return { boss, damage, armorBlocked: damage < requestedDamage, defeated: boss.hp <= 0, newlyStaggered, newlyEnraged };
 }
+
+const SHARDS_PER_WIN_SECOND = 0.5;
 
 export function calculateRunShards(run: RunState, save: MetaSave, won: boolean): number {
   const greedMult = 1 + save.upgrades.greed * 0.2;
   const loopMult = 1 + (run.loop - 1) * 0.4;
   const base =
-    run.stats.kills * 0.75 +
+    Math.min(run.stats.kills, gateQuotaForLoop(run.loop, run.tier)) * 0.75 +
     run.level * 5 +
     Math.floor(run.stats.bossDmgPct * 20) +
-    (won ? 15 + Math.floor(run.timeLeft * 1.0) : 0);
-  return Math.max(8, Math.round(base * greedMult * loopMult));
+    (won ? 15 + run.timeLeft * SHARDS_PER_WIN_SECOND : 0);
+  return Math.max(8, Math.round(base * greedMult * loopMult * TIERS[run.tier].shardMult));
 }
 
 export function summarizeRun(
@@ -608,8 +684,12 @@ export function summarizeRun(
   const won = reason === 'victory';
   const progress = run.phase === 'boss' && boss
     ? { bossHpPct: Math.round(100 * boss.hp / boss.maxHp) }
-    : { killsToGate: Math.max(0, gateQuotaForLoop(run.loop) - run.stats.kills) };
+    : { killsToGate: Math.max(0, gateQuotaForLoop(run.loop, run.tier) - run.stats.kills) };
   return {
+    tier: run.tier,
+    quota: gateQuotaForLoop(run.loop, run.tier),
+    reachedBoss: boss !== undefined,
+    hpRatio: run.hp / run.maxHp,
     won,
     reason,
     loop: run.loop,

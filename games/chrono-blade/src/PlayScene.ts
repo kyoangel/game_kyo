@@ -1,13 +1,13 @@
 import Phaser from 'phaser';
 import { ensureTextures, getKit, type Fx, type GameInput, type Kit } from '@gf/game-kit';
 import { ensureChronoBladeArt } from './art.ts';
+import { ddaMultipliers, FAN_CHARGE_TIME, fanChargeIsDue, fanIsDue, minionAttackMultiplier, stepFanTimer, TIERS, vampiricHealAmount } from './difficulty.ts';
 import {
   BOSS_CLOCK_MAX,
   BOSS_PREP_PARRY_PADDING,
   BOSS_PREP_SHIELD_RECHARGE,
   BOSS_PREP_SPEED_BONUS,
   CRYSTAL_TIME_BONUS,
-  KILL_TIME_BONUS,
   PARRY_TIME_BONUS,
   WAVE_FIRST,
   WAVE_INTERVAL,
@@ -25,6 +25,7 @@ import {
   createBossState,
   createRunState,
   defaultMeta,
+  fountainRecovery,
   gateQuotaForLoop,
   grantXpAndGold,
   nextWaveDueAt,
@@ -35,9 +36,11 @@ import {
   recordHeroDamage,
   rollBlessingChoices,
   sanitizeMeta,
+  shouldShowForgeHint,
   stepBossAiTimer,
   stepFever,
   summarizeRun,
+  waveEnemyKinds,
   waveKillRate,
   waveSpawnCount,
   type BlessingId,
@@ -104,7 +107,6 @@ interface EnemyObj {
   vy: number;
   hp: number;
   maxHp: number;
-  atk: number;
   xp: number;
   gold: number;
   alive: boolean;
@@ -208,6 +210,23 @@ export class PlayScene extends Phaser.Scene {
   private pads: PadObj[] = [];
   private gateLabel!: Phaser.GameObjects.Text;
   private gateQuota = 0;
+  private knightCarry = 0;
+  private forgeHintShown = false;
+
+  get tierDebug() {
+    if (!this.run) return undefined;
+    const { tier, step } = this.run;
+    const spec = TIERS[tier];
+    const dda = ddaMultipliers(step);
+    return {
+      tier, step, quota: this.gateQuota,
+      minionAtkMult: spec.minionAtkMult * dda.atk, minionHpMult: spec.minionHpMult,
+      effectiveMinionAtkMult: minionAttackMultiplier(tier, this.activeSeconds) * dda.atk,
+      bossAtkMult: spec.bossAtkMult * dda.atk, bossHpMult: spec.bossHpMult,
+      waveSizeMult: spec.waveSizeMult * dda.wave, knightShareMult: spec.knightShareMult,
+      bossCooldownMult: dda.cooldown, armorMult: spec.armorMult, killBonus: spec.killBonus,
+    };
+  }
   private nextGateNoticeAt = 0;
   private waveIndex = 0;
   private waveElapsed = 0;
@@ -234,6 +253,8 @@ export class PlayScene extends Phaser.Scene {
   private bossStaggerStars: Phaser.GameObjects.Image[] = [];
   private bossAiState: 'stalk' | 'chargeFan' | 'leapUp' | 'leapSlam' | 'staggered' = 'stalk';
   private bossAiTimer = 1.2;
+  private fanElapsed = 0;
+  private armorHintAt = -Infinity;
   private bossSlamTarget = { x: 640, y: 420 };
   private bossTelegraphGfx?: Phaser.GameObjects.Graphics;
   private bossProjectiles: BossProjectile[] = [];
@@ -299,6 +320,8 @@ export class PlayScene extends Phaser.Scene {
     this.enemies = [];
     this.nextGateNoticeAt = 0;
     this.waveIndex = 0;
+    this.knightCarry = 0;
+    this.forgeHintShown = false;
     this.waveElapsed = 0;
     this.waveDueAt = WAVE_FIRST;
     this.lastWaveSize = 0;
@@ -327,6 +350,8 @@ export class PlayScene extends Phaser.Scene {
     this.bossStaggerStars = [];
     this.bossAiState = 'stalk';
     this.bossAiTimer = 1.2;
+    this.fanElapsed = 0;
+    this.armorHintAt = -Infinity;
     this.bossSlamTarget = { x: 640, y: 420 };
     this.bossTelegraphGfx = undefined;
     this.bossProjectiles = [];
@@ -563,7 +588,7 @@ export class PlayScene extends Phaser.Scene {
     ];
     for (const [x, y] of knightSpawns) this.spawnEnemy('knight', x, y);
     this.lastWaveSize = this.enemies.length;
-    this.gateQuota = gateQuotaForLoop(this.run.loop);
+    this.gateQuota = gateQuotaForLoop(this.run.loop, this.run.tier);
   }
 
   private spawnProp(kind: 'crate' | 'crystal', x: number, y: number): void {
@@ -583,7 +608,7 @@ export class PlayScene extends Phaser.Scene {
       knight: { xp: 26, gold: 22, scale: 0.58 },
     }[kind];
 
-    const { atk, maxHp } = combatStatsForLoop(kind, this.run.loop);
+    const { maxHp } = combatStatsForLoop(kind, this.run.loop, this.run.tier, this.run.step);
     const shadow = this.add.ellipse(0, 22, 42, 14, 0x18102b, 0.35);
     const sprite = this.add.image(0, 0, `cb-enemy-${kind}`).setScale(table.scale);
     const hpBg = this.add.rectangle(0, -34, 44, 7, 0x18102b);
@@ -599,7 +624,6 @@ export class PlayScene extends Phaser.Scene {
       vy: 0,
       hp: maxHp,
       maxHp,
-      atk,
       xp: table.xp,
       gold: table.gold,
       alive: true,
@@ -681,6 +705,11 @@ export class PlayScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(102);
 
+    drawFantasyPanel(this, width / 2 - 185, 42, 142, 38, { depth: 100, scrollFactor: 0, border: 0xffd95a });
+    this.add.text(width / 2 - 185, 42, this.kit.t(`tier.${this.run.tier}`), {
+      fontFamily: font, fontSize: '18px', fontStyle: 'bold', color: '#fff6cf',
+    }).setName('cb-hud-tier').setOrigin(0.5).setScrollFactor(0).setDepth(102);
+
     const muteX = width - (this.isMobile ? 142 : 122);
     const controlW = this.isMobile ? 76 : 52;
     const controlH = this.isMobile ? 72 : 50;
@@ -689,7 +718,7 @@ export class PlayScene extends Phaser.Scene {
     drawFantasyPanel(this, goldX, 42, goldWidth, 54, { depth: 100, scrollFactor: 0, border: 0xffd95a });
     this.add.image(goldX - 58, 42, 'cb-coin').setScale(0.6).setScrollFactor(0).setDepth(102);
     this.goldText = this.add
-      .text(goldX - 38, 42, '0 G', { fontFamily: font, fontSize: '22px', fontStyle: 'bold', color: '#ffd95a', stroke: '#18102b', strokeThickness: 4 })
+      .text(goldX - 38, 42, this.fmt('hudGold', { n: 0 }), { fontFamily: font, fontSize: '22px', fontStyle: 'bold', color: '#ffd95a', stroke: '#18102b', strokeThickness: 4 })
       .setOrigin(0, 0.5)
       .setScrollFactor(0)
       .setDepth(102);
@@ -1085,7 +1114,7 @@ export class PlayScene extends Phaser.Scene {
         );
         this.damageBoss(dmg, isDash ? 'dash' : 'cleave', isCrit || staggered);
         const vampiric = blessingEffect('vampiric-edge', this.run.blessings['vampiric-edge']);
-        if (vampiric && isCrit) this.healHeroByPercent(vampiric.critHeal);
+        if (vampiric && isCrit) this.healFromVampiricEdge(vampiric.critHeal);
       }
     }
   }
@@ -1142,11 +1171,11 @@ export class PlayScene extends Phaser.Scene {
     e.telegraphLine?.destroy();
     recordEnemyDefeat(this.run);
     this.overworldKillsAt.push(this.activeSeconds);
-    this.popFloatingText(e.x, e.y - 64, `+${KILL_TIME_BONUS}s`, '#42f5ff', 26, false);
+    this.popFloatingText(e.x, e.y - 64, this.fmt('timeGain', { n: TIERS[this.run.tier].killBonus }), '#42f5ff', 26, false);
     this.idleSinceKill = 0;
 
     const vampiric = blessingEffect('vampiric-edge', this.run.blessings['vampiric-edge']);
-    if (vampiric) this.healHeroByPercent(vampiric.killHeal);
+    if (vampiric) this.healFromVampiricEdge(vampiric.killHeal);
 
     const stats = computeHeroStats(this.run, this.meta);
     if (addFever(this.run, isDash ? 18 : 12, stats.weapon)) {
@@ -1161,8 +1190,9 @@ export class PlayScene extends Phaser.Scene {
     this.spawnOrb('xp', e.x, e.y, e.xp);
   }
 
-  private healHeroByPercent(percent: number): void {
-    this.run.hp = Math.min(this.run.maxHp, this.run.hp + Math.round(this.run.maxHp * percent / 100));
+  private healFromVampiricEdge(percent: number): void {
+    const healed = vampiricHealAmount(this.run.maxHp, percent, this.run.tier);
+    this.run.hp = Math.min(this.run.maxHp, this.run.hp + healed);
   }
 
   private breakProp(p: PropObj): void {
@@ -1173,7 +1203,7 @@ export class PlayScene extends Phaser.Scene {
     this.fx.burst(p.x, p.y, { color: p.kind === 'crystal' ? 0x42f5ff : 0xffd95a, count: 14, speed: 260, lifespanMs: 360 });
     if (p.kind === 'crystal') {
       addRunTime(this.run, CRYSTAL_TIME_BONUS);
-      this.popFloatingText(p.x, p.y - 26, `+${CRYSTAL_TIME_BONUS}s`, '#42f5ff', 26, false);
+      this.popFloatingText(p.x, p.y - 26, this.fmt('timeGain', { n: CRYSTAL_TIME_BONUS }), '#42f5ff', 26, false);
     } else {
       this.spawnOrb('gold', p.x - 10, p.y, 10);
       this.spawnOrb('gold', p.x + 10, p.y, 10);
@@ -1216,8 +1246,11 @@ export class PlayScene extends Phaser.Scene {
         this.orbs.splice(i, 1);
         this.kit.audio.sfx('pickup');
         if (o.kind === 'gold') {
-          const res = grantXpAndGold(this.run, this.meta, 0, o.value);
-          void res;
+          grantXpAndGold(this.run, this.meta, 0, o.value);
+          if (shouldShowForgeHint(this.run, this.forgeHintShown)) {
+            this.forgeHintShown = true;
+            this.popFloatingText(this.scale.width / 2, 185, this.kit.t('forgeReady'), '#ffd95a', 28, true, 700);
+          }
           this.refreshPadLabels();
         } else {
           const res = grantXpAndGold(this.run, this.meta, o.value, 0);
@@ -1260,7 +1293,7 @@ export class PlayScene extends Phaser.Scene {
     const primary = horizontal
       ? Phaser.Math.Clamp(edge === 0 ? view.top - WAVE_MARGIN : view.bottom + WAVE_MARGIN, ENEMY_BOUNDS.top, ENEMY_BOUNDS.bottom)
       : Phaser.Math.Clamp(edge === 1 ? view.right + WAVE_MARGIN : view.left - WAVE_MARGIN, ENEMY_BOUNDS.left, ENEMY_BOUNDS.right);
-    const count = waveSpawnCount(this.waveIndex, this.enemies.length, killRate);
+    const count = waveSpawnCount(this.waveIndex, this.enemies.length, killRate, this.run.tier, this.run.step);
     const gaps = Math.max(0, count - 1);
     const spacing = Math.min(60, 500 / Math.max(1, gaps));
     const halfSpan = gaps * spacing / 2;
@@ -1273,12 +1306,12 @@ export class PlayScene extends Phaser.Scene {
 
     this.waveMarker.setVisible(false);
     if (lane !== undefined && count > 0) {
-      for (let i = 0; i < count; i++) {
+      const wave = waveEnemyKinds(this.waveIndex, count, this.run.tier, this.knightCarry);
+      this.knightCarry = wave.knightCarry;
+      wave.kinds.forEach((kind, i) => {
         const across = lane - halfSpan + i * spacing;
-        const elite = this.waveIndex >= 2 && i % 4 === 1;
-        const kind = elite ? 'knight' : i % 2 === 0 ? 'slime' : 'goblin';
         this.spawnEnemy(kind, horizontal ? across : primary, horizontal ? primary : across, true);
-      }
+      });
       this.lastWaveSize = count;
     }
     this.waveIndex += 1;
@@ -1336,7 +1369,7 @@ export class PlayScene extends Phaser.Scene {
           ? this.run.hp < this.run.maxHp
           : (() => {
               const tier = pad.kind === 'forge' ? this.run.weaponTier : this.run.armorTier;
-              const cost = padUpgradeCost(pad.kind, tier);
+              const cost = padUpgradeCost(pad.kind, tier, this.run.tier);
               return cost !== null && this.run.gold >= cost;
             })());
 
@@ -1344,14 +1377,17 @@ export class PlayScene extends Phaser.Scene {
         pad.charge = Math.min(1, pad.charge + dt / 0.35);
         if (pad.charge >= 1) {
           pad.charge = 0;
-          pad.cooldown = pad.kind === 'fountain' ? 6.0 : 0.45;
           if (pad.kind === 'fountain') {
-            this.run.hp = this.run.maxHp;
+            const recovery = fountainRecovery(this.run);
+            this.run.hp += recovery.healed;
+            pad.cooldown = recovery.cooldown;
             this.dashCooldown = 0;
             this.kit.audio.sfx('shield');
             this.fx.burst(pad.x, pad.y, { color: 0x2ee88a, count: 16, speed: 240, lifespanMs: 380 });
-            this.popFloatingText(pad.x, pad.y - 44, this.kit.t('fullHp'), '#2ee88a', 24, false);
+            const label = recovery.fullHeal ? this.kit.t('fullHp') : this.fmt('fountainHeal', { n: recovery.healed });
+            this.popFloatingText(pad.x, pad.y - 44, label, '#2ee88a', 24, false);
           } else {
+            pad.cooldown = 0.45;
             const res = applyPadUpgrade(this.run, this.meta, pad.kind);
             if (res.ok) {
               this.kit.audio.sfx('medal');
@@ -1478,7 +1514,8 @@ export class PlayScene extends Phaser.Scene {
 
       if (dist < 32 && e.hitCooldown <= 0 && this.invulnTimer <= 0) {
         e.hitCooldown = 0.75;
-        this.damageHero(e.atk);
+        const { atk } = combatStatsForLoop(e.kind, this.run.loop, this.run.tier, this.run.step, this.activeSeconds);
+        this.damageHero(atk);
       }
     }
   }
@@ -1489,11 +1526,11 @@ export class PlayScene extends Phaser.Scene {
         pad.costText.setText(this.kit.t('padFree')).setColor('#2ee88a');
       } else {
         const tier = pad.kind === 'forge' ? this.run.weaponTier : this.run.armorTier;
-        const cost = padUpgradeCost(pad.kind, tier);
+        const cost = padUpgradeCost(pad.kind, tier, this.run.tier);
         if (cost === null) {
           pad.costText.setText(this.kit.t('padMax')).setColor('#42f5ff');
         } else {
-          pad.costText.setText(`${cost} G`).setColor(this.run.gold >= cost ? '#ffd95a' : '#94a3b8');
+          pad.costText.setText(this.fmt('hudGold', { n: cost })).setColor(this.run.gold >= cost ? '#ffd95a' : '#94a3b8');
         }
       }
     }
@@ -1674,7 +1711,7 @@ export class PlayScene extends Phaser.Scene {
     this.run.timeLeft = clock.total;
     this.awaitingFirstInput = false;
     this.dismissStartGuide();
-    this.bossState = createBossState(this.run.loop);
+    this.bossState = createBossState(this.run.loop, this.run.tier, this.run.step);
     this.lastReflectAt = this.activeSeconds;
     this.refreshBossDifficulty();
     this.bossAiState = 'stalk';
@@ -1767,6 +1804,7 @@ export class PlayScene extends Phaser.Scene {
     const entryText = [
       this.fmt('bossEntryClock', { base: clock.base, left: Math.round(clock.left), total: Math.min(BOSS_CLOCK_MAX, clock.base + Math.round(clock.left)) }),
       this.kit.t('bossArmorHint'),
+      ...(TIERS[this.run.tier].parryRequired ? [this.kit.t('bossParryRequired')] : []),
     ].join('\n');
     const entryNotice = this.add
       .text(bx, by + 52, entryText, {
@@ -1778,6 +1816,7 @@ export class PlayScene extends Phaser.Scene {
         backgroundColor: '#18102b',
         padding: { x: 12, y: 4 },
       })
+      .setName('cb-boss-entry')
       .setOrigin(0.5)
       .setScrollFactor(0)
       .setDepth(108);
@@ -1788,7 +1827,7 @@ export class PlayScene extends Phaser.Scene {
   private refreshBossDifficulty(): void {
     const sinceReflect = this.activeSeconds - this.lastReflectAt;
     const hpRatio = this.run.hp / this.run.maxHp;
-    this.ddaDebug = { ...bossDifficulty({ sinceReflect, timeLeft: this.run.timeLeft, hpRatio }), hpRatio, sinceReflect };
+    this.ddaDebug = { ...bossDifficulty({ sinceReflect, timeLeft: this.run.timeLeft, hpRatio }, this.run.tier, this.run.step), hpRatio, sinceReflect };
   }
 
   private updateBossArena(dt: number): void {
@@ -1801,6 +1840,7 @@ export class PlayScene extends Phaser.Scene {
     }
     this.bossTelegraphGfx?.clear();
 
+    this.fanElapsed = stepFanTimer(this.fanElapsed, dt, boss.staggerTimer > 0);
     // 1. Staggered collapse state (2x damage window + orbiting gold stars!)
     if (boss.staggerTimer > 0) {
       boss.staggerTimer = Math.max(0, boss.staggerTimer - dt);
@@ -1820,7 +1860,11 @@ export class PlayScene extends Phaser.Scene {
       const enragedMult = boss.enraged ? 1.28 : 1;
       this.bossAiTimer = stepBossAiTimer(this.bossAiTimer, dt, boss.enraged, this.ddaDebug.cooldownMult);
 
-      if (this.bossAiState === 'stalk') {
+      if (fanIsDue(this.fanElapsed)) {
+        this.releaseBossFan(boss.enraged);
+      } else if (fanChargeIsDue(this.fanElapsed) && this.bossAiState !== 'chargeFan') {
+        this.startBossFan();
+      } else if (this.bossAiState === 'stalk') {
         const ang = Phaser.Math.Angle.Between(this.bossX, this.bossY, this.heroX, this.heroY);
         const dist = Phaser.Math.Distance.Between(this.bossX, this.bossY, this.heroX, this.heroY);
         if (dist > 220) {
@@ -1830,8 +1874,7 @@ export class PlayScene extends Phaser.Scene {
         this.bossSprite.setY(Math.sin(this.worldTime * 5) * 6);
         if (this.bossAiTimer <= 0) {
           if (Math.random() < 0.55) {
-            this.bossAiState = 'chargeFan';
-            this.bossAiTimer = 0.45;
+            this.startBossFan();
           } else {
             this.bossAiState = 'leapUp';
             this.bossAiTimer = 0.72;
@@ -1842,10 +1885,7 @@ export class PlayScene extends Phaser.Scene {
         // Glowing charge pulse before fan volley
         this.bossSprite.setScale(0.66 + Math.sin(this.worldTime * 35) * 0.04);
         if (this.bossAiTimer <= 0) {
-          this.bossSprite.setScale(0.62);
-          this.fireBossFan(boss.enraged ? 5 : 3);
-          this.bossAiState = 'stalk';
-          this.bossAiTimer = 1.45;
+          this.releaseBossFan(boss.enraged);
         }
       } else if (this.bossAiState === 'leapUp') {
         // Boss leaps off-ground & projects an expanding crimson ground-slam ring!
@@ -1899,7 +1939,7 @@ export class PlayScene extends Phaser.Scene {
           this.bossProjectiles.splice(i, 1);
           addRunTime(this.run, PARRY_TIME_BONUS);
           this.refreshBossDifficulty();
-          this.popFloatingText(fb.x, fb.y - 26, `+${PARRY_TIME_BONUS}s`, '#42f5ff', 26, true);
+          this.popFloatingText(fb.x, fb.y - 26, this.fmt('timeGain', { n: PARRY_TIME_BONUS }), '#42f5ff', 26, true);
           this.damageBoss(fb.dmg, 'reflected-fireball', true);
         }
       } else if (Phaser.Math.Distance.Between(fb.x, fb.y, this.heroX, this.heroY) < 30 && this.invulnTimer <= 0) {
@@ -1917,6 +1957,20 @@ export class PlayScene extends Phaser.Scene {
       this.bossStaggerFill.width = Math.max(0, barW * ratio);
     }
     this.bossHpLabel?.setText(`${this.kit.t(`boss.${this.run.biome}`)}  ${boss.hp} / ${boss.maxHp}`);
+  }
+
+  private startBossFan(): void {
+    this.bossAiState = 'chargeFan';
+    this.bossAiTimer = FAN_CHARGE_TIME;
+    this.bossSprite?.setY(0);
+  }
+
+  private releaseBossFan(enraged: boolean): void {
+    this.fanElapsed = 0;
+    this.bossSprite?.setScale(0.62).setY(0);
+    this.fireBossFan(enraged ? 5 : 3);
+    this.bossAiState = 'stalk';
+    this.bossAiTimer = 1.45;
   }
 
   private fireBossFan(count: number): void {
@@ -1953,7 +2007,7 @@ export class PlayScene extends Phaser.Scene {
     fb.sprite.setTexture('cb-fireball-parried').setScale(0.72);
     this.run.stats.parries += 1;
     const vampiric = blessingEffect('vampiric-edge', this.run.blessings['vampiric-edge']);
-    if (vampiric) this.healHeroByPercent(vampiric.critHeal);
+    if (vampiric) this.healFromVampiricEdge(vampiric.critHeal);
     this.refreshBossDifficulty();
     addFever(this.run, 25, stats.weapon);
 
@@ -1970,18 +2024,25 @@ export class PlayScene extends Phaser.Scene {
   private damageBoss(dmg: number, hit: BossHitSource, isBig: boolean): void {
     const boss = this.bossState;
     if (!boss || boss.hp <= 0) return;
-    const res = applyBossDamage(boss, dmg, hit, this.run.blessings['fireball-parry'], this.ddaDebug.armorMult);
-    if (res.damage === 0) return;
+    const res = applyBossDamage(boss, dmg, hit, this.run.blessings['fireball-parry'], this.run.tier);
+    Object.assign(boss, res.boss);
+    if (res.armorBlocked && this.activeSeconds >= this.armorHintAt) {
+      this.armorHintAt = this.activeSeconds + 1.5;
+      this.popFloatingText(this.bossX, this.bossY - 70, this.kit.t('armorSealed'), '#ffd95a', 24, true, 600);
+    }
+    if (res.damage === 0 && !res.newlyStaggered) return;
     this.run.stats = recordBossHit(this.run.stats, boss, res.newlyStaggered);
 
-    this.bossSprite?.setTintFill(0xffffff);
-    this.time.delayedCall(75, () => {
-      if (this.bossSprite?.active) this.bossSprite.clearTint();
-    });
-    this.hitStopTimer = isBig ? 0.045 : 0.025;
-    this.fx.shake(isBig ? 0.25 : 0.12);
-    this.kit.audio.sfx(isBig ? 'shieldBreak' : 'click');
-    this.popFloatingText(this.bossX + (Math.random() - 0.5) * 40, this.bossY - 56, isBig ? `${res.damage}!` : `${res.damage}`, isBig ? '#ffd95a' : '#ffffff', isBig ? 30 : 22, true);
+    if (res.damage > 0) {
+      this.bossSprite?.setTintFill(0xffffff);
+      this.time.delayedCall(75, () => {
+        if (this.bossSprite?.active) this.bossSprite.clearTint();
+      });
+      this.hitStopTimer = isBig ? 0.045 : 0.025;
+      this.fx.shake(isBig ? 0.25 : 0.12);
+      this.kit.audio.sfx(isBig ? 'shieldBreak' : 'click');
+      this.popFloatingText(this.bossX + (Math.random() - 0.5) * 40, this.bossY - 56, isBig ? `${res.damage}!` : `${res.damage}`, isBig ? '#ffd95a' : '#ffffff', isBig ? 30 : 22, true);
+    }
 
     if (res.newlyStaggered) {
       this.bossArmorRing?.setVisible(false);
@@ -2185,7 +2246,7 @@ export class PlayScene extends Phaser.Scene {
     this.feverFill.width = Math.max(0, 162 * (this.run.feverTimer > 0 ? this.run.feverTimer / 6 : this.run.fever / 100));
     this.feverFill.setFillStyle(this.run.feverTimer > 0 ? 0x42f5ff : 0xffd95a);
     this.feverLabel.setText(this.run.feverTimer > 0 ? this.kit.t('feverActive') : this.kit.t('feverLabel'));
-    this.goldText.setText(`${this.run.gold} G`);
+    this.goldText.setText(this.fmt('hudGold', { n: this.run.gold }));
 
     const urgent = this.run.timeLeft <= 10;
     this.timerText.setText(this.run.timeLeft.toFixed(1)).setColor(urgent ? '#ff2e4c' : '#fff6cf');
