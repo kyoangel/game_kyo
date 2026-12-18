@@ -18,7 +18,7 @@ import {
   applyPadUpgrade,
   blessingEffect,
   bossClockOnEntry,
-  calculateRunShards,
+  bossDifficulty,
   combatStatsForLoop,
   computeCleaveDamage,
   computeHeroStats,
@@ -30,10 +30,15 @@ import {
   nextWaveDueAt,
   padUpgradeCost,
   rankUpBlessing,
+  recordBossHit,
   recordEnemyDefeat,
+  recordHeroDamage,
   rollBlessingChoices,
   sanitizeMeta,
+  stepBossAiTimer,
   stepFever,
+  summarizeRun,
+  waveKillRate,
   waveSpawnCount,
   type BlessingId,
   type BossHitSource,
@@ -42,7 +47,6 @@ import {
   type EnemyKind,
   type MetaSave,
   type RunState,
-  type RunSummary,
 } from './sim.ts';
 import { isPortraitTouch, PORTRAIT_EVENT } from './rotate.ts';
 import { addFantasyButton, drawFantasyPanel } from './ui.ts';
@@ -207,6 +211,8 @@ export class PlayScene extends Phaser.Scene {
   private waveIndex = 0;
   private waveElapsed = 0;
   private waveDueAt = WAVE_FIRST;
+  private lastWaveSize = 0;
+  private overworldKillsAt: number[] = [];
   private waveMarker!: Phaser.GameObjects.Graphics;
   private shrineUsed = false;
   private shrineObj?: Phaser.GameObjects.Container;
@@ -216,6 +222,8 @@ export class PlayScene extends Phaser.Scene {
   // Boss Arena entities (Unified Top-Down Controls!)
   private bossLayer?: Phaser.GameObjects.Container;
   private bossState?: BossState;
+  private lastReflectAt = 0;
+  ddaDebug = bossDifficulty(0, 0);
   private bossX = 640;
   private bossY = 230;
   private bossContainer?: Phaser.GameObjects.Container;
@@ -292,6 +300,8 @@ export class PlayScene extends Phaser.Scene {
     this.waveIndex = 0;
     this.waveElapsed = 0;
     this.waveDueAt = WAVE_FIRST;
+    this.lastWaveSize = 0;
+    this.overworldKillsAt = [];
     this.waveMarker = this.add.graphics().setScrollFactor(0).setDepth(121).setVisible(false);
     this.waveMarker.fillStyle(0x18102b, 0.92).fillCircle(0, 0, 27);
     this.waveMarker.fillStyle(0xffd95a).fillTriangle(0, -23, -19, 17, 19, 17);
@@ -305,6 +315,8 @@ export class PlayScene extends Phaser.Scene {
 
     this.bossLayer = undefined;
     this.bossState = undefined;
+    this.lastReflectAt = 0;
+    this.ddaDebug = bossDifficulty(0, 0);
     this.bossX = 640;
     this.bossY = 230;
     this.bossContainer = undefined;
@@ -549,6 +561,7 @@ export class PlayScene extends Phaser.Scene {
       [860, 360], [1000, 340], [1140, 360], [1280, 420],
     ];
     for (const [x, y] of knightSpawns) this.spawnEnemy('knight', x, y);
+    this.lastWaveSize = this.enemies.length;
     this.gateQuota = gateQuotaForLoop(this.run.loop);
   }
 
@@ -811,6 +824,7 @@ export class PlayScene extends Phaser.Scene {
     this.idleSinceKill += dt;
     stepFever(this.run, dt, this.idleSinceKill);
 
+    if (this.run.phase === 'boss') this.refreshBossDifficulty();
     this.updateHeroMovement(dt, vec);
     this.tryAutoCleave();
     if (this.runEnded) return;
@@ -1126,6 +1140,7 @@ export class PlayScene extends Phaser.Scene {
     e.container.destroy();
     e.telegraphLine?.destroy();
     recordEnemyDefeat(this.run);
+    this.overworldKillsAt.push(this.activeSeconds);
     this.popFloatingText(e.x, e.y - 64, `+${KILL_TIME_BONUS}s`, '#42f5ff', 26, false);
     this.idleSinceKill = 0;
 
@@ -1232,7 +1247,8 @@ export class PlayScene extends Phaser.Scene {
     }
 
     this.waveElapsed += dt;
-    this.waveDueAt = nextWaveDueAt(this.waveElapsed, this.waveDueAt, this.enemies.length);
+    const killRate = waveKillRate(this.overworldKillsAt, this.activeSeconds);
+    this.waveDueAt = nextWaveDueAt(this.waveElapsed, this.waveDueAt, this.enemies.length, this.lastWaveSize, killRate);
     const untilWave = this.waveDueAt - this.waveElapsed;
     if (untilWave > WAVE_WARNING_TIME) return;
 
@@ -1243,7 +1259,7 @@ export class PlayScene extends Phaser.Scene {
     const primary = horizontal
       ? Phaser.Math.Clamp(edge === 0 ? view.top - WAVE_MARGIN : view.bottom + WAVE_MARGIN, ENEMY_BOUNDS.top, ENEMY_BOUNDS.bottom)
       : Phaser.Math.Clamp(edge === 1 ? view.right + WAVE_MARGIN : view.left - WAVE_MARGIN, ENEMY_BOUNDS.left, ENEMY_BOUNDS.right);
-    const count = waveSpawnCount(this.waveIndex, this.enemies.length);
+    const count = waveSpawnCount(this.waveIndex, this.enemies.length, killRate);
     const gaps = Math.max(0, count - 1);
     const spacing = Math.min(60, 500 / Math.max(1, gaps));
     const halfSpan = gaps * spacing / 2;
@@ -1255,13 +1271,14 @@ export class PlayScene extends Phaser.Scene {
     }
 
     this.waveMarker.setVisible(false);
-    if (lane !== undefined) {
+    if (lane !== undefined && count > 0) {
       for (let i = 0; i < count; i++) {
         const across = lane - halfSpan + i * spacing;
         const elite = this.waveIndex >= 2 && i % 4 === 1;
         const kind = elite ? 'knight' : i % 2 === 0 ? 'slime' : 'goblin';
         this.spawnEnemy(kind, horizontal ? across : primary, horizontal ? primary : across, true);
       }
+      this.lastWaveSize = count;
     }
     this.waveIndex += 1;
     this.waveDueAt += WAVE_INTERVAL;
@@ -1657,6 +1674,8 @@ export class PlayScene extends Phaser.Scene {
     this.awaitingFirstInput = false;
     this.dismissStartGuide();
     this.bossState = createBossState(this.run.loop);
+    this.lastReflectAt = this.activeSeconds;
+    this.refreshBossDifficulty();
     this.bossAiState = 'stalk';
     this.bossAiTimer = 1.1;
 
@@ -1765,6 +1784,10 @@ export class PlayScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  private refreshBossDifficulty(): void {
+    this.ddaDebug = bossDifficulty(this.activeSeconds - this.lastReflectAt, this.run.timeLeft);
+  }
+
   private updateBossArena(dt: number): void {
     const boss = this.bossState;
     if (!boss || boss.hp <= 0 || !this.bossContainer || !this.bossSprite) return;
@@ -1792,7 +1815,7 @@ export class PlayScene extends Phaser.Scene {
       }
     } else {
       const enragedMult = boss.enraged ? 1.28 : 1;
-      this.bossAiTimer -= dt * enragedMult;
+      this.bossAiTimer = stepBossAiTimer(this.bossAiTimer, dt, boss.enraged, this.ddaDebug.cooldownMult);
 
       if (this.bossAiState === 'stalk') {
         const ang = Phaser.Math.Angle.Between(this.bossX, this.bossY, this.heroX, this.heroY);
@@ -1917,6 +1940,8 @@ export class PlayScene extends Phaser.Scene {
 
   private parryProjectile(fb: BossProjectile): void {
     fb.parried = true;
+    this.lastReflectAt = this.activeSeconds;
+    this.refreshBossDifficulty();
     const stats = computeHeroStats(this.run, this.meta);
     const ang = Phaser.Math.Angle.Between(fb.x, fb.y, this.bossX, this.bossY);
     fb.vx = Math.cos(ang) * 660;
@@ -1941,9 +1966,9 @@ export class PlayScene extends Phaser.Scene {
   private damageBoss(dmg: number, hit: BossHitSource, isBig: boolean): void {
     const boss = this.bossState;
     if (!boss || boss.hp <= 0) return;
-    const res = applyBossDamage(boss, dmg, hit, this.run.blessings['fireball-parry']);
+    const res = applyBossDamage(boss, dmg, hit, this.run.blessings['fireball-parry'], this.ddaDebug.armorMult);
     if (res.damage === 0) return;
-    this.run.stats.bossDmgPct = 1 - boss.hp / boss.maxHp;
+    this.run.stats = recordBossHit(this.run.stats, boss, res.newlyStaggered);
 
     this.bossSprite?.setTintFill(0xffffff);
     this.time.delayedCall(75, () => {
@@ -1988,6 +2013,7 @@ export class PlayScene extends Phaser.Scene {
     const stats = computeHeroStats(this.run, this.meta);
     const dmg = Math.max(2, Math.round(rawDmg * (1 - stats.dmgReduction)));
     this.run.hp = Math.max(0, this.run.hp - dmg);
+    this.run.stats = recordHeroDamage(this.run.stats, this.activeSeconds);
     this.invulnTimer = 0.55;
     this.fx.shake(0.24);
     this.subtleFlash(0xff2e4c, 150, 0.15);
@@ -2118,24 +2144,11 @@ export class PlayScene extends Phaser.Scene {
     if (this.runEnded) return;
     this.runEnded = true;
     this.kit.audio.music.stop();
-    const won = reason === 'victory';
-    const shardsEarned = calculateRunShards(this.run, this.meta, won);
-    const summary: RunSummary = {
-      won,
-      reason,
-      loop: this.run.loop,
-      biome: this.run.biome,
-      level: this.run.level,
-      kills: this.run.stats.kills,
-      parries: this.run.stats.parries,
-      bossDmgPct: this.run.stats.bossDmgPct,
-      shardsEarned,
-      timeLeft: this.run.timeLeft,
-      activeSeconds: this.activeSeconds,
-    };
+    const summary = summarizeRun(this.run, this.meta, reason, this.activeSeconds, this.bossState);
+    this.run.stats.longestNoHitSeconds = summary.longestNoHitSeconds;
     this.game.registry.set(LAST_RUN_KEY, summary);
-    const score = this.run.stats.kills * 50 + this.run.stats.parries * 200 + (won ? 2000 * this.run.loop : 0);
-    if (won) this.time.delayedCall(650, () => void this.kit.gameOver(score));
+    const score = this.run.stats.kills * 50 + this.run.stats.parries * 200 + (summary.won ? 2000 * this.run.loop : 0);
+    if (summary.won) this.time.delayedCall(650, () => void this.kit.gameOver(score));
     else void this.kit.gameOver(score);
   }
 

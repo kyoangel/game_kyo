@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import type Phaser from 'phaser';
 import {
-  BLESSING_IDS, GATE_QUOTA, MAX_BLESSING_RANK, MAX_LIVE_ENEMIES, WAVE_WARNING_TIME, waveSpawnCount, waveSpawnTime, xpForLevel,
+  BLESSING_IDS, GATE_QUOTA, MAX_BLESSING_RANK, MAX_LIVE_ENEMIES, WAVE_EARLY_WARNING_TIME,
+  waveKillRate, waveSpawnCount, waveSpawnTime, xpForLevel,
   type BlessingId, type BossState, type MetaSave, type RunState,
 } from '../games/chrono-blade/src/sim.ts';
 import { exerciseHud } from './fixtures/chrono-controls.ts';
@@ -300,10 +301,11 @@ test.describe('Chrono Blade combat and waves', () => {
       await page.waitForFunction(() => (window as BladeWindow).__gk?.playScene.waveMarker.visible, undefined, waveBudget);
       await expect.poll(async () => (await readBlade(page)).waveIndex, waveBudget).toBe(1);
       const { waveElapsed } = await readBlade(page);
-      expect(waveElapsed).toBeGreaterThanOrEqual(frozenAt + WAVE_WARNING_TIME);
+      expect(waveElapsed).toBeGreaterThanOrEqual(frozenAt + WAVE_EARLY_WARNING_TIME);
       expect(waveElapsed).toBeLessThan(waveSpawnTime(0));
+      const killRate = waveKillRate(Array<number>(enemyCount).fill(0), 1);
       expect(await readBlade(page)).toMatchObject({
-        phase: 'overworld', waveMarker: false, alive: waveSpawnCount(0, 0), kills: enemyCount,
+        phase: 'overworld', waveMarker: false, alive: waveSpawnCount(0, 0, killRate), kills: enemyCount,
       });
       const reward = await page.evaluate(() => {
         const scene = (window as BladeWindow).__gk!.playScene;
@@ -690,6 +692,88 @@ test.describe('Chrono Blade custom results', () => {
       await page.keyboard.press('r');
       expect(await page.evaluate(() => (window as BladeWindow).bladeRestarts)).toBe(1);
       expect((await readBlade(page)).meta.selectedLoop).toBe(outcome === 'victory' ? 2 : 1);
+    });
+  }
+});
+
+const lossScreens = [
+  {
+    name: 'boss-defeat-40', bossHp: 40, timeUp: false,
+    en: ['HERO FALLEN', 'Boss HP left: 40%'], zh: ['勇者倒下', '魔王剩餘血量 40%'],
+  },
+  {
+    name: 'boss-defeat-7', bossHp: 7, timeUp: false,
+    en: ['HERO FALLEN', 'Boss HP left: 7%', 'So close! One more push!'],
+    zh: ['勇者倒下', '魔王剩餘血量 7%', '差一點！再撐一下就贏了！'],
+  },
+  {
+    name: 'boss-time-up-7', bossHp: 7, timeUp: true,
+    en: ['TIME EXPIRED', 'Boss HP left: 7%', 'So close! A few seconds short!'],
+    zh: ['時間耗盡', '魔王剩餘血量 7%', '差一點！只差幾秒就贏了！'],
+  },
+  {
+    name: 'overworld-defeat', bossHp: null, timeUp: false,
+    en: ['HERO FALLEN', '9 kills to the Demon Gate'], zh: ['勇者倒下', '距離魔王門還差 9 隻'],
+  },
+] as const;
+
+for (const touch of [false, true]) test.describe(`Chrono Blade ${touch ? 'mobile' : 'desktop'} loss results`, () => {
+  const viewport = touch ? { width: 844, height: 390 } : { width: 1280, height: 720 };
+  test.use({ viewport, hasTouch: touch, isMobile: touch });
+
+  for (const lang of ['en', 'zh-TW'] as const) for (const screen of lossScreens) {
+    test(`${lang} ${screen.name} shows localized skill and progress`, async ({ page }, testInfo) => {
+      test.setTimeout(resultsBudget.timeout * 4);
+      await startBlade(page, resultsBudget, lang);
+      if (screen.bossHp !== null) await enterBladeBoss(page, resultsBudget);
+      await page.evaluate(({ bossHp, timeUp }) => {
+        const play = (window as BladeWindow).__gk!.playScene;
+        if (bossHp === null) play.run.stats.kills = play.gateQuota - 9;
+        else play.bossState!.hp = Math.round(play.bossState!.maxHp * bossHp / 100);
+        play.activeSeconds = 30;
+        Object.assign(play.run.stats, { parries: 5, armorBreaks: 2, lastDamageAt: 7 });
+        if (timeUp) {
+          play.run.timeLeft = 0;
+          play.finishRun('timeUp');
+        } else play.damageHero(play.run.hp * 2);
+      }, { bossHp: screen.bossHp, timeUp: screen.timeUp });
+      await waitForResultsAction(page);
+
+      const results = await page.evaluate(() => {
+        const scene = (window as BladeWindow).__gk!.playScene.game.scene.getScene('GKGameOver');
+        const primary = scene.children.getByName('cb-results-primary') as Phaser.GameObjects.Container;
+        const lines = scene.children.list
+          .filter((object): object is Phaser.GameObjects.Text => object.type === 'Text')
+          .map((object) => {
+            const { left, right, top, bottom } = object.getBounds();
+            return { name: object.name, text: object.text, color: object.style.color, left, right, top, bottom };
+          });
+        const buttonLabels = primary.list
+          .filter((object): object is Phaser.GameObjects.Text => object.type === 'Text')
+          .map((text) => text.text);
+        return { lines, buttonLabels, width: scene.scale.width, buttonTop: primary.y - 27 };
+      });
+      const [title, progress, nearMiss] = lang === 'en' ? screen.en : screen.zh;
+      const lines = Object.fromEntries(results.lines.filter((line) => line.name).map((line) => [line.name, line]));
+      expect(lines['cb-results-title']?.text).toBe(title);
+      expect(lines['cb-results-progress']?.text).toBe(progress);
+      expect(lines['cb-results-near-miss']?.text).toBe(nearMiss);
+      if (nearMiss) expect(lines['cb-results-near-miss']?.color).toBe('#ffd95a');
+      expect(lines['cb-results-skill']?.text).toBe(lang === 'en'
+        ? 'Parries 5 · Armor breaks 2 · No-hit 23s' : '彈反 5 · 破甲 2 · 最長無傷 23 秒');
+      expect(lines['cb-results-next-unlock']?.text).toBeTruthy();
+      const details = results.lines.filter((line) => ['cb-results-skill', 'cb-results-progress', 'cb-results-near-miss',
+        'cb-results-next-unlock'].includes(line.name)).sort((a, b) => a.top - b.top);
+      const rowBottom = Math.max(...results.lines.filter((line) => !line.name).map((line) => line.bottom));
+      expect(details[0]!.top).toBeGreaterThan(rowBottom);
+      details.forEach((line, i) => {
+        expect(line.left).toBeGreaterThan(results.width / 2 - 280);
+        expect(line.right).toBeLessThan(results.width / 2 + 280);
+        expect(line.bottom).toBeLessThan(details[i + 1]?.top ?? results.buttonTop);
+      });
+      if (lang === 'zh-TW') expect([...results.lines.map((line) => line.text), ...results.buttonLabels].join(' ')).not.toMatch(/[a-z]/i);
+      const screenshot = `${screen.name}-${lang}-${viewport.width}x${viewport.height}.png`;
+      await testInfo.attach(screenshot, { body: await page.screenshot(), contentType: 'image/png' });
     });
   }
 });

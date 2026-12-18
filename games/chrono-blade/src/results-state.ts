@@ -5,6 +5,25 @@ export function formatRunTime(activeSeconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
+export function formatSkillLine(template: string, summary: Pick<RunSummary, 'parries' | 'armorBreaks' | 'longestNoHitSeconds'>): string {
+  return template
+    .replace('{parries}', String(summary.parries))
+    .replace('{breaks}', String(summary.armorBreaks))
+    .replace('{seconds}', String(Math.floor(summary.longestNoHitSeconds)));
+}
+
+export function lossProgress(summary: Pick<RunSummary, 'reason' | 'bossHpPct' | 'killsToGate'>) {
+  if (summary.reason === 'victory') return undefined;
+  if (summary.bossHpPct !== undefined) {
+    const value = Math.round(summary.bossHpPct);
+    const nearMissKey = value >= 10 ? undefined
+      : summary.reason === 'timeUp' ? 'resultsNearMissTimeUp' : 'resultsNearMissDefeat';
+    return { key: 'resultsBossHpLeft', value, nearMissKey };
+  }
+  if (summary.killsToGate !== undefined) return { key: 'resultsKillsToGate', value: summary.killsToGate };
+  return undefined;
+}
+
 export function nextCampUnlock(meta: MetaSave): { nameKey: string; shardsToGo: number } | undefined {
   let next: { nameKey: string; shardsToGo: number } | undefined;
   const consider = (nameKey: string, cost: number): void => {

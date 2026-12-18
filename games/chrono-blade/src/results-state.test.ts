@@ -1,12 +1,36 @@
 import { describe, expect, it, vi } from 'vitest';
-import { formatRunTime, nextCampUnlock, saveRunRewards } from './results-state.ts';
+import { formatRunTime, formatSkillLine, lossProgress, nextCampUnlock, saveRunRewards } from './results-state.ts';
 import { defaultMeta, MAX_UPGRADE_RANK, UPGRADE_KEYS, WEAPONS, type MetaSave } from './sim.ts';
+import { strings } from './strings.ts';
 
 describe('Chrono Blade results', () => {
   it('formats active seconds as minutes and seconds', () => {
     expect(formatRunTime(0)).toBe('0:00');
     expect(formatRunTime(59.99)).toBe('0:59');
     expect(formatRunTime(65.4)).toBe('1:05');
+  });
+
+  it('formats skill stats in both locales', () => {
+    const stats = { parries: 5, armorBreaks: 2, longestNoHitSeconds: 23.9 };
+    expect(formatSkillLine(strings.en!.resultsSkill!, stats)).toBe('Parries 5 · Armor breaks 2 · No-hit 23s');
+    expect(formatSkillLine(strings['zh-TW']!.resultsSkill!, stats)).toBe('彈反 5 · 破甲 2 · 最長無傷 23 秒');
+  });
+
+  it.each([
+    [40, 40, undefined],
+    [10, 10, undefined],
+    [9.6, 10, undefined],
+    [7, 7, 'resultsNearMissDefeat'],
+  ])('selects defeat progress at %s%% boss HP', (bossHpPct, value, nearMissKey) => {
+    expect(lossProgress({ reason: 'defeat', bossHpPct })).toEqual({ key: 'resultsBossHpLeft', value, nearMissKey });
+  });
+
+  it('uses the time-up near-miss line and includes zero kills remaining after an overworld loss', () => {
+    expect(lossProgress({ reason: 'timeUp', bossHpPct: 7 })).toEqual({
+      key: 'resultsBossHpLeft', value: 7, nearMissKey: 'resultsNearMissTimeUp',
+    });
+    expect(lossProgress({ reason: 'defeat', killsToGate: 0 })).toEqual({ key: 'resultsKillsToGate', value: 0 });
+    expect(lossProgress({ reason: 'victory', bossHpPct: 0 })).toBeUndefined();
   });
 
   it('retries the exact reward snapshot after a partial victory write', async () => {

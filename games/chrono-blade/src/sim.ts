@@ -105,7 +105,12 @@ const MAX_GATE_QUOTA = 60;
 export const WAVE_FIRST = 10;
 export const WAVE_INTERVAL = 9;
 export const WAVE_WARNING_TIME = 1.5;
-export const WAVE_EARLY_THRESHOLD = 3;
+export const WAVE_EARLY_WARNING_TIME = 0.8;
+const WAVE_EARLY_MIN_LIVE = 4;
+const WAVE_EARLY_LIVE_FRACTION = 0.55;
+const WAVE_KILL_RATE_WINDOW = 8;
+const WAVE_KILLS_PER_SECOND_PER_BONUS = 0.6;
+const WAVE_MAX_BONUS = 4;
 export const MAX_LIVE_ENEMIES = 22;
 export const CLOCK_MAX = 45;
 export const KILL_TIME_BONUS = 1;
@@ -113,6 +118,12 @@ export const PARRY_TIME_BONUS = 2;
 export const CRYSTAL_TIME_BONUS = 3;
 export const BOSS_HP_MULT = 3;
 export const BOSS_ARMOR_DAMAGE_MULT = 0.18;
+const BOSS_MERCY_DELAY = 10;
+const BOSS_MERCY_RAMP = 15;
+const BOSS_MERCY_ARMOR_MULT = 0.45;
+const BOSS_PRESSURE_TIME_THRESHOLD = 40;
+const BOSS_PRESSURE_TIME_SCALE = 200;
+const BOSS_PRESSURE_MAX = 0.25;
 export const BOSS_STAGGER_DAMAGE_CAP = 0.30;
 const BOSS_STAGGER_DAMAGE_MULT = 2;
 const BOSS_STAGGER_BY_HIT = { cleave: 2, dash: 3, lightning: 2, 'reflected-fireball': 50 } as const;
@@ -129,7 +140,7 @@ const BASE_COMBAT_STATS = {
   knight: { atk: 16, hp: 78 },
   boss: { atk: 16, hp: 320 },
 } as const;
-const ENEMY_CURVE = { earlyAtk: 0.30, lateAtk: 0.18, earlyHp: 0.50, lateHp: 0.32 };
+const ENEMY_CURVE = { earlyAtk: 0.30, lateAtk: 0.18, earlyHp: 0.50, lateHp: 0.151 };
 const BOSS_CURVE = { earlyAtk: 0.33, lateAtk: 0.18, earlyHp: 0.56, lateHp: 0.62 };
 
 export const FORGE_COSTS: readonly number[] = [18, 38, 70, 120];
@@ -154,7 +165,11 @@ export interface RunSummary {
   level: number;
   kills: number;
   parries: number;
+  armorBreaks: number;
+  longestNoHitSeconds: number;
   bossDmgPct: number;
+  bossHpPct?: number;
+  killsToGate?: number;
   shardsEarned: number;
   timeLeft: number;
   activeSeconds: number;
@@ -178,7 +193,15 @@ export interface RunState {
   fever: number;
   feverTimer: number;
   blessings: Partial<Record<BlessingId, number>>;
-  stats: { kills: number; parries: number; maxCombo: number; bossDmgPct: number };
+  stats: {
+    kills: number;
+    parries: number;
+    armorBreaks: number;
+    longestNoHitSeconds: number;
+    lastDamageAt: number;
+    maxCombo: number;
+    bossDmgPct: number;
+  };
 }
 
 export interface ComputedHeroStats {
@@ -260,14 +283,27 @@ export function waveSpawnTime(waveIndex: number): number {
   return WAVE_FIRST + waveIndex * WAVE_INTERVAL;
 }
 
-export function nextWaveDueAt(elapsed: number, scheduledAt: number, liveEnemies: number): number {
-  return liveEnemies <= WAVE_EARLY_THRESHOLD
-    ? Math.min(scheduledAt, elapsed + WAVE_WARNING_TIME)
+export function waveKillRate(killsAt: readonly number[], activeSeconds: number): number {
+  const cutoff = activeSeconds - WAVE_KILL_RATE_WINDOW;
+  return killsAt.filter((at) => at > cutoff && at <= activeSeconds).length / WAVE_KILL_RATE_WINDOW;
+}
+
+function waveKillBonus(killRate: number): number {
+  return Math.min(WAVE_MAX_BONUS, Math.floor(killRate / WAVE_KILLS_PER_SECOND_PER_BONUS));
+}
+
+export function nextWaveDueAt(elapsed: number, scheduledAt: number, liveEnemies: number, lastWaveSize: number, killRate: number): number {
+  const reserve = Math.max(WAVE_EARLY_MIN_LIVE, Math.ceil(lastWaveSize * WAVE_EARLY_LIVE_FRACTION));
+  // The kill-rate bonus already enlarges the wave, so the threshold must stay below the wave just sent:
+  // otherwise a fast killer gets a second wave the moment the first one lands.
+  const threshold = Math.min(reserve + waveKillBonus(killRate), Math.max(WAVE_EARLY_MIN_LIVE, lastWaveSize - 2));
+  return liveEnemies <= threshold
+    ? Math.min(scheduledAt, elapsed + WAVE_EARLY_WARNING_TIME)
     : scheduledAt;
 }
 
-export function waveSpawnCount(waveIndex: number, liveEnemies: number): number {
-  const waveSize = 5 + Math.floor(waveIndex / 2);
+export function waveSpawnCount(waveIndex: number, liveEnemies: number, killRate = 0): number {
+  const waveSize = 5 + Math.floor(waveIndex / 2) + waveKillBonus(killRate);
   return Math.min(waveSize, Math.max(0, MAX_LIVE_ENEMIES - liveEnemies));
 }
 
@@ -296,8 +332,20 @@ export function createRunState(save: MetaSave): RunState {
     fever: 0,
     feverTimer: 0,
     blessings: {},
-    stats: { kills: 0, parries: 0, maxCombo: 0, bossDmgPct: 0 },
+    stats: { kills: 0, parries: 0, armorBreaks: 0, longestNoHitSeconds: 0, lastDamageAt: 0, maxCombo: 0, bossDmgPct: 0 },
   };
+}
+
+export function longestNoHitSeconds(stats: RunState['stats'], activeSeconds: number): number {
+  return Math.max(stats.longestNoHitSeconds, activeSeconds - stats.lastDamageAt);
+}
+
+export function recordHeroDamage(stats: RunState['stats'], activeSeconds: number): RunState['stats'] {
+  return { ...stats, longestNoHitSeconds: longestNoHitSeconds(stats, activeSeconds), lastDamageAt: activeSeconds };
+}
+
+export function recordBossHit(stats: RunState['stats'], boss: BossState, newlyStaggered: boolean): RunState['stats'] {
+  return { ...stats, bossDmgPct: 1 - boss.hp / boss.maxHp, armorBreaks: stats.armorBreaks + Number(newlyStaggered) };
 }
 
 export function addRunTime(run: RunState, seconds: number): void {
@@ -473,14 +521,28 @@ export function createBossState(loop: number): BossState {
   return { hp: maxHp, maxHp, atk, stagger: 0, staggerTimer: 0, staggerDamageTaken: 0, enraged: false };
 }
 
+export function bossDifficulty(secondsSinceReflect: number, timeLeft: number): { armorMult: number; cooldownMult: number } {
+  const mercy = Math.min(1, Math.max(0, (secondsSinceReflect - BOSS_MERCY_DELAY) / BOSS_MERCY_RAMP));
+  const pressure = Math.min(BOSS_PRESSURE_MAX, Math.max(0, timeLeft - BOSS_PRESSURE_TIME_THRESHOLD) / BOSS_PRESSURE_TIME_SCALE);
+  return {
+    armorMult: BOSS_ARMOR_DAMAGE_MULT + mercy * (BOSS_MERCY_ARMOR_MULT - BOSS_ARMOR_DAMAGE_MULT),
+    cooldownMult: 1 - pressure,
+  };
+}
+
+export function stepBossAiTimer(timer: number, dt: number, enraged: boolean, cooldownMult: number): number {
+  return timer - dt * (enraged ? 1.28 : 1) / cooldownMult;
+}
+
 export function applyBossDamage(
   boss: BossState,
   dmg: number,
   hit: BossHitSource,
   parryRank = 0,
+  armorMult = BOSS_ARMOR_DAMAGE_MULT,
 ): { damage: number; defeated: boolean; newlyStaggered: boolean; newlyEnraged: boolean } {
   const staggered = boss.staggerTimer > 0;
-  const damageMult = staggered ? BOSS_STAGGER_DAMAGE_MULT : BOSS_ARMOR_DAMAGE_MULT;
+  const damageMult = staggered ? BOSS_STAGGER_DAMAGE_MULT : armorMult;
   const damageBudget = staggered
     ? Math.max(0, Math.floor(boss.maxHp * BOSS_STAGGER_DAMAGE_CAP) - boss.staggerDamageTaken)
     : boss.hp;
@@ -518,6 +580,31 @@ export function calculateRunShards(run: RunState, save: MetaSave, won: boolean):
     Math.floor(run.stats.bossDmgPct * 20) +
     (won ? 15 + Math.floor(run.timeLeft * 1.0) : 0);
   return Math.max(8, Math.round(base * greedMult * loopMult));
+}
+
+export function summarizeRun(
+  run: RunState, save: MetaSave, reason: RunSummary['reason'], activeSeconds: number, boss?: BossState,
+): RunSummary {
+  const won = reason === 'victory';
+  const progress = run.phase === 'boss' && boss
+    ? { bossHpPct: Math.round(100 * boss.hp / boss.maxHp) }
+    : { killsToGate: Math.max(0, gateQuotaForLoop(run.loop) - run.stats.kills) };
+  return {
+    won,
+    reason,
+    loop: run.loop,
+    biome: run.biome,
+    level: run.level,
+    kills: run.stats.kills,
+    parries: run.stats.parries,
+    armorBreaks: run.stats.armorBreaks,
+    longestNoHitSeconds: longestNoHitSeconds(run.stats, activeSeconds),
+    bossDmgPct: run.stats.bossDmgPct,
+    shardsEarned: calculateRunShards(run, save, won),
+    timeLeft: run.timeLeft,
+    activeSeconds,
+    ...progress,
+  };
 }
 
 export function purchaseCampUpgrade(save: MetaSave, key: UpgradeKey): MetaSave | null {

@@ -1,7 +1,7 @@
 import type Phaser from 'phaser';
 import { getKit, type ResultsContext } from '@gf/game-kit';
 import { LAST_RUN_KEY, META_KEY } from './PlayScene.ts';
-import { formatRunTime, nextCampUnlock, saveRunRewards } from './results-state.ts';
+import { formatRunTime, formatSkillLine, lossProgress, nextCampUnlock, saveRunRewards } from './results-state.ts';
 import type { RunSummary } from './sim.ts';
 import { addFantasyButton, drawFantasyPanel } from './ui.ts';
 
@@ -41,11 +41,25 @@ export function chronoBladeResults(scene: Phaser.Scene, ctx: ResultsContext): vo
     ['statBest', `${ctx.best}`, '#ffd95a'],
   ];
   rows.forEach(([key, value, color], i) => {
-    const ry = cy - 88 + i * 54;
-    scene.add.rectangle(cx, ry, 470, 42, 0x140c29, 0.85).setStrokeStyle(1, 0x44326e).setDepth(11);
+    const ry = cy - 118 + i * 42;
+    scene.add.rectangle(cx, ry, 470, 36, 0x140c29, 0.85).setStrokeStyle(1, 0x44326e).setDepth(11);
     scene.add.text(cx - 210, ry, kit.t(key), { fontFamily: font, fontSize: '18px', color: '#cbd5e1' }).setOrigin(0, 0.5).setDepth(12);
     scene.add.text(cx + 210, ry, value, { fontFamily: font, fontSize: '22px', fontStyle: 'bold', color }).setOrigin(1, 0.5).setDepth(12);
   });
+
+  const addLine = (name: string, offset: number, label: string, color: string, fontSize = '20px'): void => {
+    const line = scene.add.text(cx, cy + offset, label, { fontFamily: font, fontSize, color })
+      .setName(name).setOrigin(0.5).setDepth(12);
+    if (line.width > 500) line.setScale(500 / line.width);
+  };
+  if (summary) {
+    addLine('cb-results-skill', 43, formatSkillLine(kit.t('resultsSkill'), summary), '#cbd5e1');
+    const progress = lossProgress(summary);
+    if (progress) {
+      addLine('cb-results-progress', 69, kit.t(progress.key).replace('{n}', String(progress.value)), '#ffffff');
+      if (progress.nearMissKey) addLine('cb-results-near-miss', 95, kit.t(progress.nearMissKey), '#ffd95a');
+    }
+  }
 
   let alive = true;
   let delayElapsed = false;
@@ -90,17 +104,13 @@ export function chronoBladeResults(scene: Phaser.Scene, ctx: ResultsContext): vo
         const label = kit.t('resultsNextUnlock')
           .replace('{name}', kit.t(next.nameKey))
           .replace('{shards}', String(next.shardsToGo));
-        const hint = scene.add.text(cx, cy + 112, label, { fontFamily: font, fontSize: '18px', color: '#ffd95a' })
-          .setName('cb-results-next-unlock').setOrigin(0.5).setDepth(12);
-        if (hint.width > 500) hint.setScale(500 / hint.width);
+        addLine('cb-results-next-unlock', 121, label, '#ffd95a', '18px');
       }
       saved = true;
       arm();
     }, () => {
       if (!alive) return;
-      scene.add.text(cx, cy + 112, kit.t('resultsSaveError'), {
-        fontFamily: font, fontSize: '20px', color: '#ff899b',
-      }).setOrigin(0.5).setDepth(12);
+      addLine('cb-results-save-error', 121, kit.t('resultsSaveError'), '#ff899b', '18px');
       // A lost reward is better than a stuck screen: let the player move on.
       saved = true;
       arm();

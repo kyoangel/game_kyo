@@ -1,0 +1,14 @@
+{"label":"entry","sinceReflect":0.3,"t":74.7,"armor":0.18,"cd":0.827}
+{"label":"idle","sinceReflect":5.3,"t":69.6,"armor":0.18,"cd":0.852}
+{"label":"idle","sinceReflect":10.3,"t":64.6,"armor":0.186,"cd":0.877}
+{"label":"idle","sinceReflect":15.3,"t":59.6,"armor":0.276,"cd":0.902}
+{"label":"idle","sinceReflect":20.3,"t":54.6,"armor":0.366,"cd":0.927}
+{"label":"idle","sinceReflect":25.4,"t":49.6,"armor":0.45,"cd":0.952}
+{"label":"idle","sinceReflect":30.4,"t":44.6,"armor":0.45,"cd":0.977}
+{"label":"after reflect (parried=true)","sinceReflect":0.2,"t":56.4,"armor":0.18,"cd":0.918}
+{"label":"timeLeft set 90","sinceReflect":0.4,"t":89.8,"armor":0.18,"cd":0.751}
+{"label":"timeLeft set 65","sinceReflect":0.5,"t":64.8,"armor":0.18,"cd":0.876}
+{"label":"timeLeft set 45","sinceReflect":0.7,"t":44.8,"armor":0.18,"cd":0.976}
+{"label":"timeLeft set 40","sinceReflect":0.9,"t":39.8,"armor":0.18,"cd":1}
+{"label":"timeLeft set 30","sinceReflect":1,"t":29.8,"armor":0.18,"cd":1}
+ERRORS []

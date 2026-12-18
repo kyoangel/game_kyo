@@ -1,0 +1,21 @@
+{"tag":"boss-defeat-40-en-desktop","reason":"defeat","bossHpPct":40,"title":"HERO FALLEN","progress":"Boss HP left: 40%","nearMiss":null,"skill":"Parries 0 · Armor breaks 0 · No-hit 0s"}
+{"tag":"boss-defeat-7-en-desktop","reason":"defeat","bossHpPct":7,"title":"HERO FALLEN","progress":"Boss HP left: 7%","nearMiss":"So close! One more push!","skill":"Parries 0 · Armor breaks 0 · No-hit 0s"}
+{"tag":"boss-timeup-7-en-desktop","reason":"timeUp","bossHpPct":7,"title":"TIME EXPIRED","progress":"Boss HP left: 7%","nearMiss":"So close! A few seconds short!","skill":"Parries 0 · Armor breaks 0 · No-hit 0s"}
+{"tag":"boss-defeat-9.6-en-desktop","reason":"defeat","bossHpPct":10,"title":"HERO FALLEN","progress":"Boss HP left: 10%","nearMiss":null,"skill":"Parries 0 · Armor breaks 0 · No-hit 0s"}
+{"tag":"boss-defeat-9.4-en-desktop","reason":"defeat","bossHpPct":9,"title":"HERO FALLEN","progress":"Boss HP left: 9%","nearMiss":"So close! One more push!","skill":"Parries 0 · Armor breaks 0 · No-hit 0s"}
+{"tag":"overworld-defeat-en-desktop","reason":"defeat","killsToGate":33,"title":"HERO FALLEN","progress":"33 kills to the Demon Gate","nearMiss":null,"skill":"Parries 0 · Armor breaks 0 · No-hit 0s"}
+{"tag":"boss-defeat-40-zh-TW-desktop","reason":"defeat","bossHpPct":40,"title":"勇者倒下","progress":"魔王剩餘血量 40%","nearMiss":null,"skill":"彈反 0 · 破甲 0 · 最長無傷 0 秒","latin":[]}
+{"tag":"boss-defeat-7-zh-TW-desktop","reason":"defeat","bossHpPct":7,"title":"勇者倒下","progress":"魔王剩餘血量 7%","nearMiss":"差一點！再撐一下就贏了！","skill":"彈反 0 · 破甲 0 · 最長無傷 0 秒","latin":[]}
+{"tag":"boss-timeup-7-zh-TW-desktop","reason":"timeUp","bossHpPct":7,"title":"時間耗盡","progress":"魔王剩餘血量 7%","nearMiss":"差一點！只差幾秒就贏了！","skill":"彈反 0 · 破甲 0 · 最長無傷 0 秒","latin":[]}
+{"tag":"boss-defeat-9.6-zh-TW-desktop","reason":"defeat","bossHpPct":10,"title":"勇者倒下","progress":"魔王剩餘血量 10%","nearMiss":null,"skill":"彈反 0 · 破甲 0 · 最長無傷 0 秒","latin":[]}
+{"tag":"boss-defeat-9.4-zh-TW-desktop","reason":"defeat","bossHpPct":9,"title":"勇者倒下","progress":"魔王剩餘血量 9%","nearMiss":"差一點！再撐一下就贏了！","skill":"彈反 0 · 破甲 0 · 最長無傷 0 秒","latin":[]}
+{"tag":"overworld-defeat-zh-TW-desktop","reason":"defeat","killsToGate":33,"title":"勇者倒下","progress":"距離魔王門還差 33 隻","nearMiss":null,"skill":"彈反 0 · 破甲 0 · 最長無傷 0 秒","latin":[]}
+{"tag":"boss-defeat-40-en-touch","reason":"defeat","bossHpPct":40,"title":"HERO FALLEN","progress":"Boss HP left: 40%","nearMiss":null,"skill":"Parries 0 · Armor breaks 0 · No-hit 0s"}
+{"tag":"boss-defeat-7-en-touch","reason":"defeat","bossHpPct":7,"title":"HERO FALLEN","progress":"Boss HP left: 7%","nearMiss":"So close! One more push!","skill":"Parries 0 · Armor breaks 0 · No-hit 0s"}
+{"tag":"boss-timeup-7-en-touch","reason":"timeUp","bossHpPct":7,"title":"TIME EXPIRED","progress":"Boss HP left: 7%","nearMiss":"So close! A few seconds short!","skill":"Parries 0 · Armor breaks 0 · No-hit 0s"}
+{"tag":"overworld-defeat-en-touch","reason":"defeat","killsToGate":33,"title":"HERO FALLEN","progress":"33 kills to the Demon Gate","nearMiss":null,"skill":"Parries 0 · Armor breaks 0 · No-hit 0s"}
+{"tag":"boss-defeat-40-zh-TW-touch","reason":"defeat","bossHpPct":40,"title":"勇者倒下","progress":"魔王剩餘血量 40%","nearMiss":null,"skill":"彈反 0 · 破甲 0 · 最長無傷 0 秒","latin":[]}
+{"tag":"boss-defeat-7-zh-TW-touch","reason":"defeat","bossHpPct":7,"title":"勇者倒下","progress":"魔王剩餘血量 7%","nearMiss":"差一點！再撐一下就贏了！","skill":"彈反 0 · 破甲 0 · 最長無傷 0 秒","latin":[]}
+{"tag":"boss-timeup-7-zh-TW-touch","reason":"timeUp","bossHpPct":7,"title":"時間耗盡","progress":"魔王剩餘血量 7%","nearMiss":"差一點！只差幾秒就贏了！","skill":"彈反 0 · 破甲 0 · 最長無傷 0 秒","latin":[]}
+{"tag":"overworld-defeat-zh-TW-touch","reason":"defeat","killsToGate":33,"title":"勇者倒下","progress":"距離魔王門還差 33 隻","nearMiss":null,"skill":"彈反 0 · 破甲 0 · 最長無傷 0 秒","latin":[]}
+ERRORS []

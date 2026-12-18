@@ -13,7 +13,7 @@ import {
   PARRY_TIME_BONUS,
   WAVE_FIRST,
   WAVE_INTERVAL,
-  WAVE_EARLY_THRESHOLD,
+  WAVE_EARLY_WARNING_TIME,
   addFever,
   addRunTime,
   applyBossDamage,
@@ -21,6 +21,7 @@ import {
   biomeForLoop,
   blessingEffect,
   bossClockOnEntry,
+  bossDifficulty,
   calculateRunShards,
   combatStatsForLoop,
   computeCleaveDamage,
@@ -34,10 +35,15 @@ import {
   nextWaveDueAt,
   purchaseCampUpgrade,
   rankUpBlessing,
+  recordBossHit,
   recordEnemyDefeat,
+  recordHeroDamage,
   rollBlessingChoices,
+  stepBossAiTimer,
   stepFever,
+  summarizeRun,
   unlockOrEquipWeapon,
+  waveKillRate,
   waveSpawnCount,
   waveSpawnTime,
   MAX_UPGRADE_RANK,
@@ -64,13 +70,32 @@ describe('chrono-blade pure simulation', () => {
   });
 
   it('advances a low-population wave with a full warning and keeps a closer deadline', () => {
-    expect(WAVE_EARLY_THRESHOLD).toBe(3);
-    expect(nextWaveDueAt(2, 10, 4)).toBe(10);
-    const due = nextWaveDueAt(2, 10, 3);
-    expect(due).toBe(3.5);
-    expect(nextWaveDueAt(2.25, due, 0)).toBe(due);
-    expect(nextWaveDueAt(3, due, 5)).toBe(due);
-    expect(nextWaveDueAt(9.5, 10, 0)).toBe(10);
+    expect(nextWaveDueAt(2, 10, 5, 5, 0)).toBe(10);
+    const due = nextWaveDueAt(2, 10, 4, 5, 0);
+    expect(due).toBe(2 + WAVE_EARLY_WARNING_TIME);
+    expect(nextWaveDueAt(2.25, due, 0, 5, 0)).toBe(due);
+    expect(nextWaveDueAt(2.5, due, 5, 5, 0)).toBe(due);
+    expect(nextWaveDueAt(9.5, 10, 0, 5, 0)).toBe(10);
+    expect(nextWaveDueAt(2, 10, 10, 17, 0)).toBe(due);
+  });
+
+  it('never calls an early wave while the wave just sent is still almost whole', () => {
+    // A fast killer (bonus 3) right after an 8-enemy wave landed: 8 live must not trigger the next one.
+    expect(nextWaveDueAt(2, 11, 8, 8, 2.1)).toBe(11);
+    expect(nextWaveDueAt(2, 11, 6, 8, 2.1)).toBe(2 + WAVE_EARLY_WARNING_TIME);
+  });
+
+  it('uses an eight-second active window to bring faster killers larger, earlier waves', () => {
+    expect(waveKillRate([1, 2, 2.1, 9, 10, 11], 10)).toBe(3 / 8);
+    const killsAt = Array.from({ length: 12 }, (_, i) => i / 2);
+    const slow = waveKillRate(killsAt.slice(0, 6), 6);
+    const fast = waveKillRate(killsAt, 6);
+    expect(nextWaveDueAt(6, 12, 8, 10, slow)).toBe(12);
+    expect(nextWaveDueAt(6, 12, 8, 10, fast)).toBe(6 + WAVE_EARLY_WARNING_TIME);
+    expect(waveSpawnCount(0, 6, slow)).toBe(6);
+    expect(waveSpawnCount(0, 6, fast)).toBe(7);
+    expect(waveSpawnCount(0, 0, 20)).toBe(9);
+    expect(waveSpawnCount(0, 19, fast)).toBe(3);
   });
 
   it('adds five gate kills per loop up to 60', () => {
@@ -143,11 +168,11 @@ describe('chrono-blade pure simulation', () => {
     { loop: 1, old: [[7, 22], [11, 42], [16, 78], [16, 960]], tuned: [[7, 22], [11, 42], [16, 78], [16, 960]] },
     { loop: 2, old: [[9, 31], [13, 59], [20, 109], [20, 1392]], tuned: [[9, 33], [14, 63], [21, 117], [21, 1497]] },
     { loop: 3, old: [[10, 43], [16, 82], [24, 153], [25, 2019]], tuned: [[11, 44], [18, 84], [26, 156], [27, 2034]] },
-    { loop: 4, old: [[13, 60], [20, 115], [29, 214], [31, 2928]], tuned: [[12, 51], [20, 97], [28, 181], [29, 2631]] },
-    { loop: 5, old: [[16, 85], [24, 161], [35, 300], [39, 4245]], tuned: [[14, 58], [22, 111], [31, 206], [32, 3225]] },
-    { loop: 6, old: [[19, 118], [30, 226], [43, 420], [49, 6153]], tuned: [[15, 65], [24, 124], [34, 231], [35, 3822]] },
-    { loop: 7, old: [[23, 166], [36, 316], [53, 587], [61, 8922]], tuned: [[16, 72], [26, 138], [37, 256], [38, 4416]] },
-    { loop: 8, old: [[28, 232], [44, 443], [64, 822], [76, 12936]], tuned: [[18, 79], [28, 151], [40, 281], [41, 5010]] },
+    { loop: 4, old: [[13, 60], [20, 115], [29, 214], [31, 2928]], tuned: [[12, 47], [20, 90], [28, 168], [29, 2631]] },
+    { loop: 5, old: [[16, 85], [24, 161], [35, 300], [39, 4245]], tuned: [[14, 51], [22, 97], [31, 180], [32, 3225]] },
+    { loop: 6, old: [[19, 118], [30, 226], [43, 420], [49, 6153]], tuned: [[15, 54], [24, 103], [34, 191], [35, 3822]] },
+    { loop: 7, old: [[23, 166], [36, 316], [53, 587], [61, 8922]], tuned: [[16, 57], [26, 109], [37, 203], [38, 4416]] },
+    { loop: 8, old: [[28, 232], [44, 443], [64, 822], [76, 12936]], tuned: [[18, 61], [28, 116], [40, 215], [41, 5010]] },
   ])('uses the tuned attack and HP in loop $loop', ({ loop, old, tuned }) => {
     const kinds = ['slime', 'goblin', 'knight', 'boss'] as const;
     const actual = kinds.map((kind) => {
@@ -274,6 +299,58 @@ describe('chrono-blade pure simulation', () => {
     expect(boss.stagger).toBe(7);
     boss.staggerTimer = 0;
     expect(applyBossDamage(boss, 100, 'dash').damage).toBe(18);
+  });
+
+  it('ramps mercy after ten active seconds, caps it at 45%, and resets on a fresh reflect', () => {
+    const boss = createBossState(1);
+    const damage = (elapsed: number) => applyBossDamage(boss, 100, 'cleave', 0, bossDifficulty(elapsed, 40).armorMult).damage;
+    expect(damage(10)).toBe(18);
+    expect(damage(15)).toBe(27);
+    expect(damage(25)).toBe(45);
+    expect(damage(120)).toBe(45);
+    expect(damage(0)).toBe(18);
+    boss.staggerTimer = 1;
+    expect(damage(25)).toBe(200);
+  });
+
+  it.each([[30, 1], [40, 1], [60, 0.9], [90, 0.75], [100, 0.75]])(
+    'scales boss attack timing at %s seconds left', (timeLeft, expected) => {
+      const { cooldownMult } = bossDifficulty(0, timeLeft);
+      expect(cooldownMult).toBeCloseTo(expected);
+      expect(stepBossAiTimer(1, 0.1, false, cooldownMult)).toBeCloseTo(1 - 0.1 / expected);
+      expect(stepBossAiTimer(1, 0.1, true, cooldownMult)).toBeCloseTo(1 - 0.128 / expected);
+    },
+  );
+
+  it('summarizes completed and current no-hit streaks using active time across phases', () => {
+    const save = defaultMeta();
+    const run = createRunState(save);
+    run.stats = recordHeroDamage(run.stats, 12);
+    run.phase = 'boss';
+    run.stats = recordHeroDamage(run.stats, 20);
+    const boss = createBossState(1);
+    expect(summarizeRun(run, save, 'defeat', 24, boss).longestNoHitSeconds).toBe(12);
+    expect(summarizeRun(run, save, 'timeUp', 38, boss).longestNoHitSeconds).toBe(18);
+    expect(summarizeRun(createRunState(save), save, 'timeUp', 30).longestNoHitSeconds).toBe(30);
+  });
+
+  it('counts only new armor breaks and records the final phase progress', () => {
+    const save = defaultMeta();
+    const run = createRunState(save);
+    run.stats = { ...run.stats, kills: 31, parries: 3 };
+    expect(summarizeRun(run, save, 'defeat', 15).killsToGate).toBe(9);
+    run.stats.kills = 41;
+    expect(summarizeRun(run, save, 'timeUp', 15).killsToGate).toBe(0);
+    run.phase = 'boss';
+    const boss = createBossState(1);
+    boss.hp = 92; // 9.58% remaining
+    run.stats = recordBossHit(run.stats, boss, true);
+    run.stats = recordBossHit(run.stats, boss, false);
+    const summary = summarizeRun(run, save, 'timeUp', 30, boss);
+    expect(summary).toMatchObject({ parries: 3, armorBreaks: 1, bossHpPct: 10 });
+    expect(summary).not.toHaveProperty('killsToGate');
+    boss.hp = 0;
+    expect(summarizeRun(run, save, 'victory', 31, boss)).toMatchObject({ won: true, bossHpPct: 0 });
   });
 
   it('caps all damage sources at 30% of max HP per stagger and resets the budget on the next break', () => {
