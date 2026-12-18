@@ -1,17 +1,17 @@
 {
   "slug": "chrono-blade",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "title": {
     "en": "Chrono Blade",
     "zh-TW": "時光斬勇者"
   },
   "description": {
-    "en": "Slash against a ticking clock! Monster waves pour in from every side: reach your difficulty tier's kill quota to break the Demon Gate's seal, draft Roguelike Blessings that stack up to rank 3, then reflect the Demon Lord's fireballs to shatter his armor. Every kill adds time based on your difficulty tier. Spend Chrono Shards at camp and push on to the next loop.",
-    "zh-TW": "與倒數時鐘賽跑的斬擊動作遊戲！怪物從四面八方一波波湧來：達到所選難度的擊殺目標即可打破魔王門封印，挑選最多可升到 3 階的 隨機祝福，再彈反魔王的火球擊碎他的護甲。每擊敗一隻怪物就依所選難度增加時間。回營地用時光碎片強化，挑戰下一個輪迴。"
+    "en": "Read enemy attacks and time your parries to trigger Chrono Break. Fight through rising waves, gather loot during the lull, and open the Demon Gate. Spend Chrono Shards at camp and push on to the next loop.",
+    "zh-TW": "看準敵人出招的時機彈反，觸發時光破綻。迎戰逐漸增強的怪物浪潮，在空檔收集戰利品並開啟魔王門。回營地用時光魔晶強化，挑戰下一個輪迴。"
   },
   "instructions": {
-    "en": "Move with WASD, arrow keys, or the touch joystick. Auto-cleave nearby enemies. Press Space or Shift, click, or tap Dash to dash-cleave and reflect fireballs. The first move or dash starts the clock, which keeps ticking in the village while you use upgrade pads. Defeat monsters to open the Demon Gate. Each monster defeated adds time based on your difficulty tier. Break crystals for 3 seconds and land reflected hits on the boss for 2 seconds, up to 45 seconds before entering the gate. Choose a Blessing when offered.",
-    "zh-TW": "用方向鍵或觸控搖桿移動，靠近敵人會自動揮斬。按空白鍵、點擊滑鼠，或輕觸衝刺按鈕，即可衝刺斬並彈反火球。首次移動或衝刺即開始倒數，在村莊使用強化陣時也會繼續計時。擊敗怪物可開啟魔王門，每擊敗一隻怪物就依所選難度增加時間。打破水晶可增加 3 秒，彈反火球命中魔王可增加 2 秒，進入魔王門前，倒數最多累積到 45 秒。出現祝福選單時可選擇一項祝福。"
+    "en": "Move with WASD, arrows, or the touch joystick. Hold Space or GUARD to block, and press just before a hit lands to parry. Press Shift, click, or tap DASH to dash-cleave. Auto-cleave nearby enemies when your guard is down. Defeat monsters to open the Demon Gate, then choose when to enter. Pick a Blessing when offered.",
+    "zh-TW": "用方向鍵或觸控搖桿移動。按住空白鍵或格擋鍵防禦，在攻擊即將命中時按下即可彈反。按換檔鍵、點擊滑鼠或輕觸衝刺鍵可發動衝刺斬。放下防禦時會自動揮斬附近敵人。擊敗怪物開啟魔王門，再選擇進入的時機。出現祝福選單時可選擇一項祝福。"
   },
   "tags": ["action", "rpg", "roguelike"],
   "orientation": "landscape",
@@ -19,7 +19,7 @@
   "cover": "cover.svg",
   "store": {
     "controls": {
-      "en": "- WASD or Arrow Keys (or drag on touch) to move\n- Auto-Cleave nearby enemies & crates\n- Space / Shift / Click to Dash-Cleave & PARRY Boss fireballs\n- 1 / 2 / 3 (or click) to pick Roguelike Blessings\n- Esc / P to Pause"
+      "en": "- WASD or arrows (or drag on touch) to move\n- Hold Space or GUARD to block. Time the press to parry.\n- Shift / Click / DASH to dash-cleave\n- 1 / 2 / 3 (or tap) to pick Blessings\n- Esc / P to pause"
     },
     "crazygames": {
       "category": "Action",

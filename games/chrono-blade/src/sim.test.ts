@@ -10,9 +10,6 @@ import {
   MAX_LIVE_ENEMIES,
   MAX_BLESSING_RANK,
   PARRY_TIME_BONUS,
-  WAVE_FIRST,
-  WAVE_INTERVAL,
-  WAVE_EARLY_WARNING_TIME,
   addFever,
   addRunTime,
   applyBossDamage as resolveBossDamage,
@@ -31,7 +28,6 @@ import {
   gateQuotaForLoop,
   getWeaponSpec,
   grantXpAndGold,
-  nextWaveDueAt,
   purchaseCampUpgrade,
   rankUpBlessing,
   recordBossHit,
@@ -42,9 +38,11 @@ import {
   stepFever,
   summarizeRun,
   unlockOrEquipWeapon,
-  waveKillRate,
   waveSpawnCount,
-  waveSpawnTime,
+  waveBuildSpacing,
+  wavePhaseAt,
+  peakPack,
+  knightTelegraphSeconds,
   MAX_UPGRADE_RANK,
   UPGRADE_COSTS,
   xpForLevel,
@@ -59,50 +57,30 @@ function applyBossDamage(...args: Parameters<typeof resolveBossDamage>) {
 const beginnerArmoredDamage = Math.round(100 * TIERS.beginner.armorMult);
 
 describe('chrono-blade pure simulation', () => {
-  it('starts waves at 10 seconds and adds one enemy every two waves', () => {
-    expect(WAVE_FIRST).toBe(10);
-    expect(WAVE_INTERVAL).toBe(9);
-    const waves = [0, 1, 2, 3, 4, 5, 6, 7];
-    expect(waves.map(waveSpawnTime)).toEqual([10, 19, 28, 37, 46, 55, 64, 73]);
-    expect(waves.map((wave) => waveSpawnCount(wave, 0))).toEqual([5, 5, 6, 6, 7, 7, 8, 8]);
+  it('cycles through build, peak and harvest on the fixed 15-second rhythm', () => {
+    expect([0, 6.999, 7, 10.999, 11, 14.999, 15, 22, 26].map(wavePhaseAt)).toEqual([
+      'build', 'build', 'peak', 'peak', 'harvest', 'harvest', 'build', 'peak', 'harvest',
+    ]);
+    expect(waveBuildSpacing('beginner')).toBe(0.8);
+    expect(waveBuildSpacing('easy')).toBe(1);
+    expect(waveBuildSpacing('demon')).toBeCloseTo(0.8 / 1.3);
+    expect(peakPack('beginner')).toEqual({ slimes: 6, elite: false });
+    expect(peakPack('normal')).toEqual({ slimes: 7, elite: true });
+    expect(peakPack('demon')).toEqual({ slimes: 8, elite: true });
+    expect(knightTelegraphSeconds('easy')).toBe(0.65);
+    expect(knightTelegraphSeconds('beginner')).toBe(0.65);
+    expect(knightTelegraphSeconds('normal')).toBe(0.45);
   });
 
-  it('trims or skips waves to stay within the live enemy cap', () => {
+  it('adds one minion every two build waves and keeps those waves within the live cap', () => {
+    const waves = [0, 1, 2, 3, 4, 5, 6, 7];
+    expect(waves.map((wave) => waveSpawnCount(wave, 0))).toEqual([5, 5, 6, 6, 7, 7, 8, 8]);
     expect(MAX_LIVE_ENEMIES).toBe(22);
     expect(waveSpawnCount(0, 17)).toBe(5);
     expect(waveSpawnCount(2, 19)).toBe(3);
     expect(waveSpawnCount(3, 22)).toBe(0);
     expect(waveSpawnCount(4, 24)).toBe(0);
     expect(waveSpawnCount(100, 0)).toBe(22);
-  });
-
-  it('advances a low-population wave with a full warning and keeps a closer deadline', () => {
-    expect(nextWaveDueAt(2, 10, 5, 5, 0)).toBe(10);
-    const due = nextWaveDueAt(2, 10, 4, 5, 0);
-    expect(due).toBe(2 + WAVE_EARLY_WARNING_TIME);
-    expect(nextWaveDueAt(2.25, due, 0, 5, 0)).toBe(due);
-    expect(nextWaveDueAt(2.5, due, 5, 5, 0)).toBe(due);
-    expect(nextWaveDueAt(9.5, 10, 0, 5, 0)).toBe(10);
-    expect(nextWaveDueAt(2, 10, 10, 17, 0)).toBe(due);
-  });
-
-  it('never calls an early wave while the wave just sent is still almost whole', () => {
-    // A fast killer (bonus 3) right after an 8-enemy wave landed: 8 live must not trigger the next one.
-    expect(nextWaveDueAt(2, 11, 8, 8, 2.1)).toBe(11);
-    expect(nextWaveDueAt(2, 11, 6, 8, 2.1)).toBe(2 + WAVE_EARLY_WARNING_TIME);
-  });
-
-  it('uses an eight-second active window to bring faster killers larger, earlier waves', () => {
-    expect(waveKillRate([1, 2, 2.1, 9, 10, 11], 10)).toBe(3 / 8);
-    const killsAt = Array.from({ length: 12 }, (_, i) => i / 2);
-    const slow = waveKillRate(killsAt.slice(0, 6), 6);
-    const fast = waveKillRate(killsAt, 6);
-    expect(nextWaveDueAt(6, 12, 8, 10, slow)).toBe(12);
-    expect(nextWaveDueAt(6, 12, 8, 10, fast)).toBe(6 + WAVE_EARLY_WARNING_TIME);
-    expect(waveSpawnCount(0, 6, slow)).toBe(6);
-    expect(waveSpawnCount(0, 6, fast)).toBe(7);
-    expect(waveSpawnCount(0, 0, 20)).toBe(9);
-    expect(waveSpawnCount(0, 19, fast)).toBe(3);
   });
 
   it('adds five Beginner gate kills per loop up to 88', () => {
@@ -271,7 +249,7 @@ describe('chrono-blade pure simulation', () => {
     expect(run.blessings['thunder-dash']).toBe(3);
     expect(blessingEffect('whirlwind', 3)).toEqual({ rangeBonus: 48 });
     expect(blessingEffect('thunder-dash', 3)).toEqual({ bolts: 3, cooldownReduction: 30 });
-    expect(blessingEffect('fireball-parry', 3)).toEqual({ stagger: 88 });
+    expect(blessingEffect('fireball-parry', 3)).toEqual({ stagger: 88, windowMs: 80 });
     expect(blessingEffect('vampiric-edge', 3)).toEqual({ killHeal: 10, critHeal: 6 });
     expect(blessingEffect('twin-echo', 3)).toEqual({ damage: 75 });
     expect(blessingEffect('chrono-freeze', 3)).toEqual({ slow: 35, duration: 2.4, seconds: 4 });
@@ -384,7 +362,7 @@ describe('chrono-blade pure simulation', () => {
     expect(applyBossDamage(boss, 300, 'dash').damage).toBe(damageCap);
   });
 
-  it('breaks armor on the second base reflection and preserves higher Chrono Parry+ gains', () => {
+  it('breaks armor on the second base reflection and preserves higher Parry Mastery gains', () => {
     const boss = createBossState(1);
     expect(applyBossDamage(boss, 100, 'reflected-fireball').newlyStaggered).toBe(false);
     expect(boss.stagger).toBe(50);

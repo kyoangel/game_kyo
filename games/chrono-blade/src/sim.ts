@@ -1,4 +1,9 @@
-import { clampDdaStep, ddaMultipliers, DEFAULT_TIER, defaultDdaSteps, isTierId, isTierUnlocked, minionAttackMultiplier, sanitizeDdaSteps, TIERS, type TierId } from './difficulty.ts';
+import {
+  CHRONO_BREAK_CHAIN_GAP_MS, CHRONO_BREAK_ENEMY_SPEED, CHRONO_BREAK_SECONDS,
+  PARRY_EARLY_MS, PARRY_FOCUS_MS, PARRY_LOCKOUT_MS, PARRY_RELEASE_HOLD_MS, PARRY_WINDOWS_MS,
+  clampDdaStep, ddaMultipliers, DEFAULT_TIER, defaultDdaSteps, isTierId, isTierUnlocked,
+  minionAttackMultiplier, sanitizeDdaSteps, TIERS, type TierId,
+} from './difficulty.ts';
 
 export type BiomeId = 'meadow' | 'tundra' | 'caldera';
 export type EnemyKind = 'slime' | 'goblin' | 'knight';
@@ -24,7 +29,6 @@ export interface WeaponSpec {
   moveSpeedMult: number;
   knockbackMult: number;
   feverGainMult: number;
-  parryBonusMs: number;
   accentColor: number;
 }
 
@@ -40,7 +44,6 @@ export const WEAPONS: readonly WeaponSpec[] = [
     moveSpeedMult: 1.0,
     knockbackMult: 1.0,
     feverGainMult: 1.0,
-    parryBonusMs: 0,
     accentColor: 0xffd95a,
   },
   {
@@ -54,7 +57,6 @@ export const WEAPONS: readonly WeaponSpec[] = [
     moveSpeedMult: 1.18,
     knockbackMult: 0.72,
     feverGainMult: 1.35,
-    parryBonusMs: 0,
     accentColor: 0x42f5ff,
   },
   {
@@ -68,7 +70,6 @@ export const WEAPONS: readonly WeaponSpec[] = [
     moveSpeedMult: 0.94,
     knockbackMult: 1.6,
     feverGainMult: 1.15,
-    parryBonusMs: 50,
     accentColor: 0xff4d6d,
   },
 ];
@@ -89,7 +90,7 @@ const BLESSING_EFFECTS = {
   'thunder-dash': [
     { bolts: 3, cooldownReduction: 20 }, { bolts: 3, cooldownReduction: 25 }, { bolts: 3, cooldownReduction: 30 },
   ],
-  'fireball-parry': [{ stagger: 68 }, { stagger: 78 }, { stagger: 88 }],
+  'fireball-parry': [{ stagger: 68, windowMs: 30 }, { stagger: 78, windowMs: 55 }, { stagger: 88, windowMs: 80 }],
   'vampiric-edge': [{ killHeal: 6, critHeal: 4 }, { killHeal: 8, critHeal: 5 }, { killHeal: 10, critHeal: 6 }],
   'twin-echo': [{ damage: 55 }, { damage: 65 }, { damage: 75 }],
   'chrono-freeze': [
@@ -101,15 +102,17 @@ export const UPGRADE_KEYS: readonly UpgradeKey[] = ['hourglass', 'whetstone', 'v
 export const UPGRADE_COSTS: readonly number[] = [40, 75, 120, 180, 260];
 export const MAX_UPGRADE_RANK = UPGRADE_COSTS.length;
 
-export const WAVE_FIRST = 10;
-export const WAVE_INTERVAL = 9;
-export const WAVE_WARNING_TIME = 1.5;
-export const WAVE_EARLY_WARNING_TIME = 0.8;
-const WAVE_EARLY_MIN_LIVE = 4;
-const WAVE_EARLY_LIVE_FRACTION = 0.55;
-const WAVE_KILL_RATE_WINDOW = 8;
-const WAVE_KILLS_PER_SECOND_PER_BONUS = 0.6;
-const WAVE_MAX_BONUS = 4;
+export const WAVE_BUILD_SECONDS = 7;
+export const WAVE_PEAK_SECONDS = 4;
+export const WAVE_HARVEST_SECONDS = 4;
+export const WAVE_CYCLE_SECONDS = WAVE_BUILD_SECONDS + WAVE_PEAK_SECONDS + WAVE_HARVEST_SECONDS;
+export const WAVE_BUILD_SPACING = 0.8;
+export const WAVE_WARNING_TIME = 0.45;
+export const PEAK_ENCIRCLE_RADIUS = 300;
+export const PEAK_ELITE_HP_MULT = 1.6;
+export const PEAK_BONUS_GOLD_MULT = 0.15;
+export const PEAK_BONUS_SECONDS = 2;
+export const KNIGHT_LUNGE_SPEED = 420;
 export const MAX_LIVE_ENEMIES = 22;
 export const CLOCK_MAX = 45;
 export const PARRY_TIME_BONUS = 2;
@@ -128,11 +131,10 @@ const BOSS_COOLDOWN_MIN = 0.55;
 const BOSS_COOLDOWN_MAX = 1.4;
 export const BOSS_STAGGER_DAMAGE_CAP = 0.30;
 const BOSS_STAGGER_DAMAGE_MULT = 2;
-const BOSS_STAGGER_BY_HIT = { cleave: 2, dash: 3, lightning: 2, 'reflected-fireball': 50 } as const;
+const BOSS_STAGGER_BY_HIT = { cleave: 2, dash: 3, lightning: 2, 'reflected-fireball': 50, 'parried-strike': 40 } as const;
 export type BossHitSource = keyof typeof BOSS_STAGGER_BY_HIT;
 export const BOSS_TIME_BASE = 45;
 export const BOSS_CLOCK_MAX = 90;
-export const BOSS_PREP_PARRY_PADDING = 58;
 export const BOSS_PREP_SPEED_BONUS = 15;
 export const BOSS_PREP_SHIELD_RECHARGE = 6;
 
@@ -174,6 +176,9 @@ export interface RunSummary {
   level: number;
   kills: number;
   parries: number;
+  blocks: number;
+  chronoBreaks: number;
+  perfectRate: number;
   armorBreaks: number;
   longestNoHitSeconds: number;
   bossDmgPct: number;
@@ -207,6 +212,9 @@ export interface RunState {
   stats: {
     kills: number;
     parries: number;
+    blocks: number;
+    chronoBreaks: number;
+    parryableHitsTaken: number;
     armorBreaks: number;
     longestNoHitSeconds: number;
     lastDamageAt: number;
@@ -303,33 +311,29 @@ export function gateQuotaForLoop(loop: number, tier = DEFAULT_TIER): number {
   return Math.min(cap, first + Math.max(0, Math.floor(loop) - 1) * perLoop);
 }
 
-export function waveSpawnTime(waveIndex: number): number {
-  return WAVE_FIRST + waveIndex * WAVE_INTERVAL;
+export function wavePhaseAt(elapsed: number): 'build' | 'peak' | 'harvest' {
+  const cycleTime = elapsed % WAVE_CYCLE_SECONDS;
+  if (cycleTime < WAVE_BUILD_SECONDS) return 'build';
+  return cycleTime < WAVE_BUILD_SECONDS + WAVE_PEAK_SECONDS ? 'peak' : 'harvest';
 }
 
-export function waveKillRate(killsAt: readonly number[], activeSeconds: number): number {
-  const cutoff = activeSeconds - WAVE_KILL_RATE_WINDOW;
-  return killsAt.filter((at) => at > cutoff && at <= activeSeconds).length / WAVE_KILL_RATE_WINDOW;
+export function waveBuildSpacing(tier: TierId): number {
+  return WAVE_BUILD_SPACING / TIERS[tier].waveSizeMult;
 }
 
-function waveKillBonus(killRate: number): number {
-  return Math.min(WAVE_MAX_BONUS, Math.floor(killRate / WAVE_KILLS_PER_SECOND_PER_BONUS));
-}
-
-export function nextWaveDueAt(elapsed: number, scheduledAt: number, liveEnemies: number, lastWaveSize: number, killRate: number): number {
-  const reserve = Math.max(WAVE_EARLY_MIN_LIVE, Math.ceil(lastWaveSize * WAVE_EARLY_LIVE_FRACTION));
-  // The kill-rate bonus already enlarges the wave, so the threshold must stay below the wave just sent:
-  // otherwise a fast killer gets a second wave the moment the first one lands.
-  const threshold = Math.min(reserve + waveKillBonus(killRate), Math.max(WAVE_EARLY_MIN_LIVE, lastWaveSize - 2));
-  return liveEnemies <= threshold
-    ? Math.min(scheduledAt, elapsed + WAVE_EARLY_WARNING_TIME)
-    : scheduledAt;
-}
-
-export function waveSpawnCount(waveIndex: number, liveEnemies: number, killRate = 0, tier = DEFAULT_TIER, step = 0): number {
-  const baseSize = 5 + Math.floor(waveIndex / 2) + waveKillBonus(killRate);
+export function waveSpawnCount(waveIndex: number, liveEnemies: number, tier = DEFAULT_TIER, step = 0): number {
+  const baseSize = 5 + Math.floor(waveIndex / 2);
   const waveSize = Math.round(baseSize * TIERS[tier].waveSizeMult * ddaMultipliers(step).wave);
   return Math.min(waveSize, Math.max(0, MAX_LIVE_ENEMIES - liveEnemies));
+}
+
+export function peakPack(tier: TierId) {
+  if (tier === 'easy' || tier === 'beginner') return { slimes: 6, elite: false };
+  return { slimes: tier === 'normal' ? 7 : 8, elite: true };
+}
+
+export function knightTelegraphSeconds(tier: TierId): number {
+  return tier === 'easy' || tier === 'beginner' ? 0.65 : 0.45;
 }
 
 // Carry fractional knights across waves so small waves still honor the share modifier.
@@ -373,7 +377,7 @@ export function createRunState(save: MetaSave): RunState {
     fever: 0,
     feverTimer: 0,
     blessings: {},
-    stats: { kills: 0, parries: 0, armorBreaks: 0, longestNoHitSeconds: 0, lastDamageAt: 0, maxCombo: 0, bossDmgPct: 0 },
+    stats: { kills: 0, parries: 0, blocks: 0, chronoBreaks: 0, parryableHitsTaken: 0, armorBreaks: 0, longestNoHitSeconds: 0, lastDamageAt: 0, maxCombo: 0, bossDmgPct: 0 },
   };
 }
 
@@ -612,11 +616,104 @@ export function stepBossAiTimer(timer: number, dt: number, enraged: boolean, coo
   return timer - dt * (enraged ? 1.28 : 1) / cooldownMult;
 }
 
+export type ParryModel = 'press' | 'release';
+
+export interface GuardState {
+  guardHeld: boolean;
+  lastPressMs: number;
+  lastWindowOpenMs: number;
+  releaseArmed: boolean;
+}
+
+export function initialGuard(): GuardState {
+  return { guardHeld: false, lastPressMs: -Infinity, lastWindowOpenMs: -Infinity, releaseArmed: false };
+}
+
+export function pressGuard(state: GuardState, nowMs: number, model: ParryModel): GuardState {
+  if (state.guardHeld) return state;
+  const eligible = nowMs - state.lastPressMs >= PARRY_LOCKOUT_MS;
+  return {
+    guardHeld: true,
+    lastPressMs: nowMs,
+    lastWindowOpenMs: eligible && model === 'press' ? nowMs : -Infinity,
+    releaseArmed: eligible && model === 'release',
+  };
+}
+
+export function releaseGuard(state: GuardState, nowMs: number): GuardState {
+  if (!state.guardHeld) return state;
+  const opens = state.releaseArmed && nowMs - state.lastPressMs >= PARRY_RELEASE_HOLD_MS;
+  return {
+    ...state, guardHeld: false, releaseArmed: false,
+    lastWindowOpenMs: opens ? nowMs : state.lastWindowOpenMs,
+  };
+}
+
+export function parryWindowMs(tier: TierId, masteryRank = 0, prep: BossPrep | null = null): number {
+  return PARRY_WINDOWS_MS[tier] + (blessingEffect('fireball-parry', masteryRank)?.windowMs ?? 0)
+    + (prep === 'parryFocus' ? PARRY_FOCUS_MS : 0);
+}
+
+export interface IncomingHitTiming {
+  impactMs: number;
+  lastWindowOpenMs: number;
+  windowMs: number;
+  guardHeld: boolean;
+}
+
+export function classifyIncomingHit({ impactMs, lastWindowOpenMs, windowMs, guardHeld }: IncomingHitTiming): 'parry' | 'block' | 'hit' {
+  const elapsed = impactMs - lastWindowOpenMs;
+  if (elapsed >= 0 && elapsed <= windowMs) return 'parry';
+  return guardHeld ? 'block' : 'hit';
+}
+
+export function blockEarlyByMs(timing: IncomingHitTiming, lastPressMs: number): number | undefined {
+  const sincePress = timing.impactMs - lastPressMs;
+  if (sincePress < 0 || sincePress > PARRY_EARLY_MS || classifyIncomingHit(timing) !== 'block') return undefined;
+  return Math.max(0, sincePress - timing.windowMs);
+}
+
+export function chronoBreakChainTarget(tier: TierId): number {
+  return tier === 'easy' || tier === 'beginner' ? 2 : 3;
+}
+
+export function liveParryChain(chain: number, lastParryMs: number, nowMs: number): number {
+  return nowMs - lastParryMs <= CHRONO_BREAK_CHAIN_GAP_MS ? chain : 0;
+}
+
+export function chronoBreakActive(expiresMs: number, nowMs: number): boolean {
+  return nowMs < expiresMs;
+}
+
+export function chronoBreakEnd(nowMs: number): number {
+  return nowMs + CHRONO_BREAK_SECONDS * 1000;
+}
+
+export function enemyTimeScale(expiresMs: number, nowMs: number): number {
+  return chronoBreakActive(expiresMs, nowMs) ? CHRONO_BREAK_ENEMY_SPEED : 1;
+}
+
+export function perfectRate({ parries, blocks, parryableHitsTaken }: Pick<RunState['stats'], 'parries' | 'blocks' | 'parryableHitsTaken'>): number {
+  const total = parries + blocks + parryableHitsTaken;
+  return total === 0 ? 0 : parries / total;
+}
+
+/** Time to the near edge of the target along the projectile's current velocity. */
+export function timeToContactMs(dx: number, dy: number, vx: number, vy: number, radius: number): number | null {
+  if (dx * dx + dy * dy <= radius * radius) return 0;
+  const speed = Math.hypot(vx, vy);
+  if (speed === 0) return null;
+  const along = (dx * vx + dy * vy) / speed;
+  const cross = (dx * vy - dy * vx) / speed;
+  if (along < 0 || Math.abs(cross) > radius) return null;
+  return (along - Math.sqrt(radius * radius - cross * cross)) / speed * 1000;
+}
+
 export function bossStaggerGain(tier: TierId, hit: BossHitSource, parryRank = 0): number {
   if (hit === 'reflected-fireball') {
     return Math.max(BOSS_STAGGER_BY_HIT[hit], blessingEffect('fireball-parry', parryRank)?.stagger ?? 0);
   }
-  return TIERS[tier].parryRequired ? 0 : BOSS_STAGGER_BY_HIT[hit];
+  return TIERS[tier].parryRequired && hit !== 'parried-strike' ? 0 : BOSS_STAGGER_BY_HIT[hit];
 }
 
 export function applyBossDamage(
@@ -632,7 +729,7 @@ export function applyBossDamage(
   const damageBudget = staggered
     ? Math.max(0, Math.floor(boss.maxHp * BOSS_STAGGER_DAMAGE_CAP) - boss.staggerDamageTaken)
     : boss.hp;
-  const requestedDamage = Math.min(boss.hp, damageBudget, damageMult > 0 ? Math.max(1, Math.round(dmg * damageMult)) : 0);
+  const requestedDamage = Math.min(boss.hp, damageBudget, damageMult > 0 && dmg > 0 ? Math.max(1, Math.round(dmg * damageMult)) : 0);
 
   const lines = TIERS[tier].lockLines;
   let targetHp = boss.hp - requestedDamage;
@@ -697,6 +794,9 @@ export function summarizeRun(
     level: run.level,
     kills: run.stats.kills,
     parries: run.stats.parries,
+    blocks: run.stats.blocks,
+    chronoBreaks: run.stats.chronoBreaks,
+    perfectRate: perfectRate(run.stats),
     armorBreaks: run.stats.armorBreaks,
     longestNoHitSeconds: longestNoHitSeconds(run.stats, activeSeconds),
     bossDmgPct: run.stats.bossDmgPct,

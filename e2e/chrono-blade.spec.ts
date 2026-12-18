@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import type Phaser from 'phaser';
 import {
-  BLESSING_IDS, defaultMeta, gateQuotaForLoop, MAX_BLESSING_RANK, MAX_LIVE_ENEMIES, WAVE_EARLY_WARNING_TIME,
-  waveKillRate, waveSpawnCount, waveSpawnTime, xpForLevel,
+  BLESSING_IDS, defaultMeta, MAX_BLESSING_RANK, MAX_LIVE_ENEMIES,
+  waveBuildSpacing, waveSpawnCount, xpForLevel,
   type BlessingId, type BossState, type MetaSave, type RunState,
 } from '../games/chrono-blade/src/sim.ts';
 import { exerciseHud } from './fixtures/chrono-controls.ts';
@@ -28,6 +28,9 @@ interface Enemy {
   maxHp: number;
   alive: boolean;
   pursues: boolean;
+  kind: string;
+  punishReady: boolean;
+  stunTimer: number;
   container: Phaser.GameObjects.Container;
   sprite: Phaser.GameObjects.Image;
   hpFill: Phaser.GameObjects.Rectangle;
@@ -46,6 +49,9 @@ interface BladeScene {
   gateQuota: number;
   waveElapsed: number;
   waveDueAt: number;
+  wavePhase: string;
+  awaitingFirstInput: boolean;
+  updateWaves(dt: number): void;
   waveIndex: number;
   waveMarker: Phaser.GameObjects.Graphics;
   pendingBlessingPicks: number;
@@ -64,6 +70,14 @@ interface BladeScene {
   bossAiState: string;
   bossAiTimer: number;
   activeSeconds: number;
+  worldTime: number;
+  invulnTimer: number;
+  orbs: { kind: string; value: number }[];
+  guardDown(): void;
+  guardUp(): void;
+  strikeLightning(x: number, y: number, damage: number): void;
+  resolveIncomingHit(source: { kind: 'minion'; enemy: Enemy }, damage: number): string;
+  parryDebug: { guardHeld: boolean; lastPressMs: number; chain: number; counts: { parry: number; block: number; hit: number; tooLate: number } };
   finishRun(reason: 'timeUp'): void;
   updateBossArena(dt: number): void;
   updateOverworld(dt: number): void;
@@ -219,12 +233,6 @@ function waitForResultsAction(page: Page) {
   }, undefined, resultsBudget);
 }
 
-async function startWaveClock(page: Page, budget = stepBudget): Promise<void> {
-  await page.keyboard.down('KeyS');
-  await expect.poll(async () => (await readBlade(page)).waveElapsed, budget).toBeGreaterThan(0);
-  await page.keyboard.up('KeyS');
-}
-
 async function reachBladeGate(page: Page, budget = stepBudget): Promise<void> {
   await page.evaluate(() => {
     const scene = (window as BladeWindow).__gk!.playScene;
@@ -279,6 +287,53 @@ test('Chrono Blade applies tuned fountain recovery and pad prices in the village
   expect(result.labels).toContain('+50 生命');
 });
 
+test('Space opens a timed parry, then only blocks while held', async ({ page }) => {
+  await startBlade(page);
+  await page.keyboard.down('Space');
+  const result = await page.evaluate(() => {
+    const scene = (window as BladeWindow).__gk!.playScene;
+    const enemy = scene.enemies[0]!;
+    const hp = scene.run.hp;
+    const parry = scene.resolveIncomingHit({ kind: 'minion', enemy }, 20);
+    const hpAfterParry = scene.run.hp;
+    const punish = enemy.punishReady;
+    const stun = enemy.stunTimer;
+    scene.worldTime += 0.3;
+    const block = scene.resolveIncomingHit({ kind: 'minion', enemy }, 20);
+    return { parry, block, hp, hpAfterParry, hpAfterBlock: scene.run.hp, punish, stun, counts: scene.parryDebug.counts };
+  });
+  await page.keyboard.up('Space');
+  expect(result).toEqual({
+    parry: 'parry', block: 'block', hp: 100, hpAfterParry: 100, hpAfterBlock: 93,
+    punish: true, stun: 1.2, counts: { parry: 1, block: 1, hit: 0, tooLate: 0 },
+  });
+});
+
+test('Beginner parry chain triggers Chrono Break and the punish bonus lasts for one hit', async ({ page }) => {
+  await startBlade(page);
+  const result = await page.evaluate(() => {
+    const play = (window as BladeWindow).__gk!.playScene;
+    const [first, second] = play.enemies;
+    for (const enemy of [first!, second!]) {
+      play.guardDown();
+      play.resolveIncomingHit({ kind: 'minion', enemy }, 20);
+      play.guardUp();
+      play.worldTime += 0.5;
+    }
+    const startingHp = first!.hp;
+    play.strikeLightning(first!.x, first!.y, 1);
+    const punished = startingHp - first!.hp;
+    play.strikeLightning(first!.x, first!.y, 1);
+    const followUp = startingHp - first!.hp - punished;
+    play.killEnemy(first!, false);
+    return {
+      punished, followUp, parries: play.run.stats.parries, breaks: play.run.stats.chronoBreaks,
+      goldDrop: play.orbs.find((orb) => orb.kind === 'gold')?.value,
+    };
+  });
+  expect(result).toEqual({ punished: 3, followUp: 1, parries: 2, breaks: 1, goldDrop: 16 });
+});
+
 test('Chrono Blade guarantees a fan on Hard even when the boss rolls consecutive leaps', async ({ page }) => {
   await page.addInitScript((key) => {
     localStorage.setItem(key, JSON.stringify({ difficulty: 'hard', clearedTiers: ['normal'] }));
@@ -303,7 +358,7 @@ test('Chrono Blade guarantees a fan on Hard even when the boss rolls consecutive
     }
     return { elapsed, notice };
   });
-  expect(result.notice).toContain('只有反彈火球能擊破護甲！');
+  expect(result.notice).toContain('彈反火球或震地攻擊即可破甲！');
   expect(result.elapsed.length).toBeGreaterThanOrEqual(3);
   result.elapsed.forEach((time, index) => expect(time - (result.elapsed[index - 1] ?? 0)).toBeLessThanOrEqual(3.500001));
 });
@@ -455,83 +510,55 @@ test.describe('Chrono Blade combat and waves', () => {
   });
 
   for (const draft of [true, false]) {
-    test(`the first wave waits through ${draft ? 'a blessing draft' : 'a pause'} and defeated monsters stay gone`, async ({ page }) => {
+    test(`the build rhythm pauses for ${draft ? 'a blessing draft' : 'the pause menu'}`, async ({ page }) => {
       const waveBudget = { timeout: Math.max(45_000, slow(12_000)) };
       test.setTimeout(waveBudget.timeout * 3);
       await startBlade(page, waveBudget);
       expect(await readBlade(page)).toMatchObject({ waveElapsed: 0, waveMarker: false, alive: enemyCount });
-      await startWaveClock(page, waveBudget);
       await killPack(page, draft);
       if (!draft) await page.keyboard.press('Escape');
-      expect(await readBlade(page)).toMatchObject(draft ? { phase: 'blessing' } : { gameplayPaused: true });
-      const frozenAt = await page.evaluate(({ elapsed, initialDue }) => {
+      const spacing = waveBuildSpacing('beginner');
+      const frozenAt = await page.evaluate((due) => {
         const scene = (window as BladeWindow).__gk!.playScene;
-        scene.waveElapsed = elapsed;
-        scene.waveDueAt = initialDue;
+        scene.awaitingFirstInput = false;
+        scene.waveElapsed = due - 0.25;
+        scene.waveDueAt = due;
         return scene.waveElapsed;
-      }, { elapsed: 2, initialDue: waveSpawnTime(0) });
-
-      await waitSceneClock(page, 1200, waveBudget);
+      }, spacing);
+      await waitSceneClock(page, 600, waveBudget);
       expect(await readBlade(page)).toMatchObject({ waveElapsed: frozenAt, waveIndex: 0, alive: 0, kills: enemyCount });
       await page.keyboard.press(draft ? '1' : 'Escape');
       await page.waitForFunction(() => (window as BladeWindow).__gk?.playScene.waveMarker.visible, undefined, waveBudget);
       await expect.poll(async () => (await readBlade(page)).waveIndex, waveBudget).toBe(1);
-      const { waveElapsed } = await readBlade(page);
-      expect(waveElapsed).toBeGreaterThanOrEqual(frozenAt + WAVE_EARLY_WARNING_TIME);
-      expect(waveElapsed).toBeLessThan(waveSpawnTime(0));
-      const killRate = waveKillRate(Array<number>(enemyCount).fill(0), 1);
-      expect(await readBlade(page)).toMatchObject({
-        phase: 'overworld', waveMarker: false, alive: waveSpawnCount(0, 0, killRate), kills: enemyCount,
-      });
-      const reward = await page.evaluate(() => {
-        const scene = (window as BladeWindow).__gk!.playScene;
-        const enemy = scene.enemies[0]!;
-        scene.run.timeLeft = 30;
-        scene.killEnemy(enemy, false);
-        return { pursues: enemy.pursues, kills: scene.run.stats.kills, time: scene.run.timeLeft };
-      });
-      expect(reward).toEqual({ pursues: true, kills: enemyCount + 1, time: 31 });
+      expect(await readBlade(page)).toMatchObject({ phase: 'overworld', alive: waveSpawnCount(0, 0), kills: enemyCount });
     });
   }
 
-  test('waves rotate edges, trim to the live cap, and stop once the gate opens', async ({ page }) => {
+  test('build keeps its live cap and peak and harvest continue after the gate opens', async ({ page }) => {
     await startBlade(page);
-    await startWaveClock(page);
-    await expect.poll(() => page.evaluate(() => (
-      (window as BladeWindow).__gk!.playScene.cameras.main.worldView.centerX
-    )), stepBudget).toBeGreaterThan(995);
-    const advanceToWave = (index: number) => page.evaluate((elapsed) => {
-      (window as BladeWindow).__gk!.playScene.waveElapsed = elapsed;
-    }, waveSpawnTime(index));
-
-    await advanceToWave(0);
-    await expect.poll(async () => (await readBlade(page)).alive, stepBudget).toBe(MAX_LIVE_ENEMIES);
-    await page.evaluate(() => {
+    const state = await page.evaluate(() => {
       const scene = (window as BladeWindow).__gk!.playScene;
-      scene.killEnemy(scene.enemies[0]!, false);
+      scene.awaitingFirstInput = false;
+      scene.updateWaves(0.8);
+      const buildCount = scene.enemies.length;
+      scene.run.stats.kills = scene.gateQuota;
+      scene.run.gold = 100;
+      scene.run.timeLeft = 44;
+      scene.waveElapsed = 6.99;
+      scene.updateWaves(0.02);
+      const peakCount = scene.enemies.length;
+      const knights = scene.enemies.slice(buildCount).filter((enemy) => enemy.kind === 'knight').length;
+      scene.waveElapsed = 10.99;
+      scene.updateWaves(0.02);
+      const harvest = { phase: scene.wavePhase, alive: scene.enemies.length, gold: scene.run.gold, time: scene.run.timeLeft };
+      scene.updateWaves(0.5);
+      return { buildCount, peakCount, knights, harvest, duringHarvest: scene.enemies.length };
     });
-    await advanceToWave(1);
-    await expect.poll(async () => (await readBlade(page)).alive, stepBudget).toBe(MAX_LIVE_ENEMIES);
-    const { spawnX, cameraRight } = await page.evaluate(() => {
-      const scene = (window as BladeWindow).__gk!.playScene;
-      return { spawnX: scene.enemies.at(-1)!.x, cameraRight: scene.cameras.main.worldView.right };
+    expect(state).toEqual({
+      buildCount: MAX_LIVE_ENEMIES, peakCount: MAX_LIVE_ENEMIES + 8, knights: 2,
+      harvest: { phase: 'harvest', alive: MAX_LIVE_ENEMIES + 8, gold: 115, time: 45 },
+      duringHarvest: MAX_LIVE_ENEMIES + 8,
     });
-    expect(spawnX).toBeGreaterThan(cameraRight);
-    expect(spawnX - cameraRight).toBeLessThanOrEqual(63);
-
-    await page.evaluate((elapsed) => {
-      const scene = (window as BladeWindow).__gk!.playScene;
-      scene.run.stats.kills = scene.gateQuota - 1;
-      scene.waveElapsed = elapsed;
-    }, waveSpawnTime(2) - 1);
-    await expect.poll(async () => (await readBlade(page)).waveMarker, stepBudget).toBe(true);
-    await page.evaluate((elapsed) => {
-      const scene = (window as BladeWindow).__gk!.playScene;
-      scene.killEnemy(scene.enemies[0]!, false);
-      scene.waveElapsed = elapsed;
-    }, waveSpawnTime(2));
-    await expect.poll(async () => (await readBlade(page)).waveMarker, stepBudget).toBe(false);
-    expect(await readBlade(page)).toMatchObject({ phase: 'overworld', alive: MAX_LIVE_ENEMIES - 1, kills: gateQuotaForLoop(1), waveIndex: 2 });
   });
 
   for (const blessings of [[], ['thunder-dash'], ['twin-echo'], ['thunder-dash', 'twin-echo']] as const) {
@@ -551,7 +578,7 @@ test.describe('Chrono Blade combat and waves', () => {
       await waitSceneClock(page, 220); // The queued 140 ms echo cannot land during the dash check.
 
       const beforeDash = await aimAtTarget(page, 'dash');
-      await page.keyboard.press('Space');
+      await page.keyboard.press('Shift');
       await expect.poll(async () => (await readBlade(page)).enemyHp, stepBudget).toBeLessThan(beforeDash.hp);
       expect((await readBlade(page)).swingCount).toBe(beforeDash.swingCount + 1);
       await waitSceneClock(page, 220); // Let the dash movement, last lightning strike, and echo settle.
@@ -560,7 +587,7 @@ test.describe('Chrono Blade combat and waves', () => {
       const beforeBlocked = await aimAtTarget(page, 'dash');
       const cooldown = await readBlade(page);
       expect(cooldown.dashCooldown).toBeGreaterThan(0);
-      await page.keyboard.press('Space');
+      await page.keyboard.press('Shift');
       expect(await readBlade(page)).toMatchObject({
         enemyHp: beforeBlocked.hp, dashTimer: 0, swingCount: cooldown.swingCount,
       });
@@ -570,7 +597,7 @@ test.describe('Chrono Blade combat and waves', () => {
         enemyHp: beforeBlocked.hp, swingCount: cooldown.swingCount,
       });
       const beforeSecondDash = await aimAtTarget(page, 'dash');
-      await page.keyboard.press('Space');
+      await page.keyboard.press('Shift');
       await expect.poll(async () => (await readBlade(page)).enemyHp, stepBudget).toBeLessThan(beforeSecondDash.hp);
       expect((await readBlade(page)).swingCount).toBe(beforeSecondDash.swingCount + 1);
     });
@@ -587,7 +614,7 @@ test.describe('Chrono Blade combat and waves', () => {
     await stopAutoCleave(page);
     await waitSceneClock(page, 220);
     const beforeDash = await aimAtTarget(page, 'dash', 'boss');
-    await page.keyboard.press('Space');
+    await page.keyboard.press('Shift');
     await expect.poll(async () => (await readBlade(page)).bossHp, stepBudget).toBeLessThan(beforeDash.hp);
     expect((await readBlade(page)).swingCount).toBe(beforeDash.swingCount + 1);
   });
@@ -741,7 +768,7 @@ test.describe('Chrono Blade restarts after the boss', () => {
       await stopAutoCleave(page);
       await waitSceneClock(page, 220);
       const beforeDash = await aimAtTarget(page, 'dash');
-      await page.keyboard.press('Space');
+      await page.keyboard.press('Shift');
       await expect.poll(async () => (await readBlade(page)).enemyHp, stepBudget).toBeLessThan(beforeDash.hp);
       expect((await readBlade(page)).swingCount).toBe(beforeDash.swingCount + 1);
       expect(errors).toEqual([]);
@@ -788,7 +815,7 @@ test.describe('Chrono Blade custom results', () => {
       await startBlade(page, resultsBudget);
       if (outcome === 'victory') {
         await enterBladeBoss(page, resultsBudget);
-        await page.keyboard.down('Space');
+        await page.keyboard.down('Shift');
       }
       await page.evaluate((reason) => {
         const browser = window as BladeWindow;
@@ -861,7 +888,7 @@ test.describe('Chrono Blade custom results', () => {
         gk.playScene.game.scene.getScene('GKGameOver').time.paused = false;
       });
       await waitForResultsAction(page);
-      await page.keyboard.press('Space');
+      await page.keyboard.press('Shift');
       await page.keyboard.press('Enter');
       await page.locator('canvas').click({ position: { x: 1100, y: 575 } });
       expect(await state()).toMatchObject({ armed: true, restarts: 0, saves: 1 });
@@ -910,7 +937,7 @@ for (const touch of [false, true]) test.describe(`Chrono Blade ${touch ? 'mobile
         if (bossHp === null) play.run.stats.kills = play.gateQuota - 9;
         else play.bossState!.hp = Math.round(play.bossState!.maxHp * bossHp / 100);
         play.activeSeconds = 30;
-        Object.assign(play.run.stats, { parries: 5, armorBreaks: 2, lastDamageAt: 7 });
+        Object.assign(play.run.stats, { parries: 5, blocks: 3, chronoBreaks: 2, parryableHitsTaken: 2, armorBreaks: 2, lastDamageAt: 7 });
         if (timeUp) {
           play.run.timeLeft = 0;
           play.finishRun('timeUp');
@@ -942,9 +969,11 @@ for (const touch of [false, true]) test.describe(`Chrono Blade ${touch ? 'mobile
       expect(lines['cb-results-near-miss']?.text).toBe(nearMiss);
       if (nearMiss) expect(lines['cb-results-near-miss']?.color).toBe('#ffd95a');
       expect(lines['cb-results-skill']?.text).toBe(lang === 'en'
-        ? 'Parries 5 · Armor breaks 2 · No-hit 23s' : '彈反 5 · 破甲 2 · 最長無傷 23 秒');
+        ? 'Armor breaks 2 · No-hit 23s' : '破甲 2 · 最長無傷 23 秒');
+      expect(lines['cb-results-parry']?.text).toBe(lang === 'en'
+        ? 'Parries 5 · Blocks 3 · Chrono breaks 2 · Perfect 50%' : '彈反 5 · 格擋 3 · 時光破綻 2 · 完美率 50%');
       expect(lines['cb-results-next-unlock']?.text).toBeTruthy();
-      const details = results.lines.filter((line) => ['cb-results-skill', 'cb-results-progress', 'cb-results-near-miss',
+      const details = results.lines.filter((line) => ['cb-results-parry', 'cb-results-skill', 'cb-results-progress', 'cb-results-near-miss',
         'cb-results-next-unlock'].includes(line.name)).sort((a, b) => a.top - b.top);
       const rowBottom = Math.max(...results.lines.filter((line) => !line.name).map((line) => line.bottom));
       expect(details[0]!.top).toBeGreaterThan(rowBottom);

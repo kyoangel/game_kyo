@@ -47,8 +47,8 @@ export function chronoBladeResults(scene: Phaser.Scene, ctx: ResultsContext): vo
     ['statBest', `${ctx.best}`, '#ffd95a'],
   ];
   rows.forEach(([key, value, color], i) => {
-    const ry = cy - 118 + i * 42;
-    scene.add.rectangle(cx, ry, 470, 36, 0x140c29, 0.85).setStrokeStyle(1, 0x44326e).setDepth(11);
+    const ry = cy - 118 + i * 36;
+    scene.add.rectangle(cx, ry, 470, 32, 0x140c29, 0.85).setStrokeStyle(1, 0x44326e).setDepth(11);
     scene.add.text(cx - 210, ry, kit.t(key), { fontFamily: font, fontSize: '18px', color: '#cbd5e1' }).setOrigin(0, 0.5).setDepth(12);
     scene.add.text(cx + 210, ry, value, { fontFamily: font, fontSize: '22px', fontStyle: 'bold', color }).setOrigin(1, 0.5).setDepth(12);
   });
@@ -59,7 +59,13 @@ export function chronoBladeResults(scene: Phaser.Scene, ctx: ResultsContext): vo
     if (line.width > 500) line.setScale(500 / line.width);
   };
   if (summary) {
-    addLine('cb-results-skill', 43, formatSkillLine(kit.t('resultsSkill'), summary), '#cbd5e1');
+    const parry = kit.t('resultsParry')
+      .replace('{parries}', String(summary.parries))
+      .replace('{blocks}', String(summary.blocks))
+      .replace('{breaks}', String(summary.chronoBreaks))
+      .replace('{rate}', String(Math.round(summary.perfectRate * 100)));
+    addLine('cb-results-parry', 21, parry, '#8fe9ff', '17px');
+    addLine('cb-results-skill', 43, formatSkillLine(kit.t('resultsSkill'), summary), '#cbd5e1', '18px');
     const progress = lossProgress(summary);
     if (progress) {
       addLine('cb-results-progress', 69, kit.t(progress.key).replace('{n}', String(progress.value)), '#ffffff');

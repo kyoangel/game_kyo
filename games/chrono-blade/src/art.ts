@@ -975,14 +975,31 @@ function drawUiIconsAndLogo(scene: Phaser.Scene): void {
       },
     },
     'fireball-parry': {
-      ring: '#ff6b35',
+      ring: '#42f5ff',
       fn: (ctx) => {
-        celCircle(ctx, 44, 30, 12, '#42f5ff', '#1f8fff', '#ffffff', 2.4);
-        ctx.strokeStyle = '#ffd95a';
-        ctx.lineWidth = 5;
+        ctx.fillStyle = '#215185';
+        ctx.strokeStyle = '#9ff9ff';
+        ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.arc(32, 38, 18, -0.9, 0.9);
+        ctx.moveTo(36, 13);
+        ctx.lineTo(55, 22);
+        ctx.quadraticCurveTo(54, 45, 36, 57);
+        ctx.quadraticCurveTo(18, 45, 17, 22);
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
+        ctx.fillStyle = '#fff6cf';
+        ctx.beginPath();
+        ctx.moveTo(36, 22);
+        ctx.lineTo(39, 33);
+        ctx.lineTo(49, 36);
+        ctx.lineTo(39, 39);
+        ctx.lineTo(36, 49);
+        ctx.lineTo(33, 39);
+        ctx.lineTo(23, 36);
+        ctx.lineTo(33, 33);
+        ctx.closePath();
+        ctx.fill();
       },
     },
     'vampiric-edge': {

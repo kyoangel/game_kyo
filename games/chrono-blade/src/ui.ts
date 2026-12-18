@@ -73,7 +73,7 @@ export interface FantasyButtonOpts {
   depth?: number;
   scrollFactor?: number;
   disabled?: boolean;
-  onClick: () => void;
+  onClick: (pointer: Phaser.Input.Pointer) => void;
 }
 
 /** Glossy cel-shaded fantasy CTA button with hover lift, press detent, and TitleScene-safe markButtonTap. */
@@ -160,7 +160,7 @@ export function addFantasyButton(
   hit.on('pointerout', () => {
     drawFace(false, false);
   });
-  hit.on('pointerdown', () => {
+  hit.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
     markButtonTap(scene);
     if (disabled) return;
     drawFace(true, true);
@@ -172,7 +172,7 @@ export function addFantasyButton(
       txt.setY(-1);
       iconObj?.setY(-1);
     });
-    onClick();
+    onClick(pointer);
   });
 
   return container;

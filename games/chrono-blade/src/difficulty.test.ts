@@ -41,8 +41,8 @@ describe('Chrono Blade difficulty tiers', () => {
     expect(createBossState(3, tier, -2)).toMatchObject({
       atk: Math.round(loopThreeBoss.atk * bossAtk * 0.88), maxHp: Math.round(loopThreeBoss.maxHp * bossHp),
     });
-    expect(waveSpawnCount(2, 0, 2, tier, 2)).toBe(Math.round(9 * wave * 1.1));
-    expect(waveSpawnCount(2, 21, 2, tier, 2)).toBe(1);
+    expect(waveSpawnCount(2, 0, tier, 2)).toBe(Math.round(6 * wave * 1.1));
+    expect(waveSpawnCount(2, 21, tier, 2)).toBe(1);
     let carry = 0;
     let totalKnights = 0;
     for (let waveIndex = 2; waveIndex < 10; waveIndex++) {

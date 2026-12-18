@@ -12,8 +12,8 @@ describe('Chrono Blade results', () => {
 
   it('formats skill stats in both locales', () => {
     const stats = { parries: 5, armorBreaks: 2, longestNoHitSeconds: 23.9 };
-    expect(formatSkillLine(strings.en!.resultsSkill!, stats)).toBe('Parries 5 · Armor breaks 2 · No-hit 23s');
-    expect(formatSkillLine(strings['zh-TW']!.resultsSkill!, stats)).toBe('彈反 5 · 破甲 2 · 最長無傷 23 秒');
+    expect(formatSkillLine(strings.en!.resultsSkill!, stats)).toBe('Armor breaks 2 · No-hit 23s');
+    expect(formatSkillLine(strings['zh-TW']!.resultsSkill!, stats)).toBe('破甲 2 · 最長無傷 23 秒');
   });
 
   it.each([

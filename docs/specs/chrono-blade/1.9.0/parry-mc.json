@@ -1,0 +1,68 @@
+{
+  "seed": 20261218,
+  "eventsPerProfile": 2000,
+  "table": [
+    {
+      "tier": "normal",
+      "windowMs": 160,
+      "rows": [
+        {
+          "profile": "perfect",
+          "parries": 1999,
+          "rate": 0.9995
+        },
+        {
+          "profile": "skilled",
+          "parries": 1624,
+          "rate": 0.812
+        },
+        {
+          "profile": "casual",
+          "parries": 1064,
+          "rate": 0.532
+        },
+        {
+          "profile": "mash",
+          "parries": 0,
+          "rate": 0
+        },
+        {
+          "profile": "hold",
+          "parries": 0,
+          "rate": 0
+        }
+      ]
+    },
+    {
+      "tier": "demon",
+      "windowMs": 90,
+      "rows": [
+        {
+          "profile": "perfect",
+          "parries": 1843,
+          "rate": 0.9215
+        },
+        {
+          "profile": "skilled",
+          "parries": 1093,
+          "rate": 0.5465
+        },
+        {
+          "profile": "casual",
+          "parries": 605,
+          "rate": 0.3025
+        },
+        {
+          "profile": "mash",
+          "parries": 0,
+          "rate": 0
+        },
+        {
+          "profile": "hold",
+          "parries": 0,
+          "rate": 0
+        }
+      ]
+    }
+  ]
+}

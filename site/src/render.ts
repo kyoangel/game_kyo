@@ -189,15 +189,51 @@ const NAV_SCRIPT = `(function () {
     var navMenu = document.querySelector('.site-nav__links');
 
     if (hamburger && navMenu) {
+      var LABEL_OPEN = '開啟選單';
+      var LABEL_CLOSE = '關閉選單';
+      var root = document.documentElement;
+      var navBar = navMenu.closest('.site-nav');
+      var head = document.createElement('li');
+      head.className = 'site-nav__drawer-head';
+      head.innerHTML = '<span class="site-nav__drawer-title">MENU</span>' +
+        '<button type="button" class="site-nav__close" aria-label="關閉選單">' +
+        '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">' +
+        '<line x1="3" y1="3" x2="17" y2="17" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>' +
+        '<line x1="17" y1="3" x2="3" y2="17" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>' +
+        '</svg></button>';
+      navMenu.insertBefore(head, navMenu.firstChild);
+      var closeBtn = head.querySelector('.site-nav__close');
+      var scrim = document.createElement('div');
+      scrim.className = 'site-nav__scrim';
+      (navBar || document.body).appendChild(scrim);
+      function setOpen(open, returnFocus) {
+        navMenu.classList.toggle('is-open', open);
+        scrim.classList.toggle('is-open', open);
+        root.classList.toggle('nav-open', open);
+        hamburger.setAttribute('aria-expanded', open ? 'true' : 'false');
+        hamburger.setAttribute('aria-label', open ? LABEL_CLOSE : LABEL_OPEN);
+        if (open) {
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            if (navMenu.classList.contains('is-open')) closeBtn.focus({ preventScroll: true });
+          }));
+        } else if (returnFocus) hamburger.focus();
+      }
       hamburger.addEventListener('click', function () {
-        var open = navMenu.classList.toggle('is-open');
-        hamburger.setAttribute('aria-expanded', open);
+        setOpen(!navMenu.classList.contains('is-open'), false);
       });
+      closeBtn.addEventListener('click', function () { setOpen(false, true); });
+      scrim.addEventListener('click', function () { setOpen(false, false); });
       document.addEventListener('click', function (e) {
-        if (!e.target.closest('.site-nav')) {
-          navMenu.classList.remove('is-open');
-          hamburger.setAttribute('aria-expanded', 'false');
-        }
+        if (!e.target.closest('.site-nav')) setOpen(false, false);
+      });
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && navMenu.classList.contains('is-open')) setOpen(false, true);
+      });
+      navMenu.addEventListener('click', function (e) {
+        if (e.target.closest('a')) setOpen(false, false);
+      });
+      window.addEventListener('resize', function () {
+        if (window.innerWidth > 640 && navMenu.classList.contains('is-open')) setOpen(false, false);
       });
     }
   })();
