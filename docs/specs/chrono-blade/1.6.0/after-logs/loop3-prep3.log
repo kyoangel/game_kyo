@@ -1,0 +1,2 @@
+{"loop":3,"run":1,"gateOpenAt":19.9,"bossAt":22.5,"tAtBoss":87.5,"tAtGate":42.7,"bossMax":2034,"lvAtBoss":8,"gameLoop":3,"prep":"timeShield","result":"win","activeSec":40.4,"bossFightSec":17.9,"hpMin":112,"hpEnd":224,"maxHp":224,"tLeftEnd":90,"kills":50,"quota":50,"lv":8,"picks":5,"ranks":{"vampiric-edge":1,"chrono-freeze":2,"fireball-parry":1,"twin-echo":1},"bossHpLeft":0,"emptyNear":{"max":2,"mean":1.3,"n":6,"total":7.5},"emptyAll":{"max":1.6,"mean":1,"n":6,"total":6},"firstInputAt":0.3,"samples":405}
+ERRORS []

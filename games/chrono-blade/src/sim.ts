@@ -9,6 +9,7 @@ export type BlessingId =
   | 'twin-echo'
   | 'chrono-freeze';
 export type UpgradeKey = 'hourglass' | 'whetstone' | 'vitality' | 'greed' | 'swiftness';
+export type BossPrep = 'parryFocus' | 'swiftStep' | 'timeShield';
 
 export interface WeaponSpec {
   id: WeaponId;
@@ -104,6 +105,7 @@ const MAX_GATE_QUOTA = 60;
 export const WAVE_FIRST = 10;
 export const WAVE_INTERVAL = 9;
 export const WAVE_WARNING_TIME = 1.5;
+export const WAVE_EARLY_THRESHOLD = 3;
 export const MAX_LIVE_ENEMIES = 22;
 export const CLOCK_MAX = 45;
 export const KILL_TIME_BONUS = 1;
@@ -115,8 +117,11 @@ export const BOSS_STAGGER_DAMAGE_CAP = 0.30;
 const BOSS_STAGGER_DAMAGE_MULT = 2;
 const BOSS_STAGGER_BY_HIT = { cleave: 2, dash: 3, lightning: 2, 'reflected-fireball': 50 } as const;
 export type BossHitSource = keyof typeof BOSS_STAGGER_BY_HIT;
-export const BOSS_ENTRY_FLOOR = 20;
-const BOSS_ENTRY_BONUS = 8;
+export const BOSS_TIME_BASE = 45;
+export const BOSS_CLOCK_MAX = 90;
+export const BOSS_PREP_PARRY_PADDING = 58;
+export const BOSS_PREP_SPEED_BONUS = 15;
+export const BOSS_PREP_SHIELD_RECHARGE = 6;
 
 const BASE_COMBAT_STATS = {
   slime: { atk: 7, hp: 22 },
@@ -156,7 +161,8 @@ export interface RunSummary {
 }
 
 export interface RunState {
-  phase: 'overworld' | 'blessing' | 'boss' | 'victory' | 'defeat';
+  phase: 'overworld' | 'blessing' | 'bossPrep' | 'boss' | 'victory' | 'defeat';
+  bossPrep: BossPrep | null;
   loop: number;
   biome: BiomeId;
   timeLeft: number;
@@ -254,6 +260,12 @@ export function waveSpawnTime(waveIndex: number): number {
   return WAVE_FIRST + waveIndex * WAVE_INTERVAL;
 }
 
+export function nextWaveDueAt(elapsed: number, scheduledAt: number, liveEnemies: number): number {
+  return liveEnemies <= WAVE_EARLY_THRESHOLD
+    ? Math.min(scheduledAt, elapsed + WAVE_WARNING_TIME)
+    : scheduledAt;
+}
+
 export function waveSpawnCount(waveIndex: number, liveEnemies: number): number {
   const waveSize = 5 + Math.floor(waveIndex / 2);
   return Math.min(waveSize, Math.max(0, MAX_LIVE_ENEMIES - liveEnemies));
@@ -268,6 +280,7 @@ export function createRunState(save: MetaSave): RunState {
   const startMaxHp = 100 + save.upgrades.vitality * 20;
   return {
     phase: 'overworld',
+    bossPrep: null,
     loop,
     biome: biomeForLoop(loop),
     timeLeft: Math.min(CLOCK_MAX, 30 + save.upgrades.hourglass * 3),
@@ -288,11 +301,12 @@ export function createRunState(save: MetaSave): RunState {
 }
 
 export function addRunTime(run: RunState, seconds: number): void {
-  run.timeLeft = Math.min(CLOCK_MAX, run.timeLeft + seconds);
+  const clockMax = run.phase === 'boss' ? BOSS_CLOCK_MAX : CLOCK_MAX;
+  run.timeLeft = Math.min(clockMax, run.timeLeft + seconds);
 }
 
-export function bossEntryTime(timeLeft: number, clockMax = CLOCK_MAX): number {
-  return Math.max(BOSS_ENTRY_FLOOR, Math.min(clockMax, timeLeft + BOSS_ENTRY_BONUS));
+export function bossClockOnEntry(left: number): { base: number; left: number; total: number } {
+  return { base: BOSS_TIME_BASE, left, total: Math.min(BOSS_CLOCK_MAX, BOSS_TIME_BASE + left) };
 }
 
 export function recordEnemyDefeat(run: RunState): void {
@@ -313,7 +327,8 @@ export function computeHeroStats(run: RunState, save: MetaSave): ComputedHeroSta
   const maxHp = 100 + (run.level - 1) * 12 + save.upgrades.vitality * 20 + anvilHp;
   const dmgReduction = Math.min(0.45, run.armorTier * 0.06);
 
-  const speedMult = (1 + save.upgrades.swiftness * 0.08) * weapon.moveSpeedMult * (feverOn ? 1.35 : 1);
+  const prepSpeed = run.phase === 'boss' && run.bossPrep === 'swiftStep' ? 1 + BOSS_PREP_SPEED_BONUS / 100 : 1;
+  const speedMult = (1 + save.upgrades.swiftness * 0.08) * weapon.moveSpeedMult * (feverOn ? 1.35 : 1) * prepSpeed;
   const thunderDash = blessingEffect('thunder-dash', run.blessings['thunder-dash']);
   const dashCdMult = (1 - save.upgrades.swiftness * 0.08) * (1 - (thunderDash?.cooldownReduction ?? 0) / 100);
   const cleaveRange = Math.round(weapon.cleaveRange * (feverOn ? 1.4 : 1));

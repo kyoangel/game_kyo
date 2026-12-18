@@ -1,0 +1,2 @@
+{"loop":1,"run":1,"gateOpenAt":16.7,"bossAt":18.5,"tAtBoss":89.3,"tAtGate":44.5,"bossMax":960,"lvAtBoss":7,"gameLoop":1,"prep":"timeShield","result":"win","activeSec":31.6,"bossFightSec":13.1,"hpMin":93,"hpEnd":172,"maxHp":172,"tLeftEnd":90,"kills":44,"quota":40,"lv":7,"picks":4,"ranks":{"whirlwind":3,"fireball-parry":1},"bossHpLeft":0,"emptyNear":{"max":1.9,"mean":1.4,"n":5,"total":7.2},"emptyAll":{"max":1.6,"mean":1.2,"n":5,"total":6},"firstInputAt":0.3,"samples":317}
+ERRORS []

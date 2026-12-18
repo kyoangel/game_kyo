@@ -1,0 +1,317 @@
+{
+ "bossClock": [
+  {
+   "lang": "en",
+   "leftAtGate": 5.28,
+   "timeOnEntry": 50.27,
+   "notice": [
+    "Boss time 45 + left 5 = 50s\nReflect fireballs to break his armor!"
+   ],
+   "noticeAlpha_0_5s": 1,
+   "fontSize": "20px",
+   "alpha_3s": "gone",
+   "alpha_4_2s": "gone",
+   "hud": "49.9"
+  },
+  {
+   "lang": "en",
+   "leftAtGate": 19.98,
+   "timeOnEntry": 64.95,
+   "notice": [
+    "Boss time 45 + left 19 = 64s\nReflect fireballs to break his armor!"
+   ],
+   "noticeAlpha_0_5s": 1,
+   "fontSize": "20px",
+   "alpha_3s": "gone",
+   "alpha_4_2s": "gone",
+   "hud": "64.6",
+   "parry": [
+    {
+     "start": 60,
+     "after": 61.98,
+     "elapsed": 0.07
+    },
+    {
+     "start": 89.5,
+     "after": 90,
+     "elapsed": 0.07
+    }
+   ]
+  },
+  {
+   "lang": "zh-TW",
+   "leftAtGate": 20.68,
+   "timeOnEntry": 65.67,
+   "notice": [
+    "魔王時間 45 + 剩餘 20 = 65 秒\n彈反火球擊破魔王護甲！"
+   ],
+   "noticeAlpha_0_5s": 1,
+   "fontSize": "20px",
+   "alpha_3s": "gone",
+   "alpha_4_2s": "gone",
+   "hud": "65.3"
+  },
+  {
+   "lang": "en",
+   "leftAtGate": 44.98,
+   "timeOnEntry": 89.95,
+   "notice": [
+    "Boss time 45 + left 44 = 89s\nReflect fireballs to break his armor!"
+   ],
+   "noticeAlpha_0_5s": 1,
+   "fontSize": "20px",
+   "alpha_3s": "gone",
+   "alpha_4_2s": "gone",
+   "hud": "89.6"
+  },
+  {
+   "lang": "zh-TW",
+   "leftAtGate": 44.98,
+   "timeOnEntry": 89.95,
+   "notice": [
+    "魔王時間 45 + 剩餘 44 = 89 秒\n彈反火球擊破魔王護甲！"
+   ],
+   "noticeAlpha_0_5s": 1,
+   "fontSize": "20px",
+   "alpha_3s": "gone",
+   "alpha_4_2s": "gone",
+   "hud": "89.6"
+  }
+ ],
+ "prep": {
+  "en": {
+   "texts": [
+    "PREPARE FOR THE BOSS",
+    "Click a card or press its number",
+    "[ 1 ]",
+    "Parry Focus",
+    "Reflect fireballs from 20 pixels farther away.",
+    "[ 2 ]",
+    "Swift Step",
+    "Move 15% faster in the boss arena.",
+    "[ 3 ]",
+    "Time Shield",
+    "Block one hit. Recharge after 6s without taking damage."
+   ],
+   "cards": 3,
+   "clockPaused": true,
+   "t0": {
+    "t": 19.98334,
+    "wt": 0.29967333333333357
+   },
+   "t1": {
+    "t": 19.98334,
+    "wt": 0.29967333333333357
+   },
+   "afterEsc": {
+    "phase": "bossPrep",
+    "paused": false,
+    "zones": 3
+   },
+   "afterPick": {
+    "phase": "boss",
+    "prep": "timeShield",
+    "t": 64.7
+   }
+  },
+  "zh-TW": {
+   "texts": [
+    "魔王戰前準備",
+    "點擊卡片或按對應的數字鍵",
+    "[ 1 ]",
+    "專注彈反",
+    "火球彈反距離增加 20 像素。",
+    "[ 2 ]",
+    "疾風步",
+    "魔王戰中的移動速度提高 15%。",
+    "[ 3 ]",
+    "時光護盾",
+    "抵擋一次攻擊。6 秒未受傷便會恢復護盾。"
+   ],
+   "cards": 3,
+   "latin": null,
+   "clockPaused": true,
+   "t0": {
+    "t": 19.98334,
+    "wt": 0.2998466666666666
+   },
+   "t1": {
+    "t": 19.98334,
+    "wt": 0.2998466666666666
+   },
+   "afterEsc": {
+    "phase": "bossPrep",
+    "paused": false,
+    "zones": 3
+   },
+   "afterPick": {
+    "phase": "boss",
+    "prep": "timeShield",
+    "t": 64.7
+   }
+  },
+  "zh-TW-mobile": {
+   "texts": [
+    "魔王戰前準備",
+    "輕觸卡片選擇戰前準備",
+    "專注彈反",
+    "火球彈反距離增加 20 像素。",
+    "疾風步",
+    "魔王戰中的移動速度提高 15%。",
+    "時光護盾",
+    "抵擋一次攻擊。6 秒未受傷便會恢復護盾。"
+   ],
+   "cards": 3,
+   "latin": null,
+   "clockPaused": true,
+   "t0": {
+    "t": 19.98336,
+    "wt": 0.2998466666666665
+   },
+   "t1": {
+    "t": 19.98336,
+    "wt": 0.2998466666666665
+   },
+   "afterEsc": {
+    "phase": "bossPrep",
+    "paused": false,
+    "zones": 3
+   },
+   "afterPick": {
+    "phase": "boss",
+    "prep": "timeShield",
+    "t": 64.7
+   }
+  },
+  "en-mobile": {
+   "texts": [
+    "PREPARE FOR THE BOSS",
+    "Tap a card to prepare",
+    "Parry Focus",
+    "Reflect fireballs from 20 pixels farther away.",
+    "Swift Step",
+    "Move 15% faster in the boss arena.",
+    "Time Shield",
+    "Block one hit. Recharge after 6s without taking damage."
+   ],
+   "cards": 3,
+   "clockPaused": true,
+   "t0": {
+    "t": 19.983346666666666,
+    "wt": 0.29973333333333296
+   },
+   "t1": {
+    "t": 19.983346666666666,
+    "wt": 0.29973333333333296
+   },
+   "afterEsc": {
+    "phase": "bossPrep",
+    "paused": false,
+    "zones": 3
+   },
+   "afterPick": {
+    "phase": "boss",
+    "prep": "timeShield",
+    "t": 64.7
+   }
+  }
+ },
+ "keys": {
+  "Digit1": {
+   "phase": "boss",
+   "prep": "parryFocus",
+   "ok": true
+  },
+  "Digit2": {
+   "phase": "boss",
+   "prep": "swiftStep",
+   "ok": true
+  },
+  "Digit3": {
+   "phase": "boss",
+   "prep": "timeShield",
+   "ok": true
+  }
+ },
+ "mash": {
+  "phase": "boss",
+  "prep": "swiftStep",
+  "blessings": "{}",
+  "overlay": 0,
+  "paused": true,
+  "t": 64.78346666666663,
+  "blessingsUnchanged": true
+ },
+ "blessingThenPrep": [
+  "blessing",
+  "bossPrep",
+  "boss"
+ ],
+ "effects": {
+  "overworldSpeed": {
+   "none": 265,
+   "swiftStep": 280
+  },
+  "parryFocus": {
+   "bossSpeed": 280,
+   "reach": {
+    "maxParryDist": 254
+   }
+  },
+  "swiftStep": {
+   "bossSpeed": 322,
+   "reach": {
+    "maxParryDist": 234
+   }
+  },
+  "timeShield": {
+   "bossSpeed": 280,
+   "reach": {
+    "maxParryDist": 234
+   },
+   "shield": {
+    "ringStart": true,
+    "firstHitBlocked": true,
+    "ringAfterHit": false,
+    "secondHitDamage": 10,
+    "ringAt3s": false,
+    "ringAt6_2s": false,
+    "cooldown": 0.14718000000000336,
+    "thirdHitBlocked": false
+   }
+  }
+ },
+ "saves": {
+  "1.0.2": {
+   "run": {
+    "loop": 2,
+    "t": 33,
+    "maxHp": 120,
+    "quota": 45,
+    "bossPrep": null
+   },
+   "loadUnchanged": true,
+   "afterWin": "{\"shards\":276,\"unlockedWeapons\":[\"sunblade\"],\"equippedWeapon\":\"sunblade\",\"highestLoop\":3,\"selectedLoop\":3,\"upgrades\":{\"hourglass\":1,\"whetstone\":1,\"vitality\":1,\"greed\":1,\"swiftness\":1}}",
+   "hasBossPrep": false,
+   "scenes": [
+    "GKGameOver"
+   ]
+  },
+  "1.5.2": {
+   "run": {
+    "loop": 6,
+    "t": 45,
+    "maxHp": 180,
+    "quota": 60,
+    "bossPrep": null
+   },
+   "loadUnchanged": true,
+   "afterWin": "{\"shards\":805,\"unlockedWeapons\":[\"sunblade\"],\"equippedWeapon\":\"sunblade\",\"highestLoop\":7,\"selectedLoop\":7,\"upgrades\":{\"hourglass\":5,\"whetstone\":5,\"vitality\":4,\"greed\":4,\"swiftness\":2}}",
+   "hasBossPrep": false,
+   "scenes": [
+    "GKGameOver"
+   ]
+  }
+ }
+}
+ERRORS []

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type Phaser from 'phaser';
 import {
-  BLESSING_IDS, GATE_QUOTA, MAX_BLESSING_RANK, MAX_LIVE_ENEMIES, waveSpawnCount, waveSpawnTime, xpForLevel,
+  BLESSING_IDS, GATE_QUOTA, MAX_BLESSING_RANK, MAX_LIVE_ENEMIES, WAVE_WARNING_TIME, waveSpawnCount, waveSpawnTime, xpForLevel,
   type BlessingId, type BossState, type MetaSave, type RunState,
 } from '../games/chrono-blade/src/sim.ts';
 import { exerciseHud } from './fixtures/chrono-controls.ts';
@@ -42,6 +42,7 @@ interface BladeScene {
   cameras: Phaser.Cameras.Scene2D.CameraManager;
   gateQuota: number;
   waveElapsed: number;
+  waveDueAt: number;
   waveIndex: number;
   waveMarker: Phaser.GameObjects.Graphics;
   pendingBlessingPicks: number;
@@ -88,8 +89,11 @@ function waitForOverworld(page: Page, budget = stepBudget) {
   }, undefined, budget);
 }
 
-async function startBlade(page: Page, budget = stepBudget): Promise<void> {
-  await page.goto('/chrono-blade/?lang=en');
+async function startBlade(page: Page, budget = stepBudget, lang = 'en'): Promise<void> {
+  // game-kit reads the language from localStorage, not from the URL. Only set it when asked, so a
+  // test's own earlier init script (e.g. zh-TW) is not overwritten by the 'en' default.
+  if (lang !== 'en') await page.addInitScript((l) => localStorage.setItem('gk:lang', l), lang);
+  await page.goto(`/chrono-blade/?lang=${lang}`);
   await page.waitForFunction(() => (window as BladeWindow).__gk?.activeScenes.includes('GKTitle'), undefined, budget);
   const canvas = page.locator('canvas');
   const bounds = (await canvas.boundingBox())!;
@@ -111,13 +115,19 @@ async function startWaveClock(page: Page, budget = stepBudget): Promise<void> {
   await page.keyboard.up('KeyS');
 }
 
-async function enterBladeBoss(page: Page, budget = stepBudget): Promise<void> {
+async function reachBladeGate(page: Page, budget = stepBudget): Promise<void> {
   await page.evaluate(() => {
     const scene = (window as BladeWindow).__gk!.playScene;
     scene.run.stats.kills = scene.gateQuota;
     scene.heroX = 1000;
     scene.heroY = 210;
   });
+  await expect.poll(async () => (await readBlade(page)).phase, budget).toBe('bossPrep');
+}
+
+async function enterBladeBoss(page: Page, budget = stepBudget): Promise<void> {
+  await reachBladeGate(page, budget);
+  await page.keyboard.press('1');
   await expect.poll(async () => (await readBlade(page)).phase, budget).toBe('boss');
 }
 
@@ -277,17 +287,21 @@ test.describe('Chrono Blade combat and waves', () => {
       await killPack(page, draft);
       if (!draft) await page.keyboard.press('Escape');
       expect(await readBlade(page)).toMatchObject(draft ? { phase: 'blessing' } : { gameplayPaused: true });
-      const frozenAt = await page.evaluate((elapsed) => {
+      const frozenAt = await page.evaluate(({ elapsed, initialDue }) => {
         const scene = (window as BladeWindow).__gk!.playScene;
         scene.waveElapsed = elapsed;
+        scene.waveDueAt = initialDue;
         return scene.waveElapsed;
-      }, waveSpawnTime(0) - 1);
+      }, { elapsed: 2, initialDue: waveSpawnTime(0) });
 
       await waitSceneClock(page, 1200, waveBudget);
       expect(await readBlade(page)).toMatchObject({ waveElapsed: frozenAt, waveIndex: 0, alive: 0, kills: enemyCount });
       await page.keyboard.press(draft ? '1' : 'Escape');
       await page.waitForFunction(() => (window as BladeWindow).__gk?.playScene.waveMarker.visible, undefined, waveBudget);
       await expect.poll(async () => (await readBlade(page)).waveIndex, waveBudget).toBe(1);
+      const { waveElapsed } = await readBlade(page);
+      expect(waveElapsed).toBeGreaterThanOrEqual(frozenAt + WAVE_WARNING_TIME);
+      expect(waveElapsed).toBeLessThan(waveSpawnTime(0));
       expect(await readBlade(page)).toMatchObject({
         phase: 'overworld', waveMarker: false, alive: waveSpawnCount(0, 0), kills: enemyCount,
       });
@@ -432,6 +446,49 @@ test.describe('Chrono Blade combat and waves', () => {
 
 for (const touch of [false, true]) test.describe(`Chrono Blade ${touch ? 'touch' : 'desktop'} draft`, () => {
   test.use({ viewport: touch ? { width: 844, height: 390 } : { width: 1280, height: 720 }, hasTouch: touch, isMobile: touch });
+
+  test('boss prep freezes the clock and accepts a card on the scrolled playfield', async ({ page }) => {
+    await startBlade(page, stepBudget, 'zh-TW');
+    await reachBladeGate(page);
+    const prep = await page.evaluate(() => {
+      const scene = (window as BladeWindow).__gk!.playScene;
+      scene.run.timeLeft = 20;
+      const labels = scene.blessingOverlay
+        .filter((object): object is Phaser.GameObjects.Text => object.type === 'Text')
+        .map((object) => object.text);
+      return { labels, cards: scene.blessingOverlay.filter((object) => object.type === 'Zone').length };
+    });
+    expect(prep.cards).toBe(3);
+    expect(prep.labels).toEqual(expect.arrayContaining([
+      '魔王戰前準備', touch ? '輕觸卡片選擇戰前準備' : '點擊卡片或按對應的數字鍵', '專注彈反', '疾風步', '時光護盾',
+    ]));
+    expect(prep.labels.join(' ')).not.toMatch(/[a-z]/i);
+    await waitSceneClock(page, 300);
+    expect(await page.evaluate(() => (window as BladeWindow).__gk!.playScene.run.timeLeft)).toBe(20);
+
+    const canvas = page.locator('canvas');
+    const bounds = (await canvas.boundingBox())!;
+    const position = { x: bounds.width * 954 / 1280, y: bounds.height * 400 / 720 };
+    if (touch) await canvas.tap({ position });
+    else await canvas.click({ position });
+    const result = await page.evaluate(() => {
+      const scene = (window as BladeWindow).__gk!.playScene;
+      const hp = scene.run.hp;
+      scene.damageHero(10);
+      return {
+        phase: scene.run.phase,
+        prep: scene.run.bossPrep,
+        time: scene.run.timeLeft,
+        absorbed: scene.run.hp === hp,
+        clockText: scene.game.scene.getScene('Play').children.list
+          .filter((object): object is Phaser.GameObjects.Text => object.type === 'Text')
+          .some((object) => object.text.startsWith('魔王時間 45 + 剩餘 20 = 65 秒')),
+      };
+    });
+    expect(result).toMatchObject({ phase: 'boss', prep: 'timeShield', absorbed: true, clockText: true });
+    expect(result.time).toBeGreaterThan(64);
+    expect(result.time).toBeLessThanOrEqual(65);
+  });
 
   test('centers the only eligible card and skips the remaining pick when all blessings are maxed', async ({ page }) => {
     await startBlade(page);

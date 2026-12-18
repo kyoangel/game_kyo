@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BLESSING_IDS,
   BOSS_ARMOR_DAMAGE_MULT,
-  BOSS_ENTRY_FLOOR,
+  BOSS_CLOCK_MAX,
   BOSS_HP_MULT,
   BOSS_STAGGER_DAMAGE_CAP,
   CLOCK_MAX,
@@ -13,13 +13,14 @@ import {
   PARRY_TIME_BONUS,
   WAVE_FIRST,
   WAVE_INTERVAL,
+  WAVE_EARLY_THRESHOLD,
   addFever,
   addRunTime,
   applyBossDamage,
   applyPadUpgrade,
   biomeForLoop,
   blessingEffect,
-  bossEntryTime,
+  bossClockOnEntry,
   calculateRunShards,
   combatStatsForLoop,
   computeCleaveDamage,
@@ -30,6 +31,7 @@ import {
   gateQuotaForLoop,
   getWeaponSpec,
   grantXpAndGold,
+  nextWaveDueAt,
   purchaseCampUpgrade,
   rankUpBlessing,
   recordEnemyDefeat,
@@ -61,6 +63,16 @@ describe('chrono-blade pure simulation', () => {
     expect(waveSpawnCount(100, 0)).toBe(22);
   });
 
+  it('advances a low-population wave with a full warning and keeps a closer deadline', () => {
+    expect(WAVE_EARLY_THRESHOLD).toBe(3);
+    expect(nextWaveDueAt(2, 10, 4)).toBe(10);
+    const due = nextWaveDueAt(2, 10, 3);
+    expect(due).toBe(3.5);
+    expect(nextWaveDueAt(2.25, due, 0)).toBe(due);
+    expect(nextWaveDueAt(3, due, 5)).toBe(due);
+    expect(nextWaveDueAt(9.5, 10, 0)).toBe(10);
+  });
+
   it('adds five gate kills per loop up to 60', () => {
     const loops = [1, 2, 3, 4, 5, 50];
     expect(loops.map(gateQuotaForLoop)).toEqual([40, 45, 50, 55, 60, 60]);
@@ -90,12 +102,30 @@ describe('chrono-blade pure simulation', () => {
     expect(run.timeLeft).toBe(45);
   });
 
-  it('adds eight seconds at boss entry, with a 20 second floor that wins over the cap', () => {
-    expect(BOSS_ENTRY_FLOOR).toBe(20);
-    expect(bossEntryTime(5)).toBe(20);
-    expect(bossEntryTime(14)).toBe(22);
-    expect(bossEntryTime(43)).toBe(45);
-    expect(bossEntryTime(25, 15)).toBe(20);
+  it.each([[0, 45], [20, 65], [45, 90], [60, 90], [20.5, 65.5]])('sets the boss clock with %s seconds left', (left, total) => {
+    expect(bossClockOnEntry(left)).toEqual({ base: 45, left, total });
+  });
+
+  it('adds parry time up to the boss clock cap', () => {
+    const run = createRunState(defaultMeta());
+    run.phase = 'boss';
+    run.timeLeft = 65;
+    addRunTime(run, PARRY_TIME_BONUS);
+    expect(run.timeLeft).toBe(67);
+    run.timeLeft = 89;
+    addRunTime(run, PARRY_TIME_BONUS);
+    expect(BOSS_CLOCK_MAX).toBe(90);
+    expect(run.timeLeft).toBe(90);
+  });
+
+  it('applies Swift Step to movement only in the boss arena', () => {
+    const save = defaultMeta();
+    const run = createRunState(save);
+    expect(run.bossPrep).toBeNull();
+    run.bossPrep = 'swiftStep';
+    expect(computeHeroStats(run, save).moveSpeed).toBe(280);
+    run.phase = 'boss';
+    expect(computeHeroStats(run, save).moveSpeed).toBe(322);
   });
 
   it('cycles 3 distinct biomes and preserves the loop-one boss', () => {

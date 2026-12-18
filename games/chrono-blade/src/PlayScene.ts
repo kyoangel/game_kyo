@@ -2,16 +2,22 @@ import Phaser from 'phaser';
 import { ensureTextures, getKit, type Fx, type GameInput, type Kit } from '@gf/game-kit';
 import { ensureChronoBladeArt } from './art.ts';
 import {
+  BOSS_CLOCK_MAX,
+  BOSS_PREP_PARRY_PADDING,
+  BOSS_PREP_SHIELD_RECHARGE,
+  BOSS_PREP_SPEED_BONUS,
   CRYSTAL_TIME_BONUS,
   KILL_TIME_BONUS,
   PARRY_TIME_BONUS,
+  WAVE_FIRST,
+  WAVE_INTERVAL,
   WAVE_WARNING_TIME,
   addFever,
   addRunTime,
   applyBossDamage,
   applyPadUpgrade,
   blessingEffect,
-  bossEntryTime,
+  bossClockOnEntry,
   calculateRunShards,
   combatStatsForLoop,
   computeCleaveDamage,
@@ -21,6 +27,7 @@ import {
   defaultMeta,
   gateQuotaForLoop,
   grantXpAndGold,
+  nextWaveDueAt,
   padUpgradeCost,
   rankUpBlessing,
   recordEnemyDefeat,
@@ -28,9 +35,9 @@ import {
   sanitizeMeta,
   stepFever,
   waveSpawnCount,
-  waveSpawnTime,
   type BlessingId,
   type BossHitSource,
+  type BossPrep,
   type BossState,
   type EnemyKind,
   type MetaSave,
@@ -57,6 +64,23 @@ const ENEMY_BOUNDS = { left: 80, right: WORLD_W - 80, top: 140, bottom: WORLD_H 
 const WAVE_MARGIN = 60;
 const WAVE_MARKER_INSET = 42;
 const WAVE_MARKER_TOP = 145;
+const ENEMY_CLOSE_RANGE = 380;
+const ENEMY_MOVE_SPEED: Record<EnemyKind, number> = { slime: 195, goblin: 160, knight: 95 };
+const BOSS_PARRY_PADDING = 38;
+const BOSS_PREP_OPTIONS = [
+  { id: 'parryFocus', icon: 'fireball-parry', values: { reach: BOSS_PREP_PARRY_PADDING - BOSS_PARRY_PADDING } },
+  { id: 'swiftStep', icon: 'thunder-dash', values: { speed: BOSS_PREP_SPEED_BONUS } },
+  { id: 'timeShield', icon: 'chrono-freeze', values: { seconds: BOSS_PREP_SHIELD_RECHARGE } },
+] as const;
+
+interface DraftCard {
+  icon: string;
+  name: string;
+  description: string;
+  rankLabel?: string;
+  blessingId?: BlessingId;
+  pick: () => void;
+}
 
 function waveLineClears(
   primary: number, lane: number, halfSpan: number, horizontal: boolean,
@@ -182,6 +206,7 @@ export class PlayScene extends Phaser.Scene {
   private nextGateNoticeAt = 0;
   private waveIndex = 0;
   private waveElapsed = 0;
+  private waveDueAt = WAVE_FIRST;
   private waveMarker!: Phaser.GameObjects.Graphics;
   private shrineUsed = false;
   private shrineObj?: Phaser.GameObjects.Container;
@@ -207,6 +232,8 @@ export class PlayScene extends Phaser.Scene {
   private bossHpFill?: Phaser.GameObjects.Rectangle;
   private bossStaggerFill?: Phaser.GameObjects.Rectangle;
   private bossHpLabel?: Phaser.GameObjects.Text;
+  private timeShieldRing?: Phaser.GameObjects.Graphics;
+  private timeShieldCooldown = 0;
 
   // HUD & Overlays
   private timerText!: Phaser.GameObjects.Text;
@@ -264,6 +291,7 @@ export class PlayScene extends Phaser.Scene {
     this.nextGateNoticeAt = 0;
     this.waveIndex = 0;
     this.waveElapsed = 0;
+    this.waveDueAt = WAVE_FIRST;
     this.waveMarker = this.add.graphics().setScrollFactor(0).setDepth(121).setVisible(false);
     this.waveMarker.fillStyle(0x18102b, 0.92).fillCircle(0, 0, 27);
     this.waveMarker.fillStyle(0xffd95a).fillTriangle(0, -23, -19, 17, 19, 17);
@@ -293,6 +321,8 @@ export class PlayScene extends Phaser.Scene {
     this.bossHpFill = undefined;
     this.bossStaggerFill = undefined;
     this.bossHpLabel = undefined;
+    this.timeShieldRing = undefined;
+    this.timeShieldCooldown = 0;
 
     this.guideBox = undefined;
     this.blessingReturnPhase = 'overworld';
@@ -309,18 +339,18 @@ export class PlayScene extends Phaser.Scene {
       }
       if (e.code === 'Escape' || e.code === 'KeyP') {
         if (e.repeat) return;
-        if (this.run.phase === 'blessing') return;
+        if (this.choosingDraft) return;
         if (this.pausedByUser) this.closePause();
         else this.openPause();
         return;
       }
       if (this.pausedByUser && e.code === 'KeyR' && !e.repeat) this.kit.start();
       if (this.pausedByUser) return;
-      if (this.run.phase === 'blessing') {
+      if (this.choosingDraft) {
         if (e.repeat) return;
-        if (e.code === 'Digit1') this.pickBlessingIndex(0);
-        else if (e.code === 'Digit2') this.pickBlessingIndex(1);
-        else if (e.code === 'Digit3') this.pickBlessingIndex(2);
+        if (e.code === 'Digit1') this.pickDraftIndex(0);
+        else if (e.code === 'Digit2') this.pickDraftIndex(1);
+        else if (e.code === 'Digit3') this.pickDraftIndex(2);
         return;
       }
       if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
@@ -330,7 +360,7 @@ export class PlayScene extends Phaser.Scene {
     window.addEventListener('keydown', onKeyDown, true);
 
     const onPointerDown = (p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]): void => {
-      if (!alive || !this.ready || this.runEnded || this.pausedByUser || this.run.phase === 'blessing') return;
+      if (!alive || !this.ready || this.runEnded || this.pausedByUser || this.choosingDraft) return;
       if (p.wasTouch || p.y < 94 || over.length > 0) return;
       // Left-click anywhere on playfield aims & triggers Dash-Cleave!
       const worldPt = this.run.phase === 'boss' ? { x: p.x, y: p.y } : this.cameras.main.getWorldPoint(p.x, p.y);
@@ -681,7 +711,7 @@ export class PlayScene extends Phaser.Scene {
       depth: 101,
       scrollFactor: 0,
       onClick: () => {
-        if (this.run.phase === 'blessing') return;
+        if (this.choosingDraft) return;
         if (this.pausedByUser) this.closePause();
         else this.openPause();
       },
@@ -738,8 +768,12 @@ export class PlayScene extends Phaser.Scene {
     this.tweens.add({ targets: b, alpha: 0, duration: 220, onComplete: () => b.destroy() });
   }
 
+  private get choosingDraft(): boolean {
+    return this.run.phase === 'blessing' || this.run.phase === 'bossPrep';
+  }
+
   update(_time: number, delta: number): void {
-    if (!this.ready || this.runEnded || this.pausedByUser || this.run.phase === 'blessing') return;
+    if (!this.ready || this.runEnded || this.pausedByUser || this.choosingDraft) return;
     // Strict 60Hz/144Hz delta clamping (never exceeds 50ms)
     const dt = Math.min(delta / 1000, 0.05);
     this.worldTime += dt;
@@ -787,7 +821,7 @@ export class PlayScene extends Phaser.Scene {
       this.updateBossArena(dt);
     }
 
-    if (this.runEnded) return;
+    if (this.runEnded || this.choosingDraft) return;
     this.updateOrbs(dt);
     if (this.pendingBlessingPicks > 0) this.openBlessingDraft();
     this.syncMusic();
@@ -854,7 +888,7 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private triggerDashCleave(): void {
-    if (this.dashCooldown > 0 || this.runEnded || this.pausedByUser || this.run.phase === 'blessing') return;
+    if (this.dashCooldown > 0 || this.runEnded || this.pausedByUser || this.choosingDraft) return;
     this.awaitingFirstInput = false;
     this.dismissStartGuide();
     const stats = computeHeroStats(this.run, this.meta);
@@ -869,7 +903,7 @@ export class PlayScene extends Phaser.Scene {
     if (thunderDash) {
       for (let i = 1; i <= thunderDash.bolts; i++) {
         this.time.delayedCall(i * 55, () => {
-          if (this.runEnded || this.pausedByUser) return;
+          if (this.runEnded || this.pausedByUser || this.choosingDraft) return;
           this.strikeLightning(this.heroX, this.heroY, Math.round(stats.atk * 1.2));
         });
       }
@@ -953,7 +987,7 @@ export class PlayScene extends Phaser.Scene {
     const echo = blessingEffect('twin-echo', this.run.blessings['twin-echo']);
     if (!isEcho && echo) {
       this.time.delayedCall(140, () => {
-        if (!this.runEnded && !this.pausedByUser && this.run.phase !== 'blessing') {
+        if (!this.runEnded && !this.pausedByUser && !this.choosingDraft) {
           this.executeCleave(aimAngle, false, true);
         }
       });
@@ -1018,9 +1052,10 @@ export class PlayScene extends Phaser.Scene {
       // 1. Check Boss Fireball PARRY / DEFLECT!
       const canParry = isDash || Boolean(this.run.blessings['fireball-parry']);
       if (canParry) {
+        const padding = this.run.bossPrep === 'parryFocus' ? BOSS_PREP_PARRY_PADDING : BOSS_PARRY_PADDING;
         for (const fb of this.bossProjectiles) {
           if (fb.parried) continue;
-          if (inArc(fb.x, fb.y, 38)) {
+          if (inArc(fb.x, fb.y, padding)) {
             this.parryProjectile(fb);
           }
         }
@@ -1197,7 +1232,8 @@ export class PlayScene extends Phaser.Scene {
     }
 
     this.waveElapsed += dt;
-    const untilWave = waveSpawnTime(this.waveIndex) - this.waveElapsed;
+    this.waveDueAt = nextWaveDueAt(this.waveElapsed, this.waveDueAt, this.enemies.length);
+    const untilWave = this.waveDueAt - this.waveElapsed;
     if (untilWave > WAVE_WARNING_TIME) return;
 
     const edge = this.waveIndex % 4; // North, east, south, west.
@@ -1228,6 +1264,7 @@ export class PlayScene extends Phaser.Scene {
       }
     }
     this.waveIndex += 1;
+    this.waveDueAt += WAVE_INTERVAL;
   }
 
   private findWaveLane(primary: number, preferred: number, halfSpan: number, horizontal: boolean): number | undefined {
@@ -1331,7 +1368,9 @@ export class PlayScene extends Phaser.Scene {
     // 3. The Demon Gate opens after enough defeats.
     if (Phaser.Math.Distance.Between(this.heroX, this.heroY, GATE_POS.x, GATE_POS.y) < GATE_RADIUS) {
       if (this.run.stats.kills >= this.gateQuota) {
-        this.enterBossArena();
+        // A pending blessing draft opens first; the gate prep follows on a later frame.
+        if (this.pendingBlessingPicks > 0) return;
+        this.openBossPrep();
         return;
       }
       const angle = Phaser.Math.Angle.Between(GATE_POS.x, GATE_POS.y, this.heroX, this.heroY);
@@ -1356,24 +1395,24 @@ export class PlayScene extends Phaser.Scene {
       e.hitCooldown = Math.max(0, e.hitCooldown - dt);
       const speedMult = e.chillTimer > 0 && freeze ? 1 - freeze.slow / 100 : 1;
       const dist = Phaser.Math.Distance.Between(e.x, e.y, this.heroX, this.heroY);
-      const aggro = dist < 380 && !this.run.inVillage;
+      const close = dist < ENEMY_CLOSE_RANGE;
+      const ang = Phaser.Math.Angle.Between(e.x, e.y, this.heroX, this.heroY);
 
       e.telegraphLine?.clear();
-      if (aggro) {
-        const ang = Phaser.Math.Angle.Between(e.x, e.y, this.heroX, this.heroY);
+      if (close && !this.run.inVillage) {
         if (e.kind === 'slime') {
           e.aiTimer -= dt;
           if (e.aiTimer <= 0) {
             e.aiTimer = 1.05;
-            e.vx = Math.cos(ang) * 195 * speedMult;
-            e.vy = Math.sin(ang) * 195 * speedMult;
+            e.vx = Math.cos(ang) * ENEMY_MOVE_SPEED.slime * speedMult;
+            e.vy = Math.sin(ang) * ENEMY_MOVE_SPEED.slime * speedMult;
           }
           e.vx *= Math.pow(0.12, dt);
           e.vy *= Math.pow(0.12, dt);
         } else if (e.kind === 'goblin') {
           const flank = ang + Math.sin(this.worldTime * 3 + e.hp) * 0.45;
-          e.vx = Phaser.Math.Linear(e.vx, Math.cos(flank) * 160 * speedMult, 0.14);
-          e.vy = Phaser.Math.Linear(e.vy, Math.sin(flank) * 160 * speedMult, 0.14);
+          e.vx = Phaser.Math.Linear(e.vx, Math.cos(flank) * ENEMY_MOVE_SPEED.goblin * speedMult, 0.14);
+          e.vy = Phaser.Math.Linear(e.vy, Math.sin(flank) * ENEMY_MOVE_SPEED.goblin * speedMult, 0.14);
         } else {
           // Bone Knight: telegraphed 0.45s lunge line before charging!
           if (e.telegraphTimer > 0) {
@@ -1394,15 +1433,15 @@ export class PlayScene extends Phaser.Scene {
               e.lungeDirX = Math.cos(ang);
               e.lungeDirY = Math.sin(ang);
             } else {
-              e.vx = Phaser.Math.Linear(e.vx, Math.cos(ang) * 95 * speedMult, 0.12);
-              e.vy = Phaser.Math.Linear(e.vy, Math.sin(ang) * 95 * speedMult, 0.12);
+              e.vx = Phaser.Math.Linear(e.vx, Math.cos(ang) * ENEMY_MOVE_SPEED.knight * speedMult, 0.12);
+              e.vy = Phaser.Math.Linear(e.vy, Math.sin(ang) * ENEMY_MOVE_SPEED.knight * speedMult, 0.12);
             }
           }
         }
-      } else if (e.pursues && (!this.run.inVillage || dist > VILLAGE_RADIUS + 26)) {
-        const ang = Phaser.Math.Angle.Between(e.x, e.y, this.heroX, this.heroY);
-        e.vx = Math.cos(ang) * 155 * speedMult;
-        e.vy = Math.sin(ang) * 155 * speedMult;
+      } else if (!this.run.inVillage || (e.pursues && dist > VILLAGE_RADIUS + 26)) {
+        const speed = (this.run.inVillage ? 155 : ENEMY_MOVE_SPEED[e.kind]) * speedMult;
+        e.vx = Math.cos(ang) * speed;
+        e.vy = Math.sin(ang) * speed;
       } else {
         e.vx *= Math.pow(0.05, dt);
         e.vy *= Math.pow(0.05, dt);
@@ -1455,12 +1494,45 @@ export class PlayScene extends Phaser.Scene {
     this.pendingBlessingPicks -= 1;
     if (phase === 'overworld' || phase === 'boss') this.blessingReturnPhase = phase;
     this.run.phase = 'blessing';
+    const cards = choices.map((id) => {
+      const rank = (this.run.blessings[id] ?? 0) + 1;
+      return {
+        icon: id,
+        blessingId: id,
+        name: this.kit.t(`blessing.${id}.name`),
+        rankLabel: this.fmt('blessingRank', { rank }),
+        description: this.fmt(`blessing.${id}.desc`, blessingEffect(id, rank)!),
+        pick: () => this.applyBlessing(id),
+      };
+    });
+    this.showDraft('blessingTitle', this.isMobile ? 'blessingSubTouch' : 'blessingSub', cards);
+  }
+
+  private openBossPrep(): void {
+    this.run.phase = 'bossPrep';
+    const cards = BOSS_PREP_OPTIONS.map(({ id, icon, values }) => ({
+      icon,
+      name: this.kit.t(`bossPrep.${id}.name`),
+      description: this.fmt(`bossPrep.${id}.desc`, values),
+      pick: () => this.applyBossPrep(id),
+    }));
+    this.showDraft('bossPrepTitle', this.isMobile ? 'bossPrepSubTouch' : 'bossPrepSub', cards);
+  }
+
+  private applyBossPrep(id: BossPrep): void {
+    if (this.run.phase !== 'bossPrep') return;
+    this.clearDraftOverlay();
+    this.run.bossPrep = id;
+    this.enterBossArena();
+  }
+
+  private showDraft(title: string, subtitle: string, cards: DraftCard[]): void {
     const { width, height } = this.scale;
     const font = this.kit.theme.font;
     this.blessingOverlay.push(this.add.rectangle(width / 2, height / 2, width, height, 0x0b0618, 0.72).setScrollFactor(0).setDepth(200));
     this.blessingOverlay.push(
       this.add
-        .text(width / 2, 130, this.kit.t('blessingTitle'), {
+        .text(width / 2, 130, this.kit.t(title), {
           fontFamily: font,
           fontSize: '34px',
           fontStyle: 'bold',
@@ -1474,7 +1546,7 @@ export class PlayScene extends Phaser.Scene {
     );
     this.blessingOverlay.push(
       this.add
-        .text(width / 2, 174, this.kit.t(this.isMobile ? 'blessingSubTouch' : 'blessingSub'), {
+        .text(width / 2, 174, this.kit.t(subtitle), {
           fontFamily: font,
           fontSize: '18px',
           fontStyle: 'bold',
@@ -1490,13 +1562,13 @@ export class PlayScene extends Phaser.Scene {
     const cardW = 280;
     const cardH = 330;
     const gap = 34;
-    const startX = width / 2 - (choices.length - 1) * (cardW + gap) / 2;
+    const startX = width / 2 - (cards.length - 1) * (cardW + gap) / 2;
 
-    choices.forEach((id, idx) => {
+    cards.forEach((card, idx) => {
       const cx = startX + idx * (cardW + gap);
       const cy = height / 2 + 40;
       const panel = drawFantasyPanel(this, cx, cy, cardW, cardH, { border: 0x42f5ff, depth: 202, scrollFactor: 0 });
-      const icon = this.add.image(cx, cy - 82, `cb-bless-${id}`).setScale(0.75).setScrollFactor(0).setDepth(203);
+      const icon = this.add.image(cx, cy - 82, `cb-bless-${card.icon}`).setScale(0.75).setScrollFactor(0).setDepth(203);
       if (!this.isMobile) {
         const keyBadge = this.add
           .text(cx, cy - 140, `[ ${idx + 1} ]`, { fontFamily: font, fontSize: '16px', fontStyle: 'bold', color: '#42f5ff' })
@@ -1506,7 +1578,7 @@ export class PlayScene extends Phaser.Scene {
         this.blessingOverlay.push(keyBadge);
       }
       const nameTxt = this.add
-        .text(cx, cy + 4, this.kit.t(`blessing.${id}.name`), {
+        .text(cx, cy + 4, card.name, {
           fontFamily: font,
           fontSize: '22px',
           fontStyle: 'bold',
@@ -1518,21 +1590,17 @@ export class PlayScene extends Phaser.Scene {
         .setOrigin(0.5)
         .setScrollFactor(0)
         .setDepth(203);
-      const rank = (this.run.blessings[id] ?? 0) + 1;
-      const rankLabel = this.kit.t('blessingRank').replace('{rank}', String(rank));
-      const rankTxt = this.add
-        .text(cx, cy + 36, rankLabel, { fontFamily: font, fontSize: '17px', fontStyle: 'bold', color: '#ffd95a' })
-        .setOrigin(0.5)
-        .setScrollFactor(0)
-        .setDepth(203);
-      let description = this.kit.t(`blessing.${id}.desc`);
-      const effect = blessingEffect(id, rank)!;
-      for (const [key, value] of Object.entries(effect)) {
-        description = description.replace(`{${key}}`, String(value));
+      if (card.rankLabel) {
+        const rankTxt = this.add
+          .text(cx, cy + 36, card.rankLabel, { fontFamily: font, fontSize: '17px', fontStyle: 'bold', color: '#ffd95a' })
+          .setOrigin(0.5)
+          .setScrollFactor(0)
+          .setDepth(203);
+        this.blessingOverlay.push(rankTxt);
       }
       const descTxt = this.add
-        .text(cx, cy + 91, description, {
-          fontFamily: font,
+        .text(cx, cy + (card.rankLabel ? 91 : 65), card.description, {
+        fontFamily: font,
           fontSize: '17px',
           color: '#e2e8f0',
           align: 'center',
@@ -1547,31 +1615,32 @@ export class PlayScene extends Phaser.Scene {
         .setScrollFactor(0)
         .setDepth(205)
         .setInteractive({ useHandCursor: true });
-      zone.setData('blessingId', id);
+      zone.setData('pick', card.pick);
+      if (card.blessingId) zone.setData('blessingId', card.blessingId);
       zone.on('pointerdown', () => {
-        if (zone.active) this.applyBlessing(id);
+        if (zone.active) card.pick();
       });
 
-      this.blessingOverlay.push(panel, icon, nameTxt, rankTxt, descTxt, zone);
+      this.blessingOverlay.push(panel, icon, nameTxt, descTxt, zone);
     });
   }
 
-  private pickBlessingIndex(idx: number): void {
-    const zones = this.blessingOverlay.filter((o) => o instanceof Phaser.GameObjects.Zone && o.getData('blessingId'));
+  private pickDraftIndex(idx: number): void {
+    const zones = this.blessingOverlay.filter((o) => o instanceof Phaser.GameObjects.Zone && o.getData('pick'));
     const target = zones[idx];
-    if (target) this.applyBlessing(target.getData('blessingId') as BlessingId);
+    if (target) (target.getData('pick') as () => void)();
   }
 
   private applyBlessing(id: BlessingId): void {
     if (this.run.phase !== 'blessing' || !rankUpBlessing(this.run, id)) return;
     this.kit.audio.sfx('newBest');
-    this.clearBlessingOverlay();
+    this.clearDraftOverlay();
     this.popFloatingText(this.heroX, this.heroY - 58, this.kit.t(`blessing.${id}.name`), '#42f5ff', 26, this.blessingReturnPhase === 'boss');
     if (this.pendingBlessingPicks > 0) this.openBlessingDraft();
     else this.run.phase = this.blessingReturnPhase;
   }
 
-  private clearBlessingOverlay(): void {
+  private clearDraftOverlay(): void {
     for (const o of this.blessingOverlay) o.destroy();
     this.blessingOverlay = [];
   }
@@ -1583,7 +1652,10 @@ export class PlayScene extends Phaser.Scene {
   private enterBossArena(): void {
     this.run.phase = 'boss';
     this.run.inVillage = false;
-    this.run.timeLeft = bossEntryTime(this.run.timeLeft);
+    const clock = bossClockOnEntry(this.run.timeLeft);
+    this.run.timeLeft = clock.total;
+    this.awaitingFirstInput = false;
+    this.dismissStartGuide();
     this.bossState = createBossState(this.run.loop);
     this.bossAiState = 'stalk';
     this.bossAiTimer = 1.1;
@@ -1594,6 +1666,7 @@ export class PlayScene extends Phaser.Scene {
       e.container.setVisible(false);
       e.telegraphLine?.clear();
     }
+    this.enemies = [];
     for (const o of this.orbs) o.sprite.destroy();
     this.orbs = [];
 
@@ -1625,6 +1698,11 @@ export class PlayScene extends Phaser.Scene {
     this.heroX = width / 2;
     this.heroY = height - 140;
     this.heroContainer.setScrollFactor(0).setPosition(this.heroX, this.heroY);
+    if (this.run.bossPrep === 'timeShield') {
+      this.timeShieldRing = this.add.graphics();
+      this.timeShieldRing.lineStyle(3, 0x42f5ff, 0.9).strokeEllipse(0, 9, 74, 51);
+      this.heroContainer.add(this.timeShieldRing);
+    }
 
     // Articulated HD Cel-Shaded Boss
     this.bossX = width / 2;
@@ -1666,8 +1744,13 @@ export class PlayScene extends Phaser.Scene {
       .setDepth(107);
     this.bossHpBarGroup = this.add.container(0, 0, [panel, this.bossHpFill, this.bossStaggerFill, this.bossHpLabel]).setDepth(105);
 
-    const armorHint = this.add
-      .text(bx, by + 43, this.kit.t('bossArmorHint'), {
+    const entryText = [
+      this.fmt('bossEntryClock', { base: clock.base, left: Math.round(clock.left), total: Math.min(BOSS_CLOCK_MAX, clock.base + Math.round(clock.left)) }),
+      this.kit.t('bossArmorHint'),
+    ].join('\n');
+    const entryNotice = this.add
+      .text(bx, by + 52, entryText, {
+        align: 'center',
         fontFamily: this.kit.theme.font,
         fontSize: '20px',
         fontStyle: 'bold',
@@ -1678,13 +1761,18 @@ export class PlayScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setScrollFactor(0)
       .setDepth(108);
-    this.tweens.add({ targets: armorHint, alpha: 0, delay: 2500, duration: 350, onComplete: () => armorHint.destroy() });
+    this.tweens.add({ targets: entryNotice, alpha: 0, delay: 2800, duration: 350, onComplete: () => entryNotice.destroy() });
+    this.updateHud();
   }
 
   private updateBossArena(dt: number): void {
     const boss = this.bossState;
     if (!boss || boss.hp <= 0 || !this.bossContainer || !this.bossSprite) return;
 
+    if (this.timeShieldCooldown > 0) {
+      this.timeShieldCooldown = Math.max(0, this.timeShieldCooldown - dt);
+      this.timeShieldRing?.setVisible(this.timeShieldCooldown === 0);
+    }
     this.bossTelegraphGfx?.clear();
 
     // 1. Staggered collapse state (2x damage window + orbiting gold stars!)
@@ -1887,6 +1975,16 @@ export class PlayScene extends Phaser.Scene {
 
   private damageHero(rawDmg: number): void {
     if (this.runEnded) return;
+    if (this.run.phase === 'boss' && this.run.bossPrep === 'timeShield') {
+      const charged = this.timeShieldCooldown === 0;
+      this.timeShieldCooldown = BOSS_PREP_SHIELD_RECHARGE;
+      if (charged) {
+        this.timeShieldRing?.setVisible(false);
+        this.invulnTimer = 0.55;
+        this.kit.audio.sfx('shield');
+        return;
+      }
+    }
     const stats = computeHeroStats(this.run, this.meta);
     const dmg = Math.max(2, Math.round(rawDmg * (1 - stats.dmgReduction)));
     this.run.hp = Math.max(0, this.run.hp - dmg);
@@ -1940,7 +2038,7 @@ export class PlayScene extends Phaser.Scene {
 
   /** The rotate prompt hides the game, so a live run must not keep ticking behind it. */
   private pauseForRotate(): void {
-    if (!this.ready || this.runEnded || this.pausedByUser || this.run.phase === 'blessing') return;
+    if (!this.ready || this.runEnded || this.pausedByUser || this.choosingDraft) return;
     this.openPause();
   }
 
