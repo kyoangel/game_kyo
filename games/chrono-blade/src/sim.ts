@@ -118,12 +118,20 @@ export const PARRY_TIME_BONUS = 2;
 export const CRYSTAL_TIME_BONUS = 3;
 export const BOSS_HP_MULT = 3;
 export const BOSS_ARMOR_DAMAGE_MULT = 0.18;
-const BOSS_MERCY_DELAY = 10;
-const BOSS_MERCY_RAMP = 15;
-const BOSS_MERCY_ARMOR_MULT = 0.45;
-const BOSS_PRESSURE_TIME_THRESHOLD = 40;
-const BOSS_PRESSURE_TIME_SCALE = 200;
-const BOSS_PRESSURE_MAX = 0.25;
+const NO_REFLECT_DELAY = 8;
+const NO_REFLECT_RAMP = 10;
+const NO_REFLECT_COOLDOWN_MULT = 0.75;
+const NO_REFLECT_MELEE_DAMAGE_MULT = 1.35;
+const TIME_SURPLUS_THRESHOLD = 40;
+const TIME_SURPLUS_COOLDOWN_SCALE = 200;
+const TIME_SURPLUS_COOLDOWN_FLOOR = 0.65;
+const TIME_SURPLUS_FIREBALL_SPEED_SCALE = 140;
+const TIME_SURPLUS_FIREBALL_SPEED_CAP = 0.35;
+const HP_MERCY_THRESHOLD = 0.35;
+const HP_MERCY_COOLDOWN_MULT = 1.35;
+const HP_MERCY_MELEE_DAMAGE_MULT = 0.8;
+const BOSS_COOLDOWN_MIN = 0.55;
+const BOSS_COOLDOWN_MAX = 1.4;
 export const BOSS_STAGGER_DAMAGE_CAP = 0.30;
 const BOSS_STAGGER_DAMAGE_MULT = 2;
 const BOSS_STAGGER_BY_HIT = { cleave: 2, dash: 3, lightning: 2, 'reflected-fireball': 50 } as const;
@@ -521,12 +529,24 @@ export function createBossState(loop: number): BossState {
   return { hp: maxHp, maxHp, atk, stagger: 0, staggerTimer: 0, staggerDamageTaken: 0, enraged: false };
 }
 
-export function bossDifficulty(secondsSinceReflect: number, timeLeft: number): { armorMult: number; cooldownMult: number } {
-  const mercy = Math.min(1, Math.max(0, (secondsSinceReflect - BOSS_MERCY_DELAY) / BOSS_MERCY_RAMP));
-  const pressure = Math.min(BOSS_PRESSURE_MAX, Math.max(0, timeLeft - BOSS_PRESSURE_TIME_THRESHOLD) / BOSS_PRESSURE_TIME_SCALE);
+export function bossDifficulty({ sinceReflect, timeLeft, hpRatio }: { sinceReflect: number; timeLeft: number; hpRatio: number }): {
+  armorMult: number;
+  cooldownMult: number;
+  meleeDamageMult: number;
+  fireballSpeedMult: number;
+} {
+  const noReflectPressure = Math.min(1, Math.max(0, (sinceReflect - NO_REFLECT_DELAY) / NO_REFLECT_RAMP));
+  const timeSurplus = Math.max(0, timeLeft - TIME_SURPLUS_THRESHOLD);
+  const hpMercy = hpRatio <= HP_MERCY_THRESHOLD;
+  const noReflectCooldown = 1 + noReflectPressure * (NO_REFLECT_COOLDOWN_MULT - 1);
+  const timeSurplusCooldown = Math.max(TIME_SURPLUS_COOLDOWN_FLOOR, 1 - timeSurplus / TIME_SURPLUS_COOLDOWN_SCALE);
+  const cooldown = noReflectCooldown * timeSurplusCooldown * (hpMercy ? HP_MERCY_COOLDOWN_MULT : 1);
+  const noReflectMeleeDamage = 1 + noReflectPressure * (NO_REFLECT_MELEE_DAMAGE_MULT - 1);
   return {
-    armorMult: BOSS_ARMOR_DAMAGE_MULT + mercy * (BOSS_MERCY_ARMOR_MULT - BOSS_ARMOR_DAMAGE_MULT),
-    cooldownMult: 1 - pressure,
+    armorMult: BOSS_ARMOR_DAMAGE_MULT,
+    cooldownMult: Math.min(BOSS_COOLDOWN_MAX, Math.max(BOSS_COOLDOWN_MIN, cooldown)),
+    meleeDamageMult: noReflectMeleeDamage * (hpMercy ? HP_MERCY_MELEE_DAMAGE_MULT : 1),
+    fireballSpeedMult: 1 + Math.min(TIME_SURPLUS_FIREBALL_SPEED_CAP, timeSurplus / TIME_SURPLUS_FIREBALL_SPEED_SCALE),
   };
 }
 

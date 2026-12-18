@@ -301,21 +301,27 @@ describe('chrono-blade pure simulation', () => {
     expect(applyBossDamage(boss, 100, 'dash').damage).toBe(18);
   });
 
-  it('ramps mercy after ten active seconds, caps it at 45%, and resets on a fresh reflect', () => {
-    const boss = createBossState(1);
-    const damage = (elapsed: number) => applyBossDamage(boss, 100, 'cleave', 0, bossDifficulty(elapsed, 40).armorMult).damage;
-    expect(damage(10)).toBe(18);
-    expect(damage(15)).toBe(27);
-    expect(damage(25)).toBe(45);
-    expect(damage(120)).toBe(45);
-    expect(damage(0)).toBe(18);
-    boss.staggerTimer = 1;
-    expect(damage(25)).toBe(200);
+  it.each([
+    ['fresh fight at full HP and high clock', { sinceReflect: 0, timeLeft: 90, hpRatio: 1 }, 0.75, 1, 1.35],
+    ['at the no-reflect delay', { sinceReflect: 8, timeLeft: 40, hpRatio: 1 }, 1, 1, 1],
+    ['halfway through the no-reflect ramp', { sinceReflect: 13, timeLeft: 40, hpRatio: 1 }, 0.875, 1.175, 1],
+    ['20 seconds without a reflect', { sinceReflect: 20, timeLeft: 90, hpRatio: 1 }, 0.5625, 1.35, 1.35],
+    ['low HP with both pressures active', { sinceReflect: 20, timeLeft: 68, hpRatio: 0.35 }, 0.87075, 1.08, 1.2],
+    ['low HP without pressure', { sinceReflect: 0, timeLeft: 30, hpRatio: 0.2 }, 1.35, 0.8, 1],
+    ['just above the HP threshold', { sinceReflect: 0, timeLeft: 40, hpRatio: 0.36 }, 1, 1, 1],
+    ['immediately after a reflect at 30 seconds left', { sinceReflect: 0, timeLeft: 30, hpRatio: 1 }, 1, 1, 1],
+    ['combined pressure below the cooldown floor', { sinceReflect: 20, timeLeft: 110, hpRatio: 1 }, 0.55, 1.35, 1.35],
+  ])('scales boss difficulty %s', (_name, inputs, cooldown, meleeDamage, fireballSpeed) => {
+    const result = bossDifficulty(inputs);
+    expect(result.armorMult).toBe(0.18);
+    expect(result.cooldownMult).toBeCloseTo(cooldown);
+    expect(result.meleeDamageMult).toBeCloseTo(meleeDamage);
+    expect(result.fireballSpeedMult).toBeCloseTo(fireballSpeed);
   });
 
-  it.each([[30, 1], [40, 1], [60, 0.9], [90, 0.75], [100, 0.75]])(
+  it.each([[30, 1], [40, 1], [60, 0.9], [90, 0.75], [100, 0.7], [110, 0.65]])(
     'scales boss attack timing at %s seconds left', (timeLeft, expected) => {
-      const { cooldownMult } = bossDifficulty(0, timeLeft);
+      const { cooldownMult } = bossDifficulty({ sinceReflect: 0, timeLeft, hpRatio: 1 });
       expect(cooldownMult).toBeCloseTo(expected);
       expect(stepBossAiTimer(1, 0.1, false, cooldownMult)).toBeCloseTo(1 - 0.1 / expected);
       expect(stepBossAiTimer(1, 0.1, true, cooldownMult)).toBeCloseTo(1 - 0.128 / expected);

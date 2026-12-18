@@ -71,6 +71,7 @@ const WAVE_MARKER_TOP = 145;
 const ENEMY_CLOSE_RANGE = 380;
 const ENEMY_MOVE_SPEED: Record<EnemyKind, number> = { slime: 195, goblin: 160, knight: 95 };
 const BOSS_PARRY_PADDING = 38;
+const INITIAL_BOSS_DDA_DEBUG = { hpRatio: 1, sinceReflect: 0 };
 const BOSS_PREP_OPTIONS = [
   { id: 'parryFocus', icon: 'fireball-parry', values: { reach: BOSS_PREP_PARRY_PADDING - BOSS_PARRY_PADDING } },
   { id: 'swiftStep', icon: 'thunder-dash', values: { speed: BOSS_PREP_SPEED_BONUS } },
@@ -223,7 +224,7 @@ export class PlayScene extends Phaser.Scene {
   private bossLayer?: Phaser.GameObjects.Container;
   private bossState?: BossState;
   private lastReflectAt = 0;
-  ddaDebug = bossDifficulty(0, 0);
+  ddaDebug = { ...bossDifficulty({ ...INITIAL_BOSS_DDA_DEBUG, timeLeft: 0 }), ...INITIAL_BOSS_DDA_DEBUG };
   private bossX = 640;
   private bossY = 230;
   private bossContainer?: Phaser.GameObjects.Container;
@@ -316,7 +317,7 @@ export class PlayScene extends Phaser.Scene {
     this.bossLayer = undefined;
     this.bossState = undefined;
     this.lastReflectAt = 0;
-    this.ddaDebug = bossDifficulty(0, 0);
+    this.ddaDebug = { ...bossDifficulty({ ...INITIAL_BOSS_DDA_DEBUG, timeLeft: 0 }), ...INITIAL_BOSS_DDA_DEBUG };
     this.bossX = 640;
     this.bossY = 230;
     this.bossContainer = undefined;
@@ -824,7 +825,6 @@ export class PlayScene extends Phaser.Scene {
     this.idleSinceKill += dt;
     stepFever(this.run, dt, this.idleSinceKill);
 
-    if (this.run.phase === 'boss') this.refreshBossDifficulty();
     this.updateHeroMovement(dt, vec);
     this.tryAutoCleave();
     if (this.runEnded) return;
@@ -832,6 +832,7 @@ export class PlayScene extends Phaser.Scene {
     if (this.run.phase === 'overworld') {
       this.updateOverworld(dt);
     } else if (this.run.phase === 'boss') {
+      this.refreshBossDifficulty();
       this.updateBossArena(dt);
     }
 
@@ -1785,7 +1786,9 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private refreshBossDifficulty(): void {
-    this.ddaDebug = bossDifficulty(this.activeSeconds - this.lastReflectAt, this.run.timeLeft);
+    const sinceReflect = this.activeSeconds - this.lastReflectAt;
+    const hpRatio = this.run.hp / this.run.maxHp;
+    this.ddaDebug = { ...bossDifficulty({ sinceReflect, timeLeft: this.run.timeLeft, hpRatio }), hpRatio, sinceReflect };
   }
 
   private updateBossArena(dt: number): void {
@@ -1864,7 +1867,7 @@ export class PlayScene extends Phaser.Scene {
           this.kit.audio.sfx('shieldBreak');
           this.fx.burst(this.bossX, this.bossY, { color: 0xff2e4c, count: 18, speed: 300, lifespanMs: 360 });
           if (Phaser.Math.Distance.Between(this.heroX, this.heroY, this.bossX, this.bossY) < 110 && this.invulnTimer <= 0) {
-            this.damageHero(Math.round(boss.atk * 1.2));
+            this.damageHero(Math.round(boss.atk * 1.2 * this.ddaDebug.meleeDamageMult));
           }
           this.bossAiState = 'stalk';
           this.bossAiTimer = 1.2;
@@ -1895,6 +1898,7 @@ export class PlayScene extends Phaser.Scene {
           fb.sprite.destroy();
           this.bossProjectiles.splice(i, 1);
           addRunTime(this.run, PARRY_TIME_BONUS);
+          this.refreshBossDifficulty();
           this.popFloatingText(fb.x, fb.y - 26, `+${PARRY_TIME_BONUS}s`, '#42f5ff', 26, true);
           this.damageBoss(fb.dmg, 'reflected-fireball', true);
         }
@@ -1920,7 +1924,7 @@ export class PlayScene extends Phaser.Scene {
     if (!boss) return;
     const baseAng = Phaser.Math.Angle.Between(this.bossX, this.bossY, this.heroX, this.heroY);
     const spread = Phaser.Math.DegToRad(count > 3 ? 64 : 42);
-    const spd = boss.enraged ? 380 : 320;
+    const spd = (boss.enraged ? 380 : 320) * this.ddaDebug.fireballSpeedMult;
     for (let i = 0; i < count; i++) {
       const frac = count === 1 ? 0 : i / (count - 1) - 0.5;
       const a = baseAng + frac * spread;
@@ -1941,7 +1945,6 @@ export class PlayScene extends Phaser.Scene {
   private parryProjectile(fb: BossProjectile): void {
     fb.parried = true;
     this.lastReflectAt = this.activeSeconds;
-    this.refreshBossDifficulty();
     const stats = computeHeroStats(this.run, this.meta);
     const ang = Phaser.Math.Angle.Between(fb.x, fb.y, this.bossX, this.bossY);
     fb.vx = Math.cos(ang) * 660;
@@ -1951,6 +1954,7 @@ export class PlayScene extends Phaser.Scene {
     this.run.stats.parries += 1;
     const vampiric = blessingEffect('vampiric-edge', this.run.blessings['vampiric-edge']);
     if (vampiric) this.healHeroByPercent(vampiric.critHeal);
+    this.refreshBossDifficulty();
     addFever(this.run, 25, stats.weapon);
 
     this.hitStopTimer = 0.06;
@@ -2013,6 +2017,7 @@ export class PlayScene extends Phaser.Scene {
     const stats = computeHeroStats(this.run, this.meta);
     const dmg = Math.max(2, Math.round(rawDmg * (1 - stats.dmgReduction)));
     this.run.hp = Math.max(0, this.run.hp - dmg);
+    if (this.run.phase === 'boss') this.refreshBossDifficulty();
     this.run.stats = recordHeroDamage(this.run.stats, this.activeSeconds);
     this.invulnTimer = 0.55;
     this.fx.shake(0.24);
