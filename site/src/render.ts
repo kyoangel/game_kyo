@@ -6,6 +6,7 @@ import { SUPPORT_URL } from '../../packages/platform/src/support.ts';
 export interface LegacyGame {
   href: string;
   icon: string;
+  cover?: string;
   title: Record<string, string>;
   description: Record<string, string>;
   category: 'puzzle';
@@ -336,8 +337,11 @@ ${cardText({ title: g.title, description: listing?.copy ?? g.description }, tags
 }
 
 function legacyCard(g: LegacyGame): string {
+  const media = g.cover
+    ? `<img src="${escapeHtml(g.href)}${escapeHtml(g.cover)}" alt="" loading="lazy" width="320" height="180">`
+    : `<div class="icon" aria-hidden="true">${escapeHtml(g.icon)}</div>`;
   return `<a class="card legacy" data-ga-event="game_click" data-ga-name="${escapeHtml(pick(g.title, 'zh-TW'))}" href="${escapeHtml(g.href)}">
-<div class="icon" aria-hidden="true">${escapeHtml(g.icon)}</div>
+${media}
 ${cardText(g, g.tags, recordLine(g.recordKeys, 'points', true))}
 </a>`;
 }

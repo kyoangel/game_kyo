@@ -2,6 +2,7 @@
   {
     "href": "./merge10/",
     "icon": "🔢",
+    "cover": "cover.svg",
     "title": { "en": "Math Merge 10", "zh-TW": "湊十消消樂" },
     "description": { "en": "Slide tiles to make ten and clear space for your next move.", "zh-TW": "滑動格子湊成 10，消除數字並為下一步騰出空間。" },
     "category": "puzzle",

@@ -40,9 +40,16 @@ it('indexes bilingual public names, legacy links and published paths', () => {
 it('only lists Math Merge 10 among legacy games in the lobby and search index', () => {
   const published: LegacyGame[] = JSON.parse(readFileSync(new URL('../legacy-games.json', import.meta.url), 'utf8'));
   expect(published.map((entry) => entry.href)).toEqual(['./merge10/']);
-  expect(renderLobby([], published, opts)).toContain('href="./merge10/"');
+  const publishedLobby = renderLobby([], published, opts);
+  expect(publishedLobby).toContain('href="./merge10/"');
+  expect(publishedLobby).toContain('<img src="./merge10/cover.svg" alt="" loading="lazy" width="320" height="180">');
+  expect(publishedLobby).not.toContain('<div class="icon" aria-hidden="true">🔢</div>');
   expect(buildSearchIndex([], published, opts, '2026-12-12').items.map((item) => item.url))
     .toEqual(['https://example.test/root/merge10/']);
+});
+
+it('keeps the legacy emoji icon when a cover is absent', () => {
+  expect(renderLobby([], legacy, opts)).toContain('<div class="icon" aria-hidden="true">🔢</div>');
 });
 
 describe('renderLobby', () => {
