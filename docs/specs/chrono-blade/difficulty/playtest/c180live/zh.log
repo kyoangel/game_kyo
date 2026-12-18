@@ -1,4 +1,0 @@
-{"check":"camp-zh","preselected":"beginner","afterTapEasy":"easy","labels":[" | 輕鬆 |  | ×0.6 魔晶"," | 新手 | ☠ | ×0.85 魔晶"," | 普通 | ☠☠ | ×1 魔晶"," | 困難 | ☠☠☠ | ×1.4 魔晶 | 必須彈反 | 🔒 通關普通難度"," | 魔王 | ☠☠☠☠ | ×2.4 魔晶 | 必須彈反 | 🔒 通關困難難度"],"latin":[],"pass":true}
-{"check":"run-zh","tag":"zh-TW-touch","drafts":4,"hudTier":"輕鬆","runTier":"easy","gateAt":13.4,"bossAt":13.7,"result":"win","activeSec":21.4,"kills":42,"quota":42,"resultsTier":"輕鬆","resultsTexts":["討伐魔王成功！","輕鬆","本局時間","0:19","擊殺怪物","42","獲得時光魔晶","+88","最高分","5700","彈反 8 · 破甲 2 · 最長無傷 14 秒","下一個：疾風雙刃 — 還差 32 時光魔晶","營地強化","下一輪迴"],"summaryTier":"easy","saved":{"difficulty":"easy","ddaSteps":{"easy":1,"beginner":0,"normal":0,"hard":0,"demon":0},"clearedTiers":["easy"],"shards":88,"unlockedWeapons":["sunblade"],"equippedWeapon":"sunblade","highestLoop":2,"selectedLoop":2,"upgrades":{"hourglass":0,"whetstone":0,"vitality":0,"greed":0,"swiftness":0}},"savedDifficulty":"easy","latin":[],"pass":true}
-PATCHED 1
-ERRORS []
