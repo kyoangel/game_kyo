@@ -36,6 +36,15 @@ The autonomous loop (`autonomous_loop.py`) reads/writes:
 - Feature specs: `docs/specs/{workspace}/{slug}.md`
 - Resume state: `docs/specs/{workspace}/.resume.json`
 
+## Verification budget (project rule, 2026-12-18; trial values adopted 2026-12-19, review 2027-01-02; full text: `docs/verification-budget.md`)
+- **Budget:** a bot or matrix round has at most **20 min** of wall time (trial value, tightened from 30). Estimate it first (cells × n × ~2.6 min ÷ lanes, plus ~3 min for the build and server). If the estimate is over, cut cells, cut n, or add lanes. If it is still over, split it into incremental batches of ≤20 min each and list the unrun cells in the report; never extend a single round. Never run a matrix one run at a time.
+- **Incremental matrix:** a constant change reruns only the affected cells, plus 4 canary cells. The report includes an impact table. Run the full matrix only for a core-mechanic change or before submission, as batches of ≤20 min.
+- **Do not block the queue:** after a hand-off, do the next independent task or end the turn. Use at most one `hc wait` (≤10 min) per hand-off, and the lead never blocks the queue for more than **45 min** in total: on timeout, dispatch the next task or write a progress report. A repo still has one writer at a time.
+- **What bots are for:** catching big problems only; feel is decided by the user's playtest. If two rounds do not converge, stop and report trade-off options.
+- **Models:** the lead runs on Sonnet day to day; Codex or agy implement; Opus only for architecture, debate arbitration and big refactors. Every report states each pane's model, as it really was.
+- **Trial reporting:** during the trial, every report ends with one line on budget compliance (matrix wall time, lead wait, models used).
+- **Long tasks:** a task estimated at over 1 h writes `outbox/<id>.progress.md` (`status: in-progress`, ETA, current stage) and updates it at each stage.
+
 ## Orchestration Rules (index only — do not inline content here)
 Dispatch rules: `~/.claude-personal/rules/AGENTS.md` (always loaded).
 On-demand playbooks: `~/.claude-personal/playbooks/` — model-dispatch,
