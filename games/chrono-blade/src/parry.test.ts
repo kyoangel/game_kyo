@@ -2,7 +2,8 @@ import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { PARRY_LOCKOUT_MS, PARRY_RELEASE_HOLD_MS, PARRY_WINDOWS_MS } from './difficulty.ts';
 import {
-  applyBossDamage, blockEarlyByMs, classifyIncomingHit, chronoBreakChainTarget, chronoBreakEnd, createBossState,
+  addBossParryStun, applyBossDamage, blockEarlyByMs, classifyIncomingHit, chronoBreakChainTarget, chronoBreakEnd, createBossState,
+  counterWindowActive, counterWindowUntil, perfectParry, reflectedFireballDamage, shockwaveAffects, shockwaveDamage, stepBossParryStun,
   enemyTimeScale, initialGuard, liveParryChain, parryWindowMs, perfectRate, pressGuard, releaseGuard, timeToContactMs,
   type GuardState,
 } from './sim.ts';
@@ -13,6 +14,39 @@ const windowMs = 160;
 const classify = (state: GuardState, impactMs = impact) => classifyIncomingHit({ ...state, impactMs, windowMs });
 
 describe('Chrono Blade timed defense', () => {
+  it('opens, consumes by expiry check, and extends a perfect counter window', () => {
+    expect(counterWindowUntil(100)).toBe(2100);
+    expect(counterWindowUntil(100, true)).toBe(2600);
+    expect(counterWindowActive(2100, 2099)).toBe(true);
+    expect(counterWindowActive(2100, 2100)).toBe(false);
+    expect(perfectParry(50, 160)).toBe(true);
+    expect(perfectParry(54, 160)).toBe(false);
+  });
+
+  it('stacks reflected fireball damage with the counter without consuming its window, and resolves minion shockwaves', () => {
+    expect(reflectedFireballDamage(100, false)).toBe(100);
+    expect(reflectedFireballDamage(100, true)).toBe(150);
+    expect(shockwaveAffects(140)).toBe(true);
+    expect(shockwaveAffects(140.1)).toBe(false);
+    expect(shockwaveDamage(25)).toBe(10);
+  });
+
+  it('applies perfect stun, cooldown and diminishing return, then builds and decays meter', () => {
+    let boss = createBossState(1, 'normal');
+    let result = addBossParryStun(boss, 20000, true);
+    expect(result).toMatchObject({ stunned: true, boss: { parryStunTimer: 1 } });
+    boss = result.boss;
+    expect(addBossParryStun(boss, 24000, true).stunned).toBe(false);
+    result = addBossParryStun(boss, 27000, true);
+    expect(result).toMatchObject({ stunned: true, boss: { parryStunTimer: 0.5 } });
+    boss = createBossState(1, 'normal');
+    boss = addBossParryStun(boss, 0, false).boss;
+    boss = addBossParryStun(boss, 1000, false).boss;
+    expect(boss.parryStunMeter).toBe(70);
+    const fourth = addBossParryStun(boss, 2000, false);
+    expect(fourth).toMatchObject({ stunned: true, boss: { parryStunMeter: 0, parryStunTimer: 0.8 } });
+    expect(stepBossParryStun(fourth.boss, 1, true).parryStunMeter).toBe(0);
+  });
   it('includes both window boundaries and treats an early or expired hold as a block', () => {
     expect(classify(pressGuard(initialGuard(), impact - windowMs, 'press'))).toBe('parry');
     expect(classify(pressGuard(initialGuard(), impact, 'press'))).toBe('parry');
@@ -82,7 +116,7 @@ describe('Chrono Blade timed defense', () => {
 
   it('provides all new keys in English and Traditional Chinese', () => {
     const keys = ['parryBanner', 'guard', 'guardHint', 'guardHintTouch', 'guardBlock', 'guardTooEarly',
-      'guardTooLate', 'chronoBreak', 'wavePeak', 'peakReward', 'resultsParry', 'villageSafety',
+      'guardTooLate', 'chronoBreak', 'wavePeak', 'peakReward', 'resultsParry', 'counterLabel', 'counterHint', 'bossStunHint', 'stunLabel', 'perfectParryLabel', 'resultsCounter',
       'blessing.fireball-parry.name', 'blessing.fireball-parry.desc', 'bossPrep.parryFocus.desc'];
     for (const key of keys) {
       expect(strings.en?.[key]?.trim(), key).toBeTruthy();

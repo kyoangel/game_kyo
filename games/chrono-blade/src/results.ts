@@ -1,7 +1,7 @@
 import type Phaser from 'phaser';
 import { getKit, type ResultsContext } from '@gf/game-kit';
 import { LAST_RUN_KEY, META_KEY } from './PlayScene.ts';
-import { formatRunTime, formatSkillLine, lossProgress, nextCampUnlock, saveRunRewards } from './results-state.ts';
+import { formatCounterLine, formatRunTime, formatSkillLine, lossProgress, nextCampUnlock, saveRunRewards } from './results-state.ts';
 import { DEFAULT_TIER } from './difficulty.ts';
 import type { RunSummary } from './sim.ts';
 import { addFantasyButton, drawFantasyPanel } from './ui.ts';
@@ -66,10 +66,11 @@ export function chronoBladeResults(scene: Phaser.Scene, ctx: ResultsContext): vo
       .replace('{rate}', String(Math.round(summary.perfectRate * 100)));
     addLine('cb-results-parry', 21, parry, '#8fe9ff', '17px');
     addLine('cb-results-skill', 43, formatSkillLine(kit.t('resultsSkill'), summary), '#cbd5e1', '18px');
+    addLine('cb-results-counter', 65, formatCounterLine(kit.t('resultsCounter'), summary), '#ffd95a', '16px');
     const progress = lossProgress(summary);
     if (progress) {
-      addLine('cb-results-progress', 69, kit.t(progress.key).replace('{n}', String(progress.value)), '#ffffff');
-      if (progress.nearMissKey) addLine('cb-results-near-miss', 95, kit.t(progress.nearMissKey), '#ffd95a');
+      addLine('cb-results-progress', 91, kit.t(progress.key).replace('{n}', String(progress.value)), '#ffffff');
+      if (progress.nearMissKey) addLine('cb-results-near-miss', 117, kit.t(progress.nearMissKey), '#ffd95a');
     }
   }
 

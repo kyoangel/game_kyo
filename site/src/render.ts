@@ -406,7 +406,8 @@ ${sections.join('\n')}
 export function renderGamePage(game: GameManifest, opts: RenderOptions, assets: { favicon?: string } = {}): string {
   const body = `<header class="game-header"><a class="back" href="../">${bilingual(UI.back!)}</a><h1 class="sr-only">${bilingual(game.title)}</h1></header>
 <div class="frame ${game.orientation}"><iframe src="./game/index.html?v=${encodeURIComponent(game.version)}" title="${escapeHtml(game.title.en)}" allow="autoplay; fullscreen" allowfullscreen></iframe></div>
-<section class="about"><p>${bilingual(game.description)}</p><h2>${bilingual(UI.howTo!)}</h2><p>${bilingual(game.instructions)}</p></section>`;
+<section class="about"><p>${bilingual(game.description)}</p><h2>${bilingual(UI.howTo!)}</h2><p>${bilingual(game.instructions)}</p></section>
+<div class="lobby-support"><a class="support" data-sponsor-provider="vocus" data-sponsor-location="game_page" href="${SUPPORT_URL}" target="_blank" rel="noopener">${bilingual(UI.support!)}</a><a class="support-secondary" data-sponsor-provider="ecpay" data-sponsor-location="game_page_ecpay" href="${SUPPORT_URL_ECPAY}" target="_blank" rel="noopener">${bilingual(UI.supportEcpay!)}</a></div>`;
   return shell({
     assetVersion: opts.assetVersion,
     siteName: opts.siteName,

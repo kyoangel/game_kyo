@@ -117,6 +117,10 @@ export const MAX_LIVE_ENEMIES = 22;
 export const CLOCK_MAX = 45;
 export const PARRY_TIME_BONUS = 2;
 export const CRYSTAL_TIME_BONUS = 3;
+export const COUNTER_WINDOW_MS = 2000;
+export const PERFECT_COUNTER_WINDOW_MS = 2500;
+export const BOSS_PERFECT_STUN_MS = 1000;
+export const TUNING = { padPulseRadius: 160, padPulseKnockback: 120, padPulseStunSeconds: 0.3, padInvulnerabilitySeconds: 0.6, plazaSpawnRadius: 350, plazaSpawnDensity: 0.5, shockwaveRadius: 140, shockwaveStunSeconds: 0.6 } as const;
 export const BOSS_HP_MULT = 3;
 const NO_REFLECT_DELAY = 8;
 const NO_REFLECT_RAMP = 10;
@@ -176,6 +180,11 @@ export interface RunSummary {
   level: number;
   kills: number;
   parries: number;
+  perfectParries: number;
+  counterWindows: number;
+  counterConsumed: number;
+  bossStuns: number;
+  shockwaves: number;
   blocks: number;
   chronoBreaks: number;
   perfectRate: number;
@@ -197,7 +206,6 @@ export interface RunState {
   loop: number;
   biome: BiomeId;
   timeLeft: number;
-  inVillage: boolean;
   level: number;
   xp: number;
   xpNext: number;
@@ -212,6 +220,11 @@ export interface RunState {
   stats: {
     kills: number;
     parries: number;
+    perfectParries: number;
+    counterWindows: number;
+    counterConsumed: number;
+    bossStuns: number;
+    shockwaves: number;
     blocks: number;
     chronoBreaks: number;
     parryableHitsTaken: number;
@@ -246,6 +259,37 @@ export interface BossState {
   enraged: boolean;
   nextLockLine: number;
   lockArmed: boolean;
+  parryStunMeter: number;
+  parryStunTimer: number;
+  lastParryStunMs: number;
+}
+
+// During a counter window, reflected fireballs deal 1.5x damage and leave the window available for the next cleave.
+export function counterWindowUntil(nowMs: number, perfect = false): number { return nowMs + (perfect ? PERFECT_COUNTER_WINDOW_MS : COUNTER_WINDOW_MS); }
+export function counterWindowActive(untilMs: number, nowMs: number): boolean { return nowMs < untilMs; }
+export function reflectedFireballDamage(baseDamage: number, counterActive: boolean): number { return Math.round(baseDamage * (counterActive ? 1.5 : 1)); }
+export function shockwaveAffects(distance: number): boolean { return distance <= TUNING.shockwaveRadius; }
+export function shockwaveDamage(cleaveDamage: number): number { return Math.round(cleaveDamage * 0.4); }
+export function perfectParry(elapsedMs: number, windowMs: number): boolean { return elapsedMs >= 0 && elapsedMs <= windowMs / 3; }
+export function parryStunDuration(boss: BossState, nowMs: number, perfect: boolean): number {
+  if (nowMs - boss.lastParryStunMs < 6000) return 0;
+  return perfect ? (nowMs - boss.lastParryStunMs <= 15000 ? 500 : BOSS_PERFECT_STUN_MS) : 800;
+}
+export function addBossParryStun(boss: BossState, nowMs: number, perfect: boolean): { boss: BossState; stunned: boolean } {
+  const next = { ...boss };
+  if (perfect) {
+    const duration = parryStunDuration(next, nowMs, true);
+    if (duration > 0) { next.parryStunTimer = duration / 1000; next.lastParryStunMs = nowMs; return { boss: next, stunned: true }; }
+    return { boss: next, stunned: false };
+  }
+  next.parryStunMeter = Math.min(100, next.parryStunMeter + 35);
+  if (next.parryStunMeter >= 100) {
+    next.parryStunMeter = 0; next.parryStunTimer = 0.8; next.lastParryStunMs = nowMs; return { boss: next, stunned: true };
+  }
+  return { boss: next, stunned: false };
+}
+export function stepBossParryStun(boss: BossState, dt: number, idle: boolean): BossState {
+  return { ...boss, parryStunTimer: Math.max(0, boss.parryStunTimer - dt), parryStunMeter: idle ? Math.max(0, boss.parryStunMeter - 8 * dt) : boss.parryStunMeter };
 }
 
 export function defaultMeta(): MetaSave {
@@ -365,7 +409,6 @@ export function createRunState(save: MetaSave): RunState {
     loop,
     biome: biomeForLoop(loop),
     timeLeft: Math.min(CLOCK_MAX, TIERS[save.difficulty].startClock + save.upgrades.hourglass * 3),
-    inVillage: false,
     level: 1,
     xp: 0,
     xpNext: xpForLevel(1),
@@ -377,7 +420,7 @@ export function createRunState(save: MetaSave): RunState {
     fever: 0,
     feverTimer: 0,
     blessings: {},
-    stats: { kills: 0, parries: 0, blocks: 0, chronoBreaks: 0, parryableHitsTaken: 0, armorBreaks: 0, longestNoHitSeconds: 0, lastDamageAt: 0, maxCombo: 0, bossDmgPct: 0 },
+    stats: { kills: 0, parries: 0, perfectParries: 0, counterWindows: 0, counterConsumed: 0, bossStuns: 0, shockwaves: 0, blocks: 0, chronoBreaks: 0, parryableHitsTaken: 0, armorBreaks: 0, longestNoHitSeconds: 0, lastDamageAt: 0, maxCombo: 0, bossDmgPct: 0 },
   };
 }
 
@@ -587,7 +630,7 @@ export function combatStatsForLoop(
 
 export function createBossState(loop: number, tier = DEFAULT_TIER, step = 0): BossState {
   const { atk, maxHp } = combatStatsForLoop('boss', loop, tier, step);
-  return { hp: maxHp, maxHp, atk, stagger: 0, staggerTimer: 0, staggerDamageTaken: 0, enraged: false, nextLockLine: 0, lockArmed: false };
+  return { hp: maxHp, maxHp, atk, stagger: 0, staggerTimer: 0, staggerDamageTaken: 0, enraged: false, nextLockLine: 0, lockArmed: false, parryStunMeter: 0, parryStunTimer: 0, lastParryStunMs: -Infinity };
 }
 
 export function bossDifficulty({ sinceReflect, timeLeft, hpRatio }: { sinceReflect: number; timeLeft: number; hpRatio: number }, tier = DEFAULT_TIER, step = 0): {
@@ -794,6 +837,11 @@ export function summarizeRun(
     level: run.level,
     kills: run.stats.kills,
     parries: run.stats.parries,
+    perfectParries: run.stats.perfectParries,
+    counterWindows: run.stats.counterWindows,
+    counterConsumed: run.stats.counterConsumed,
+    bossStuns: run.stats.bossStuns,
+    shockwaves: run.stats.shockwaves,
     blocks: run.stats.blocks,
     chronoBreaks: run.stats.chronoBreaks,
     perfectRate: perfectRate(run.stats),

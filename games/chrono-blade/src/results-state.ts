@@ -13,6 +13,11 @@ export function formatSkillLine(template: string, summary: Pick<RunSummary, 'par
     .replace('{seconds}', String(Math.floor(summary.longestNoHitSeconds)));
 }
 
+export function formatCounterLine(template: string, summary: Pick<RunSummary, 'counterWindows' | 'counterConsumed' | 'bossStuns' | 'shockwaves'>): string {
+  return template.replace('{used}', String(summary.counterConsumed)).replace('{opened}', String(summary.counterWindows))
+    .replace('{stuns}', String(summary.bossStuns)).replace('{waves}', String(summary.shockwaves));
+}
+
 export function lossProgress(summary: Pick<RunSummary, 'reason' | 'bossHpPct' | 'killsToGate'>) {
   if (summary.reason === 'victory') return undefined;
   if (summary.bossHpPct !== undefined) {

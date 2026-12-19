@@ -130,6 +130,10 @@ describe('renderGamePage', () => {
     expect(html).toContain('<link rel="canonical" href="https://example.test/root/neon-rush/">');
   });
   it('shows instructions', () => expect(html).toContain('Move left and right.'));
+  it('offers Vocus as the primary and ECPay as the secondary sponsor link with game_page analytics tags', () => {
+    expect(html).toContain(`<a class="support" data-sponsor-provider="vocus" data-sponsor-location="game_page" href="${SUPPORT_URL}" target="_blank" rel="noopener">`);
+    expect(html).toContain(`<a class="support-secondary" data-sponsor-provider="ecpay" data-sponsor-location="game_page_ecpay" href="${SUPPORT_URL_ECPAY}" target="_blank" rel="noopener">`);
+  });
   it('honours ?lang= and reloads the game when the language switches', () => {
     expect(html).toContain("get('lang')");
     expect(html).toContain('contentWindow.location.reload()');

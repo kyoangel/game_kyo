@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { formatRunTime, formatSkillLine, lossProgress, nextCampUnlock, saveRunRewards } from './results-state.ts';
+import { formatCounterLine, formatRunTime, formatSkillLine, lossProgress, nextCampUnlock, saveRunRewards } from './results-state.ts';
 import { defaultMeta, MAX_UPGRADE_RANK, UPGRADE_KEYS, WEAPONS, type MetaSave } from './sim.ts';
 import { strings } from './strings.ts';
 
@@ -14,6 +14,12 @@ describe('Chrono Blade results', () => {
     const stats = { parries: 5, armorBreaks: 2, longestNoHitSeconds: 23.9 };
     expect(formatSkillLine(strings.en!.resultsSkill!, stats)).toBe('Armor breaks 2 · No-hit 23s');
     expect(formatSkillLine(strings['zh-TW']!.resultsSkill!, stats)).toBe('破甲 2 · 最長無傷 23 秒');
+  });
+
+  it('formats counter use, boss stuns and shockwaves in both locales', () => {
+    const stats = { counterWindows: 4, counterConsumed: 3, bossStuns: 2, shockwaves: 1 };
+    expect(formatCounterLine(strings.en!.resultsCounter!, stats)).toBe('Counters 3/4 · Boss stuns 2 · Shockwaves 1');
+    expect(formatCounterLine(strings['zh-TW']!.resultsCounter!, stats)).toBe('反擊 3/4 · 首領擊暈 2 · 衝擊波 1');
   });
 
   it.each([
