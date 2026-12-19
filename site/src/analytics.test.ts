@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import type { GameManifest } from '../../packages/game-kit/src/manifest.ts';
 import { renderLobby, renderGamePage } from './render.ts';
 
@@ -13,4 +14,51 @@ it('loads GA once in both page heads and labels lobby game clicks', () => {
     expect(head.match(/G-Q92BN5T9TH/g)).toHaveLength(1);
     expect(head).toMatch(/static\/analytics\.js\?v=[a-f0-9]{10}/);
   }
+});
+
+it('tracks Vocus donations and detects sponsor providers in priority order', () => {
+  const script = readFileSync(new URL('../static/analytics.js', import.meta.url), 'utf8');
+  const events: Array<[string, Record<string, string>]> = [];
+  let listener: ((event: { target: { closest: () => unknown } }) => void) | undefined;
+  const dataLayer: unknown[] = [];
+  const window = {
+    dataLayer,
+    top: null as unknown,
+    kymiTrack: (_name: string, _params: Record<string, string>) => {},
+  };
+  window.top = window;
+  runInNewContext(script, {
+    window,
+    document: {
+      referrer: '',
+      addEventListener: (_type: string, fn: typeof listener) => { listener = fn; },
+    },
+    location: new URL('https://games.kymistudio.tw/'),
+    URL,
+    Date,
+  });
+  window.kymiTrack = (name: string, params: Record<string, string>) => events.push([name, params]);
+
+  const click = (href: string, dataset: Record<string, string> = {}) => {
+    const url = new URL(href);
+    const link = { hostname: url.hostname, pathname: url.pathname, protocol: url.protocol, dataset };
+    listener?.({ target: { closest: () => link } });
+    return events.at(-1);
+  };
+
+  expect(click('https://vocus.cc/pay/donate/6b1b99718ae5d3f141dae2b4', {
+    sponsorProvider: 'vocus', sponsorLocation: 'games_lobby',
+  })).toEqual(['sponsor_click', { sponsor_location: 'games_lobby', sponsor_provider: 'vocus' }]);
+  expect(click('https://p.ecpay.com.tw/17369E9')).toEqual([
+    'sponsor_click', { sponsor_location: 'other', sponsor_provider: 'ecpay' },
+  ]);
+  expect(click('https://vocus.cc/pay/donate/6b1b99718ae5d3f141dae2b4')).toEqual([
+    'sponsor_click', { sponsor_location: 'other', sponsor_provider: 'vocus' },
+  ]);
+  expect(click('mailto:hello@example.test', { gaEvent: 'sponsor_click' })).toEqual([
+    'sponsor_click', { sponsor_location: 'other', sponsor_provider: 'email' },
+  ]);
+  expect(click('mailto:hello@example.test', { gaEvent: 'sponsor_click', sponsorProvider: 'custom' })).toEqual([
+    'sponsor_click', { sponsor_location: 'other', sponsor_provider: 'custom' },
+  ]);
 });

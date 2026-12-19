@@ -14,11 +14,12 @@
     const link = event.target.closest?.('a[href]');
     if (!link) return;
     const { hostname, pathname } = link;
-    if (link.dataset.gaEvent === 'sponsor_click' || hostname === 'p.ecpay.com.tw') {
+    const isVocusDonation = hostname === 'vocus.cc' && pathname.startsWith('/pay/donate/');
+    if (link.dataset.gaEvent === 'sponsor_click' || hostname === 'p.ecpay.com.tw' || isVocusDonation) {
       window.kymiTrack('sponsor_click', {
         sponsor_location: link.dataset.sponsorLocation || 'other',
         sponsor_provider: link.dataset.sponsorProvider ||
-          (link.protocol === 'mailto:' ? 'email' : hostname === 'p.ecpay.com.tw' ? 'ecpay' : 'other'),
+          (link.protocol === 'mailto:' ? 'email' : hostname === 'p.ecpay.com.tw' ? 'ecpay' : hostname === 'vocus.cc' ? 'vocus' : 'other'),
       });
     } else if (link.dataset.gaEvent === 'game_click' ||
                (hostname === 'games.kymistudio.tw' && /^\/[a-z0-9-]+\/$/.test(pathname))) {

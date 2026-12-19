@@ -1,7 +1,7 @@
 import { analyticsHead } from './analytics.ts';
 import type { GameManifest } from '../../packages/game-kit/src/manifest.ts';
 import { bestKeyFor, type ScoreFormat } from '../../packages/game-kit/src/scoreFormat.ts';
-import { SUPPORT_URL } from '../../packages/platform/src/support.ts';
+import { SUPPORT_URL, SUPPORT_URL_ECPAY } from '../../packages/platform/src/support.ts';
 
 export interface LegacyGame {
   href: string;
@@ -89,10 +89,11 @@ const UI: Record<string, Record<string, string>> = {
   startHere: { en: 'Start here', 'zh-TW': '新手先玩這款' },
   howTo: { en: 'How to play', 'zh-TW': '玩法' },
   back: { en: '← All games', 'zh-TW': '← 回遊戲大廳' },
-  support: { en: '☕ Support the developer', 'zh-TW': '☕ 支持作者' },
+  support: { en: '🧋 Buy us a bubble tea (NT$100)', 'zh-TW': '🧋 請工作室喝杯珍奶 NT$100' },
+  supportEcpay: { en: 'Custom amount (ECPay)', 'zh-TW': '綠界自訂金額' },
 };
 
-export { SUPPORT_URL };
+export { SUPPORT_URL, SUPPORT_URL_ECPAY };
 
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
@@ -387,7 +388,7 @@ export function renderLobby(games: GameManifest[], legacy: LegacyGame[], opts: R
 <main class="catalog">
 ${sections.join('\n')}
 </main>
-<p class="lobby-support"><a class="support" data-sponsor-location="games_lobby" href="${SUPPORT_URL}" target="_blank" rel="noopener">${bilingual(UI.support!)}</a></p>`;
+<div class="lobby-support"><a class="support" data-sponsor-provider="vocus" data-sponsor-location="games_lobby" href="${SUPPORT_URL}" target="_blank" rel="noopener">${bilingual(UI.support!)}</a><a class="support-secondary" data-sponsor-provider="ecpay" data-sponsor-location="games_lobby_ecpay" href="${SUPPORT_URL_ECPAY}" target="_blank" rel="noopener">${bilingual(UI.supportEcpay!)}</a></div>`;
   return shell({
     assetVersion: opts.assetVersion,
     siteName: opts.siteName,

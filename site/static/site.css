@@ -70,9 +70,11 @@ h1 { font-size: 2rem; }
 .about { max-width: 720px; margin: 24px auto 0; line-height: 1.6; }
 .about h2 { font-size: 1.1rem; margin: 16px 0 4px; }
 
-.lobby-support { text-align: center; margin: 32px auto; }
+.lobby-support { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 18px; margin: 32px auto; padding: 0 16px; text-align: center; }
 .support { display: inline-block; padding: 8px 18px; border-radius: 999px; border: 1px solid var(--khaki); color: var(--accent); font-size: .95rem; }
 .support:hover { color: var(--ink); border-color: var(--accent); }
+.support-secondary { color: var(--muted); font-size: .82rem; text-underline-offset: 3px; }
+.support-secondary:hover { color: var(--ink); }
 
 /* Game page on phones/tablets: the game owns the whole first screen, no page scroll. */
 @media (max-width: 820px), (pointer: coarse) {

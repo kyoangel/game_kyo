@@ -12,7 +12,9 @@ export function openTitleSponsor(url: string): void {
   const site = window as Window & {
     kymiTrack?: (event: 'sponsor_click', params: { sponsor_location: string; sponsor_provider: string }) => void;
   };
-  site.kymiTrack?.('sponsor_click', { sponsor_location: 'games_title', sponsor_provider: 'ecpay' });
+  const hostname = new URL(url).hostname;
+  const provider = hostname === 'vocus.cc' ? 'vocus' : hostname === 'p.ecpay.com.tw' ? 'ecpay' : 'other';
+  site.kymiTrack?.('sponsor_click', { sponsor_location: 'games_title', sponsor_provider: provider });
   window.open(url, '_blank', 'noopener');
 }
 

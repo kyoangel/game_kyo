@@ -10,7 +10,7 @@ describe('site adapter (phase 1)', () => {
     const p = createPlatform();
     expect(p.id).toBe('site');
     expect(p.features).toEqual({ externalLinks: true, leaderboard: false, rewardedAds: false, fullscreenButton: true });
-    expect(p.supportUrl).toBe('https://p.ecpay.com.tw/17369E9');
+    expect(p.supportUrl).toBe('https://vocus.cc/pay/donate/6b1b99718ae5d3f141dae2b4');
     expect(await p.showInterstitial()).toBe('unavailable');
     expect(await p.showRewarded()).toBe('unavailable');
   });

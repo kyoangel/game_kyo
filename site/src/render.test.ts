@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import type { GameManifest } from '../../packages/game-kit/src/manifest.ts';
-import { buildSearchIndex, escapeHtml, renderGamePage, renderLobby, SUPPORT_URL, type LegacyGame } from './render.ts';
+import { buildSearchIndex, escapeHtml, renderGamePage, renderLobby, SUPPORT_URL, SUPPORT_URL_ECPAY, type LegacyGame } from './render.ts';
 
 const game = (over: Partial<GameManifest> = {}): GameManifest => ({
   slug: 'dodge-drop',
@@ -136,7 +136,8 @@ describe('renderGamePage', () => {
   });
   it('keeps the wrapper navigation compact and puts lobby support above the shared footer', () => {
     const lobby = renderLobby([game()], legacy, opts);
-    const support = `<a class="support" data-sponsor-location="games_lobby" href="${SUPPORT_URL}" target="_blank" rel="noopener">`;
+    const support = `<a class="support" data-sponsor-provider="vocus" data-sponsor-location="games_lobby" href="${SUPPORT_URL}" target="_blank" rel="noopener">`;
+    const ecpay = `<a class="support-secondary" data-sponsor-provider="ecpay" data-sponsor-location="games_lobby_ecpay" href="${SUPPORT_URL_ECPAY}" target="_blank" rel="noopener">`;
     const footerEnd = '<a href="https://games.kymistudio.tw/">GAMES</a><a href="https://kymistudio.tw/privacy">隱私權政策</a></nav>';
     expect(html).not.toContain('class="site-nav"');
     expect(html).not.toContain('class="footer"');
@@ -144,11 +145,17 @@ describe('renderGamePage', () => {
     expect(html).toContain('← 回遊戲大廳');
     expect(lobby.indexOf(support)).toBeGreaterThan(0);
     expect(lobby.indexOf(support)).toBeLessThan(lobby.indexOf('<footer'));
+    expect(lobby).toContain(ecpay);
+    expect(lobby).toContain('<span lang="zh-TW" data-l="zh-TW">🧋 請工作室喝杯珍奶 NT$100</span>');
+    expect(lobby).toContain('<span lang="en" data-l="en">🧋 Buy us a bubble tea (NT$100)</span>');
+    expect(lobby).toContain('<span lang="zh-TW" data-l="zh-TW">綠界自訂金額</span>');
+    expect(lobby).toContain('<span lang="en" data-l="en">Custom amount (ECPay)</span>');
     expect(lobby.match(/<footer class="footer">/g)).toHaveLength(1);
     expect(lobby).toContain(footerEnd);
     expect(lobby).toContain('aria-current="page">GAMES</a>');
     expect(lobby).toContain('aria-controls="nav-menu"');
-    expect(SUPPORT_URL).toBe('https://p.ecpay.com.tw/17369E9');
+    expect(SUPPORT_URL).toBe('https://vocus.cc/pay/donate/6b1b99718ae5d3f141dae2b4');
+    expect(SUPPORT_URL_ECPAY).toBe('https://p.ecpay.com.tw/17369E9');
   });
 });
 
