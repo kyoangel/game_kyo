@@ -14,6 +14,7 @@ export default defineConfig({
       'games/*/src/**/*.test.ts',
       'site/**/*.test.ts',
       'scripts/**/*.test.ts',
+      'prototypes/*/test/**/*.test.ts',
     ],
     exclude: ['**/node_modules/**', '**/dist/**'],
     environment: 'node',

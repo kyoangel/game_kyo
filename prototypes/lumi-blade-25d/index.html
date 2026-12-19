@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#131d28">
+  <title>Lumi Blade — Flash Step</title>
+  <link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+  <main id="game-shell">
+    <canvas id="game-canvas" aria-label="Lumi Blade game"></canvas>
+    <div id="low-hp-vignette" aria-hidden="true"></div>
+    <header id="hud" class="hud" hidden>
+      <div class="hp-wrap"><span id="hp-label"></span><div class="hp-track"><div id="hp-fill"></div></div><span id="hp-value"></span></div>
+      <div class="hud-center"><span id="flash-label"></span><span id="chain-label"></span></div>
+      <div class="hud-right"><span id="segment-label"></span><span id="timer-label"></span><button id="mute-button" class="icon-button" type="button"></button><button id="pause-button" class="icon-button" type="button"></button></div>
+    </header>
+    <div id="floating-labels" aria-live="polite"></div>
+    <div id="rotate-hint" hidden></div>
+    <div id="debug-panel" hidden></div>
+    <section id="touch-controls" class="touch-controls" hidden aria-label="">
+      <div class="touch-move"><button type="button" data-action="left"></button><button type="button" data-action="right"></button></div>
+      <div class="touch-actions"><button type="button" data-action="jump"></button><button type="button" data-action="attack"></button><button type="button" data-action="dodge"></button></div>
+    </section>
+    <div id="game-hint" hidden></div>
+    <section id="title-screen" class="screen">
+      <div class="panel title-panel"><p class="eyebrow" id="title-subtitle"></p><h1 id="title-title"></h1><p id="title-hint"></p><p id="title-best"></p><button id="start-button" class="primary-button" type="button"></button></div>
+    </section>
+    <section id="pause-screen" class="screen" hidden>
+      <div class="panel"><h2 id="pause-title"></h2><p id="pause-hint"></p><button id="resume-button" class="primary-button" type="button"></button><button id="restart-button" class="secondary-button" type="button"></button></div>
+    </section>
+    <section id="pick-screen" class="screen" hidden>
+      <div class="panel pick-panel"><h2 id="pick-title"></h2><div id="cards" class="cards"></div></div>
+    </section>
+    <section id="respawn-screen" class="screen summary-screen" hidden>
+      <div class="panel"><h2 id="respawn-title"></h2><div id="respawn-summary"></div><button id="respawn-continue" class="primary-button" type="button"></button></div>
+    </section>
+    <section id="results-screen" class="screen" hidden>
+      <div class="panel results-panel"><h2 id="results-title"></h2><div id="results-content"></div><button id="results-restart" class="primary-button" type="button"></button></div>
+    </section>
+  </main>
+  <script src="vendor/three.min.js"></script>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

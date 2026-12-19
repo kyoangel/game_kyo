@@ -1,0 +1,143 @@
+{
+  "generatedAt": "2026-12-19T10:55:40.911Z",
+  "matrix": [
+    {
+      "profile": "none",
+      "upgrade": null,
+      "label": "none / no upgrade",
+      "seeds": 200,
+      "wins": 200,
+      "winRate": 1,
+      "flawlessRate": 0,
+      "deathsP50": 3,
+      "meanClearTime": 68.20549999999734,
+      "meanTimeAll": 68.20549999999734,
+      "meanDeaths": 3,
+      "elapsedMs": 267.91495799999996
+    },
+    {
+      "profile": "skilled",
+      "upgrade": "blade",
+      "label": "skilled / Blade",
+      "seeds": 200,
+      "wins": 182,
+      "winRate": 0.91,
+      "flawlessRate": 0.475,
+      "deathsP50": 0,
+      "meanClearTime": 46.56364468864352,
+      "meanTimeAll": 74.77291666666578,
+      "meanDeaths": 0.46,
+      "elapsedMs": 428.410708
+    },
+    {
+      "profile": "perfect",
+      "upgrade": null,
+      "label": "perfect / no upgrade",
+      "seeds": 200,
+      "wins": 180,
+      "winRate": 0.9,
+      "flawlessRate": 0.49,
+      "deathsP50": 0,
+      "meanClearTime": 48.97916666666516,
+      "meanTimeAll": 80.08124999999873,
+      "meanDeaths": 0.42,
+      "elapsedMs": 443.3471670000001
+    },
+    {
+      "profile": "skilled",
+      "upgrade": null,
+      "label": "skilled / no upgrade",
+      "seeds": 200,
+      "wins": 182,
+      "winRate": 0.91,
+      "flawlessRate": 0.48,
+      "deathsP50": 0,
+      "meanClearTime": 51.318131868130436,
+      "meanTimeAll": 79.09949999999883,
+      "meanDeaths": 0.47,
+      "elapsedMs": 434.2851249999999
+    },
+    {
+      "profile": "casual",
+      "upgrade": null,
+      "label": "casual / no upgrade",
+      "seeds": 200,
+      "wins": 183,
+      "winRate": 0.915,
+      "flawlessRate": 0.355,
+      "deathsP50": 1,
+      "meanClearTime": 53.0399817850623,
+      "meanTimeAll": 79.13158333333213,
+      "meanDeaths": 0.64,
+      "elapsedMs": 442.242125
+    },
+    {
+      "profile": "mash",
+      "upgrade": null,
+      "label": "mash / no upgrade",
+      "seeds": 200,
+      "wins": 0,
+      "winRate": 0,
+      "flawlessRate": 0,
+      "deathsP50": 0,
+      "meanClearTime": null,
+      "meanTimeAll": 360.00000000000034,
+      "meanDeaths": 0,
+      "elapsedMs": 1966.5007500000002
+    }
+  ],
+  "dodgeTotals": {
+    "perfect": {
+      "perfect": 325,
+      "dodge": 682,
+      "tooEarly": 193,
+      "tooLate": 111,
+      "attempts": 8680
+    },
+    "skilled": {
+      "perfect": 952,
+      "dodge": 968,
+      "tooEarly": 435,
+      "tooLate": 334,
+      "attempts": 13904
+    },
+    "casual": {
+      "perfect": 684,
+      "dodge": 365,
+      "tooEarly": 350,
+      "tooLate": 296,
+      "attempts": 7128
+    },
+    "mash": {
+      "perfect": 0,
+      "dodge": 0,
+      "tooEarly": 0,
+      "tooLate": 0,
+      "attempts": 153600
+    },
+    "none": {
+      "perfect": 0,
+      "dodge": 0,
+      "tooEarly": 0,
+      "tooLate": 0,
+      "attempts": 0
+    }
+  },
+  "dda": {
+    "casual": {
+      "runs": 20,
+      "finalTension": 1.95,
+      "deaths": 0.55,
+      "meanTime": 112.39833333333232,
+      "wins": 16
+    },
+    "perfect": {
+      "runs": 20,
+      "finalTension": 1.95,
+      "deaths": 0.55,
+      "meanTime": 79.04083333333324,
+      "wins": 19
+    }
+  },
+  "wallMs": 4285.765541000001
+}

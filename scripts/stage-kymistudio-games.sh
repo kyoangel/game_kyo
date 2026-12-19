@@ -27,9 +27,16 @@ mkdir -p "$PUBLIC"
 # Fail before staging if the public index is missing or empty.
 test -s dist/site/search-index.json
 rsync -a --delete --exclude='/404.html' --exclude='/_headers' \
-  --exclude='/sitemap.xml' --exclude='/robots.txt' --exclude='/_redirects' dist/site/ "$PUBLIC/"
+  --exclude='/sitemap.xml' --exclude='/robots.txt' --exclude='/_redirects' --exclude='/prototype' dist/site/ "$PUBLIC/"
 mkdir -p "$PUBLIC/merge10"
 cp -R workspace/dist/. "$PUBLIC/merge10/"
+
+# Technical prototypes (not in the lobby, noindex): /prototype/<name>/ ships the playable files only.
+for proto in prototypes/*/; do
+  name="$(basename "$proto")"
+  mkdir -p "$PUBLIC/prototype/$name"
+  rsync -a --delete --exclude='/test' --exclude='/scripts' --exclude='/node_modules' --exclude='README.md' "$proto" "$PUBLIC/prototype/$name/"
+done
 
 node scripts/stage-game-analytics.ts "$PUBLIC"
 
