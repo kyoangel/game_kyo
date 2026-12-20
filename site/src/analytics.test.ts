@@ -63,7 +63,7 @@ it('tracks Vocus donations and detects sponsor providers in priority order', () 
   ]);
 });
 
-it('flags internal traffic only after ?ga_internal=1 and clears it with ?ga_internal=0', () => {
+it('silences GA for browsers flagged with ?ga_internal=1 and clears the flag with ?ga_internal=0', () => {
   const script = readFileSync(new URL('../static/analytics.js', import.meta.url), 'utf8');
   const store = new Map<string, string>();
   const localStorage = {
@@ -71,20 +71,24 @@ it('flags internal traffic only after ?ga_internal=1 and clears it with ?ga_inte
     setItem: (k: string, v: string) => { store.set(k, v); },
     removeItem: (k: string) => { store.delete(k); },
   };
-  const configCall = (url: string) => {
-    const dataLayer: unknown[][] = [];
-    const window = { dataLayer: dataLayer as unknown[], top: null as unknown };
+  const visit = (url: string) => {
+    const dataLayer: unknown[] = [];
+    const window: Record<string, unknown> = { dataLayer, top: null };
     window.top = window;
-    const location = new URL(url);
     runInNewContext(script, {
-      window, localStorage, location, URL, URLSearchParams, Date,
+      window, localStorage, location: new URL(url), URL, URLSearchParams, Date,
       document: { referrer: '', addEventListener: () => {} },
     });
-    return Array.from(dataLayer.find((args) => (args as ArrayLike<unknown>)[0] === 'config') as ArrayLike<unknown>)[2] as Record<string, unknown>;
+    const commands = (dataLayer as ArrayLike<unknown>[]).map((args) => Array.from(args));
+    return { disabled: window['ga-disable-G-Q92BN5T9TH'] === true, commands };
   };
-  expect(configCall('https://games.kymistudio.tw/')).not.toHaveProperty('traffic_type');
-  expect(configCall('https://games.kymistudio.tw/?ga_internal=1')).toHaveProperty('traffic_type', 'internal');
-  expect(configCall('https://games.kymistudio.tw/chrono-blade/')).toHaveProperty('traffic_type', 'internal');
-  expect(configCall('https://games.kymistudio.tw/?ga_internal=0')).not.toHaveProperty('traffic_type');
-  expect(configCall('https://games.kymistudio.tw/')).not.toHaveProperty('traffic_type');
+  const real = visit('https://games.kymistudio.tw/');
+  expect(real.disabled).toBe(false);
+  expect(JSON.stringify(real.commands)).not.toContain('traffic_type');
+  const flagged = visit('https://games.kymistudio.tw/?ga_internal=1');
+  expect(flagged.disabled).toBe(true);
+  expect(flagged.commands).toContainEqual(['set', { traffic_type: 'internal' }]);
+  expect(visit('https://games.kymistudio.tw/chrono-blade/').disabled).toBe(true);
+  expect(visit('https://games.kymistudio.tw/?ga_internal=0').disabled).toBe(false);
+  expect(visit('https://games.kymistudio.tw/').disabled).toBe(false);
 });
