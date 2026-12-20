@@ -4,10 +4,21 @@
   window.gtag = gtag;
   window.kymiTrack = (name, params = {}) => gtag('event', name, params);
   gtag('js', new Date());
+  // Internal-traffic marker (our own verification and playtests): open any page once with ?ga_internal=1 to flag this browser
+  // (per origin, kept in localStorage); ?ga_internal=0 clears it. Flagged browsers send traffic_type: 'internal' with every hit,
+  // which the GA4 "Internal Traffic" data filter excludes. Real visitors are unaffected.
+  let internal = false;
+  try {
+    const flag = new URLSearchParams(location.search).get('ga_internal');
+    if (flag === '1') localStorage.setItem('kymi:ga-internal', '1');
+    else if (flag === '0') localStorage.removeItem('kymi:ga-internal');
+    internal = localStorage.getItem('kymi:ga-internal') === '1';
+  } catch (e) { /* storage blocked: treat as a real visitor */ }
   gtag('config', 'G-Q92BN5T9TH', {
     page_location: location.origin + location.pathname,
     page_referrer: document.referrer ? new URL(document.referrer).origin : '',
     send_page_view: window.top === window,
+    ...(internal ? { traffic_type: 'internal' } : {}),
   });
 
   document.addEventListener('click', (event) => {

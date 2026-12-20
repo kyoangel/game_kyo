@@ -62,3 +62,29 @@ it('tracks Vocus donations and detects sponsor providers in priority order', () 
     'sponsor_click', { sponsor_location: 'other', sponsor_provider: 'custom' },
   ]);
 });
+
+it('flags internal traffic only after ?ga_internal=1 and clears it with ?ga_internal=0', () => {
+  const script = readFileSync(new URL('../static/analytics.js', import.meta.url), 'utf8');
+  const store = new Map<string, string>();
+  const localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => { store.set(k, v); },
+    removeItem: (k: string) => { store.delete(k); },
+  };
+  const configCall = (url: string) => {
+    const dataLayer: unknown[][] = [];
+    const window = { dataLayer: dataLayer as unknown[], top: null as unknown };
+    window.top = window;
+    const location = new URL(url);
+    runInNewContext(script, {
+      window, localStorage, location, URL, URLSearchParams, Date,
+      document: { referrer: '', addEventListener: () => {} },
+    });
+    return Array.from(dataLayer.find((args) => (args as ArrayLike<unknown>)[0] === 'config') as ArrayLike<unknown>)[2] as Record<string, unknown>;
+  };
+  expect(configCall('https://games.kymistudio.tw/')).not.toHaveProperty('traffic_type');
+  expect(configCall('https://games.kymistudio.tw/?ga_internal=1')).toHaveProperty('traffic_type', 'internal');
+  expect(configCall('https://games.kymistudio.tw/chrono-blade/')).toHaveProperty('traffic_type', 'internal');
+  expect(configCall('https://games.kymistudio.tw/?ga_internal=0')).not.toHaveProperty('traffic_type');
+  expect(configCall('https://games.kymistudio.tw/')).not.toHaveProperty('traffic_type');
+});
