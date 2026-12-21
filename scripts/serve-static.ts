@@ -1,5 +1,5 @@
 import { readFile, stat } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 
 const TYPES: Record<string, string> = {
@@ -18,7 +18,7 @@ const TYPES: Record<string, string> = {
 const root = resolve(process.argv[2] ?? 'dist/local');
 const port = Number(process.argv[3] ?? 5180);
 
-createServer(async (req, res) => {
+const handler = async (req: IncomingMessage, res: ServerResponse) => {
   try {
     const urlPath = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
     let file = normalize(join(root, urlPath));
@@ -32,4 +32,15 @@ createServer(async (req, res) => {
   } catch {
     res.writeHead(404).end('not found');
   }
-}).listen(port, () => console.log(`serving ${root} on http://localhost:${port}`));
+};
+
+// Loopback only (guardrails phase 1): never bind 0.0.0.0 / :: so LAN peers cannot reach it.
+for (const host of ['127.0.0.1', '::1']) {
+  createServer(handler)
+    .on('error', (err: NodeJS.ErrnoException) => {
+      // IPv6 may be unavailable; IPv4 loopback alone is acceptable.
+      if (host === '::1' && (err.code === 'EADDRNOTAVAIL' || err.code === 'EAFNOSUPPORT')) return;
+      throw err;
+    })
+    .listen(port, host, () => console.log(`serving ${root} on http://${host.includes(':') ? `[${host}]` : host}:${port}`));
+}
