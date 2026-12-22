@@ -1,12 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PlayScene } from './PlayScene.ts';
 import manifest from '../game.json';
-import { PARRY_LOCKOUT_MS } from './difficulty.ts';
 import {
   bossStunAltitude, classifyIncomingHit, computeCleaveDamage, computeHeroStats, createBossState,
-  createRunState, DASH_CONE_HALF_ANGLE, DASH_CONE_RANGE, defaultMeta, guardDamage, initialGuard, minionStrikeConnects, pressGuard,
-  receiveDashHit, releaseGuard, releaseTechnique, strikeTimingMs, summarizeRun,
-  WEAPONS, dashConeContains,
+  createRunState, DASH_SLASH_RADIUS, FULL_CIRCLE_RADIANS, defaultMeta, guardDamage, initialGuard, minionStrikeConnects, pressGuard,
+  releaseGuard, releaseTechnique, strikeTimingMs, summarizeRun,
+  WEAPONS, dashSlashHits,
 } from './sim.ts';
 import { strings } from './strings.ts';
 
@@ -36,11 +35,12 @@ function bossScene(leapTimer: number) {
   Object.assign(scene, {
     ready: true, run, bossState: boss, bossAiState: 'leapUp', bossAiTimer: leapTimer,
     heroX: 640, heroY: 420, bossSlamTarget: { x: 640, y: 420 },
-    bossSprite: { y: -140, setY }, scale: { width: 1280 },
+    bossSprite: { y: -140, setY, setTint: vi.fn(), setScale: vi.fn(), clearTint: vi.fn().mockReturnThis() },
+    bossContainer: { setPosition: vi.fn() }, scale: { width: 1280, height: 720 },
     inputCtrl: { vector: () => ({ x: 0, y: 0 }) },
     kit: { t: (key: string) => key, audio: { sfx: vi.fn() }, theme: { font: 'serif' } },
     updateGuardVisuals: vi.fn(), showDefenseLabel: vi.fn(), popFloatingText: vi.fn(),
-    executeCleave: cleave, damageHero,
+    executeCleave: cleave, damageHero, subtleFlash: vi.fn(), fx: { burst: vi.fn() },
   });
   const combat = scene as unknown as {
     dashTimer: number;
@@ -53,10 +53,11 @@ function bossScene(leapTimer: number) {
     applyBlessing(id: 'whirlwind'): void;
     updateOverworld(dt: number): void;
     updateMinionProjectiles(dt: number): void;
+    updateBossArena(dt: number): void;
     fireBossFan(count: number): void;
     tryAutoCleave(): void;
     executeCleave(direction: number, dash: boolean, echo?: boolean, counter?: boolean, iai?: boolean): void;
-    strikeLightning(x: number, y: number, damage: number, direction: number): void;
+    strikeLightning(x: number, y: number, damage: number): void;
     updateGuardVisuals(): void;
     resolveIncomingHit(source: { kind: 'slam' }, damage: number): string;
     cancelGuard(): void;
@@ -76,7 +77,124 @@ function openDraft(scene: PlayScene, combat: ReturnType<typeof bossScene>['comba
   combat.openBlessingDraft();
 }
 
-describe('1.11.2 shared cooldown', () => {
+describe('1.12.0 tap and hold', () => {
+  it('starts a fixed cooldown without dashing and can parry after a quick release', () => {
+    const { scene, combat, cleave } = bossScene(0.1);
+    Object.assign(scene, { meta: { ...defaultMeta(), upgrades: { ...defaultMeta().upgrades, swiftness: 5 } } });
+    scene.guardDown();
+    combat.worldTime = 0.08;
+    scene.guardUp();
+    expect(combat.dashTimer).toBe(0);
+    expect(cleave).not.toHaveBeenCalled();
+    expect(scene.parryDebug?.tapMs).toBe(200);
+    expect(scene.parryDebug?.dashCooldownMs).toBe(1000);
+    expect(scene.parryDebug?.cooldownType).toBe('tap');
+    combat.worldTime = 0.13;
+    expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('parry');
+    combat.worldTime = 0.35;
+    scene.guardDown();
+    expect(scene.parryDebug?.guardHeld).toBe(false);
+    expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('hit');
+    combat.worldTime = 1.081;
+    expect(scene.parryDebug?.guardHeld).toBe(false);
+  });
+
+  it('charges for a missed tap and accepts a hold at exactly 200 ms', () => {
+    const tap = bossScene(0.5);
+    tap.scene.guardDown();
+    tap.combat.worldTime = 0.199;
+    tap.scene.guardUp();
+    expect(tap.scene.parryDebug?.dashCooldownMs).toBe(1000);
+    expect(tap.cleave).not.toHaveBeenCalled();
+    const hold = bossScene(0.5);
+    hold.scene.guardDown();
+    hold.combat.worldTime = 0.2;
+    hold.scene.guardUp();
+    expect(hold.scene.parryDebug?.dashCooldownMs).toBe(3000);
+    expect(hold.scene.parryDebug?.cooldownType).toBe('hold');
+    expect(hold.cleave).toHaveBeenCalledWith(expect.any(Number), true, false, false, false);
+  });
+
+  it('strikes a boss behind the player with the visible 200 px circle', () => {
+    const { scene, combat } = bossScene(0.5);
+    combat.bossAiState = 'stalk';
+    const damageBoss = vi.fn();
+    const drawSlashTrail = vi.fn();
+    Object.assign(scene, {
+      executeCleave: (PlayScene.prototype as unknown as typeof combat).executeCleave,
+      damageBoss, drawSlashTrail, bossX: 390, bossY: 420,
+      weaponPivot: { setRotation: vi.fn() }, tweens: { add: vi.fn() },
+    });
+    combat.executeCleave(0, true);
+    expect(damageBoss).toHaveBeenCalledTimes(1);
+    expect(drawSlashTrail.mock.calls[0]?.slice(3, 5)).toEqual([200, Math.PI * 2]);
+  });
+
+  it('gives timed iai half a second of protection and doubles dash damage', () => {
+    const { scene, combat, cleave } = bossScene(0.1);
+    scene.guardDown();
+    combat.worldTime = 0.2;
+    scene.guardUp();
+    expect(cleave).toHaveBeenCalledWith(expect.any(Number), true, false, false, true);
+    const { subtleFlash, fx } = scene as unknown as { subtleFlash: ReturnType<typeof vi.fn>; fx: { burst: ReturnType<typeof vi.fn> } };
+    expect(subtleFlash).toHaveBeenCalled();
+    expect(fx.burst).toHaveBeenCalled();
+    combat.dashTimer = 0;
+    combat.worldTime = 0.69;
+    expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('iai');
+    combat.worldTime = 0.7;
+    expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('hit');
+    const save = defaultMeta();
+    expect(computeCleaveDamage(computeHeroStats(createRunState(save), save), { isDash: true, isCrit: true, isIai: true })).toBe(75);
+  });
+
+  it('starts the one-second cooldown when a perfect guard is cancelled before 200 ms', () => {
+    const { scene, combat, cleave } = bossScene(0.5);
+    scene.guardDown();
+    expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('parry');
+    combat.worldTime = 0.199;
+    combat.cancelGuard();
+    expect(scene.parryDebug?.dashCooldownMs).toBe(1000);
+    expect(cleave).not.toHaveBeenCalled();
+  });
+
+  it('preserves timed iai meter during cooldown and stuns from consecutive timed boss releases', () => {
+    const { scene, combat, boss, run } = bossScene(0.1);
+    const release = (start: number) => {
+      combat.worldTime = start;
+      combat.bossAiState = 'leapUp';
+      combat.bossAiTimer = 0.1;
+      scene.guardDown();
+      combat.worldTime = start + 0.25;
+      scene.guardUp();
+      combat.dashTimer = 0;
+    };
+    release(0);
+    expect(boss.parryStunMeter).toBe(50);
+    expect(scene.parryDebug?.bossStunMeter).toBe(50);
+    combat.bossAiState = 'stalk';
+    combat.bossAiTimer = 1;
+    combat.worldTime = 1;
+    combat.updateBossArena(0.05);
+    expect(boss.parryStunMeter).toBe(50);
+    combat.worldTime = 3.5;
+    combat.updateBossArena(0.25);
+    expect(boss.parryStunMeter).toBe(48);
+    release(3.5);
+    expect(boss.parryStunMeter).toBe(98);
+    combat.bossAiState = 'stalk';
+    combat.bossAiTimer = 1;
+    combat.worldTime = 7;
+    combat.updateBossArena(0.25);
+    expect(boss.parryStunMeter).toBe(96);
+    release(7);
+    expect(run.stats.iais).toBe(3);
+    expect(run.stats.bossStuns).toBe(1);
+    expect(boss.parryStunMeter).toBe(0);
+  });
+});
+
+describe('shared button cooldown', () => {
   it.each([0, 1])('starts one cooldown when released %s seconds after a perfect guard', (holdSeconds) => {
     const { scene, combat, run, cleave, damageHero } = bossScene(0.5);
     scene.guardDown();
@@ -87,8 +205,10 @@ describe('1.11.2 shared cooldown', () => {
       expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('block');
     }
     scene.guardUp();
-    expect(scene.parryDebug?.dashCooldownMs).toBe(3000);
-    expect(cleave).toHaveBeenCalledTimes(1);
+    const cooldown = holdSeconds === 0 ? 1000 : 3000;
+    const slashes = holdSeconds === 0 ? 0 : 1;
+    expect(scene.parryDebug?.dashCooldownMs).toBe(cooldown);
+    expect(cleave).toHaveBeenCalledTimes(slashes);
 
     combat.worldTime += 0.5;
     combat.dashTimer = 0;
@@ -101,8 +221,8 @@ describe('1.11.2 shared cooldown', () => {
     scene.guardUp();
     expect(run.stats.perfectParries).toBe(1);
     expect(run.stats.iais).toBe(0);
-    expect(cleave).toHaveBeenCalledTimes(1);
-    expect(scene.parryDebug?.dashCooldownMs).toBe(2500);
+    expect(cleave).toHaveBeenCalledTimes(slashes);
+    expect(scene.parryDebug?.dashCooldownMs).toBe(cooldown - 500);
   });
 
   it('starts cooldown without a slash if a perfect-guard hold is cancelled', () => {
@@ -121,21 +241,38 @@ describe('1.11.2 shared cooldown', () => {
     expect(scene.parryDebug?.dashCooldownMs).toBe(2900);
   });
 
-  it('clears an ordinary hold without starting cooldown on cancel', () => {
+  it('charges the tap cooldown for a cancelled armed hold even after its perfect window expires', () => {
     const { scene, combat, cleave } = bossScene(0.5);
     scene.guardDown();
     combat.worldTime = 1;
     expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('block');
     combat.cancelGuard();
     expect(scene.parryDebug?.guardHeld).toBe(false);
-    expect(scene.parryDebug?.dashCooldownMs).toBe(0);
+    expect(scene.parryDebug?.dashCooldownMs).toBe(1000);
     expect(cleave).not.toHaveBeenCalled();
+  });
+
+  it('blocks a free re-press after cancelling an unspent perfect-guard window', () => {
+    const { scene, combat, cleave } = bossScene(0.5);
+    scene.guardDown();
+    combat.worldTime = 0.05;
+    combat.cancelGuard();
+    expect(scene.parryDebug?.dashCooldownMs).toBe(1000);
+    combat.worldTime = 0.1;
+    scene.guardDown();
+    expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('hit');
+    expect(scene.parryDebug?.lastPressMs).toBe(0);
+    expect(cleave).not.toHaveBeenCalled();
+    combat.worldTime = 1.05;
+    scene.guardDown();
+    expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('parry');
   });
 
   it.each([false, true])('settles a perfect guard on draft entry with release in draft = %s', (releaseInDraft) => {
     const { scene, combat, cleave } = bossScene(0.5);
     scene.guardDown();
     expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('parry');
+    combat.worldTime = 0.25;
     openDraft(scene, combat);
     expect(scene.parryDebug?.dashCooldownMs).toBe(3000);
     if (releaseInDraft) scene.guardUp();
@@ -143,9 +280,36 @@ describe('1.11.2 shared cooldown', () => {
     expect(scene.parryDebug?.guardHeld).toBe(false);
     expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('hit');
     expect(cleave).not.toHaveBeenCalled();
-    combat.worldTime = 3;
+    combat.worldTime = 3.25;
     expect(scene.parryDebug?.guardHeld).toBe(!releaseInDraft);
     expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe(releaseInDraft ? 'hit' : 'block');
+    if (!releaseInDraft) {
+      scene.guardUp();
+      expect(scene.parryDebug?.guardHeld).toBe(false);
+      expect(scene.parryDebug?.dashCooldownMs).toBe(0);
+      expect(combat.dashTimer).toBe(0);
+      expect(cleave).not.toHaveBeenCalled();
+    }
+  });
+
+  it('charges for an armed press interrupted by a draft but clears draft-only input for free', () => {
+    const { scene, combat, cleave } = bossScene(0.5);
+    scene.guardDown();
+    combat.worldTime = 0.1;
+    openDraft(scene, combat);
+    expect(scene.parryDebug?.dashCooldownMs).toBe(1000);
+    combat.applyBlessing('whirlwind');
+    combat.worldTime = 1.1;
+    expect(scene.parryDebug?.guardHeld).toBe(true);
+    scene.guardUp();
+    expect(scene.parryDebug?.dashCooldownMs).toBe(0);
+    expect(combat.dashTimer).toBe(0);
+    expect(cleave).not.toHaveBeenCalled();
+
+    openDraft(scene, combat);
+    scene.guardDown();
+    combat.cancelGuard();
+    expect(scene.parryDebug?.dashCooldownMs).toBe(0);
   });
 
   it('can complete the automatic three-swing counter during button cooldown', () => {
@@ -182,7 +346,7 @@ describe('one-button combat', () => {
     expect(guardDamage(18, 'hit')).toBe(18);
   });
 
-  it('perfect guards on the closed press window only while held', () => {
+  it('preserves a tap window and clears a cancelled press window', () => {
     const impactMs = 1000;
     const classify = (time: number) => classifyIncomingHit({
       ...pressGuard(initialGuard(), time), impactMs, windowMs: 160,
@@ -193,24 +357,18 @@ describe('one-button combat', () => {
     expect(guardDamage(18, 'parry')).toBe(0);
     const released = releaseGuard(pressGuard(initialGuard(), 900));
     expect(classifyIncomingHit({ ...released, impactMs, windowMs: 160 })).toBe('hit');
+    const tapped = releaseGuard(pressGuard(initialGuard(), 900), true);
+    expect(classifyIncomingHit({ ...tapped, impactMs, windowMs: 160 })).toBe('parry');
   });
 
-  it('awards one higher damage tier for a timed release and restricts i-frames to its dash', () => {
+  it('distinguishes a tap from a hold and includes both timed-release boundaries', () => {
     const held = pressGuard(initialGuard(), 100);
-    const released = releaseGuard(held);
-    expect(releaseTechnique(held, 0, 100)).toBe('iai');
-    expect(releaseTechnique(held, 140, 100)).toBe('iai');
-    expect(releaseTechnique(held, 141, 100)).toBe('dash');
-    expect(releaseTechnique(held, -1, 100)).toBe('dash');
-    expect(releaseTechnique(released, 100, 100)).toBeNull();
-    expect(releaseTechnique(pressGuard(released, 200), 100, 200)).toBe('dash');
-    expect(receiveDashHit('dash', 0.12)).toBe(true);
-    expect(receiveDashHit('iai', 0.12)).toBe(false);
-    expect(receiveDashHit('iai', 0)).toBe(true);
-    const save = defaultMeta();
-    const stats = computeHeroStats(createRunState(save), save);
-    expect(computeCleaveDamage(stats, { isDash: true, isCrit: true })).toBe(38);
-    expect(computeCleaveDamage(stats, { isDash: true, isCrit: true, isIai: true })).toBe(53);
+    expect(releaseTechnique(held, 0, 299)).toBe('tap');
+    expect(releaseTechnique(held, 0, 300)).toBe('iai');
+    expect(releaseTechnique(held, 140, 300)).toBe('iai');
+    expect(releaseTechnique(held, 141, 300)).toBe('dash');
+    expect(releaseTechnique(held, -1, 300)).toBe('dash');
+    expect(releaseTechnique(releaseGuard(held), 100, 300)).toBeNull();
   });
 
   it('allows only an active, unspent minion strike to hurt on overlap', () => {
@@ -230,15 +388,17 @@ describe('one-button combat', () => {
     expect(bossStunAltitude({ ...boss, staggerTimer: 3 }, -140)).toBe(0);
   });
 
-  it('protects only the iai segment through the live scene input and incoming-hit paths', () => {
+  it('protects timed iai independently of dash movement', () => {
     const early = bossScene(0.5);
     early.scene.guardDown();
+    early.combat.worldTime = 0.2;
     early.scene.guardUp();
     expect(early.combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('hit');
     expect(early.damageHero).toHaveBeenCalledWith(18, 'hit');
 
     const timed = bossScene(0.1);
     timed.scene.guardDown();
+    timed.combat.worldTime = 0.2;
     timed.scene.guardUp();
     timed.scene.guardUp();
     expect(timed.cleave).toHaveBeenCalledTimes(1);
@@ -247,14 +407,16 @@ describe('one-button combat', () => {
     expect(timed.combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('iai');
     expect(timed.damageHero).not.toHaveBeenCalled();
     timed.combat.dashTimer = 0;
+    timed.combat.worldTime = 0.7;
     expect(timed.combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('hit');
     expect(timed.damageHero).toHaveBeenCalledWith(18, 'hit');
   });
 
   it('lands and cancels an airborne boss leap when iai fills the accumulated stun meter', () => {
     const { scene, combat, run, boss, setY } = bossScene(0.1);
-    boss.parryStunMeter = 70;
+    boss.parryStunMeter = 50;
     scene.guardDown();
+    combat.worldTime = 0.2;
     scene.guardUp();
     expect(boss.parryStunTimer).toBe(0.8);
     expect(combat.bossAiState).toBe('parryStunned');
@@ -286,7 +448,7 @@ describe('one-button combat', () => {
   });
 });
 
-describe('1.11.1 combat rulings', () => {
+describe('combat rulings', () => {
   it('shows the guard ring only during guard, including the gold ready cue', () => {
     const { scene, combat } = bossScene(0.1);
     const ring = { setVisible: vi.fn().mockReturnThis(), setStrokeStyle: vi.fn() };
@@ -298,6 +460,9 @@ describe('1.11.1 combat rulings', () => {
     expect(ring.setVisible).toHaveBeenLastCalledWith(false);
     scene.guardDown();
     expect(ring.setVisible).toHaveBeenLastCalledWith(true);
+    expect(ring.setStrokeStyle).toHaveBeenLastCalledWith(4, 0x42f5ff);
+    combat.worldTime = 0.2;
+    combat.updateGuardVisuals();
     expect(ring.setStrokeStyle).toHaveBeenLastCalledWith(4, 0xffd95a);
     scene.guardUp();
     expect(ring.setVisible).toHaveBeenLastCalledWith(false);
@@ -316,15 +481,15 @@ describe('1.11.1 combat rulings', () => {
     expect(cleave).toHaveBeenCalledTimes(1);
   });
 
-  it('uses a bounded frontal cone for dash damage', () => {
-    expect(dashConeContains(0, 100, 0)).toBe(true);
-    expect(dashConeContains(Math.PI / 2, 0, 100)).toBe(true);
-    expect(dashConeContains(0, -60, 0)).toBe(false);
-    expect(dashConeContains(0, 0, 60)).toBe(false);
-    expect(dashConeContains(0, 300, 0)).toBe(false);
+  it('uses a bounded circle for dash damage and includes the target radius', () => {
+    expect(dashSlashHits(-200, 0)).toBe(true);
+    expect(dashSlashHits(0, 200)).toBe(true);
+    expect(dashSlashHits(0, 201)).toBe(false);
+    expect(dashSlashHits(0, 268, 200, 68)).toBe(true);
+    expect(dashSlashHits(0, 269, 200, 68)).toBe(false);
   });
 
-  it('uses the frontal cone for damage and visuals on dash, iai, and dash follow-ups', () => {
+  it('uses the full circle for damage and visuals on dash, iai, and dash follow-ups', () => {
     const { scene, combat, run } = bossScene(0.5);
     combat.bossAiState = 'stalk';
     run.blessings['twin-echo'] = 1;
@@ -333,7 +498,7 @@ describe('1.11.1 combat rulings', () => {
     const delayed: Array<() => void> = [];
     const graphic = {
       setDepth: () => graphic, setScrollFactor: vi.fn(), lineStyle: vi.fn(), lineBetween: vi.fn(),
-      fillStyle: vi.fn(), slice: vi.fn(), fillPath: vi.fn(),
+      fillStyle: vi.fn(), fillCircle: vi.fn(),
     };
     Object.assign(scene, {
       executeCleave: (PlayScene.prototype as unknown as typeof combat).executeCleave,
@@ -345,39 +510,18 @@ describe('1.11.1 combat rulings', () => {
     combat.executeCleave(0, true);
     delayed.shift()?.();
     combat.executeCleave(0, true, false, false, true);
-    combat.strikeLightning(640, 420, 16, 0);
-    expect(damageBoss).not.toHaveBeenCalled();
+    combat.strikeLightning(640, 420, 16);
+    expect(damageBoss).toHaveBeenCalledTimes(4);
     expect(drawSlashTrail).toHaveBeenCalledTimes(3);
     for (const call of drawSlashTrail.mock.calls) {
-      expect(call.slice(2, 5)).toEqual([0, DASH_CONE_RANGE, DASH_CONE_HALF_ANGLE * 2]);
+      expect(call.slice(2, 5)).toEqual([0, DASH_SLASH_RADIUS, FULL_CIRCLE_RADIANS]);
     }
-    Object.assign(scene, { bossX: 700, bossY: 420 });
+    Object.assign(scene, { bossX: 910, bossY: 420 });
     combat.executeCleave(0, true);
     delayed.shift()?.();
     combat.executeCleave(0, true, false, false, true);
-    combat.strikeLightning(640, 420, 16, 0);
+    combat.strikeLightning(640, 420, 16);
     expect(damageBoss).toHaveBeenCalledTimes(4);
-  });
-
-  it('hits a boss whose body overlaps the cone at its range or side edge', () => {
-    const { scene, combat } = bossScene(0.5);
-    combat.bossAiState = 'stalk';
-    const damageBoss = vi.fn();
-    Object.assign(scene, {
-      executeCleave: (PlayScene.prototype as unknown as typeof combat).executeCleave,
-      damageBoss, drawSlashTrail: vi.fn(), bossX: 890, bossY: 420,
-      weaponPivot: { setRotation: vi.fn() }, tweens: { add: vi.fn() },
-    });
-    combat.executeCleave(0, true);
-    expect(damageBoss).toHaveBeenCalledTimes(1);
-    Object.assign(scene, { bossX: 680, bossY: 550 });
-    combat.executeCleave(0, true);
-    expect(damageBoss).toHaveBeenCalledTimes(2);
-    Object.assign(scene, { bossX: 640, bossY: 560 });
-    combat.executeCleave(0, true);
-    expect(damageBoss).toHaveBeenCalledTimes(2);
-    expect(dashConeContains(0, 240, 100, DASH_CONE_RANGE, 60)).toBe(true);
-    expect(dashConeContains(0, 230, 150, DASH_CONE_RANGE, 60)).toBe(false);
   });
 
   it.each(['boss', 'overworld'] as const)('marks only the iai-triggering projectile immediately in %s', (phase) => {
@@ -390,12 +534,14 @@ describe('1.11.1 combat rulings', () => {
     const key = phase === 'boss' ? 'bossProjectiles' : 'minionProjectiles';
     Object.assign(scene, { [key]: [later, shot] });
     scene.guardDown();
+    combat.worldTime = 0.2;
     scene.guardUp();
     expect(scene.parryDebug?.counts.iai).toBe(1);
     expect(shot.passedHero).toBe(true);
     expect(later.passedHero).toBe(false);
     if (phase === 'overworld') {
       combat.dashTimer = 0;
+      combat.worldTime = 0.71;
       Object.assign(scene, { heroX: shot.x });
       combat.updateMinionProjectiles(0.05);
       expect(damageHero).not.toHaveBeenCalled();
@@ -409,6 +555,7 @@ describe('1.11.1 combat rulings', () => {
     const sprite = { setScale: vi.fn().mockReturnThis(), setScrollFactor: vi.fn().mockReturnThis(), setDepth: vi.fn().mockReturnThis() };
     Object.assign(scene, { bossX: 600, bossY: 420, bossProjectiles: shots, add: { image: () => sprite } });
     scene.guardDown();
+    combat.worldTime = 0.2;
     scene.guardUp();
     expect(run.stats.iais).toBe(1);
     combat.fireBossFan(3);
@@ -427,6 +574,7 @@ describe('1.11.1 combat rulings', () => {
     const sprite = { setScale: vi.fn().mockReturnThis(), setDepth: vi.fn().mockReturnThis() };
     Object.assign(scene, { enemies: [enemy], minionProjectiles: shots, updateWaves: vi.fn(), add: { image: () => sprite } });
     scene.guardDown();
+    combat.worldTime = 0.2;
     scene.guardUp();
     expect(run.stats.iais).toBe(1);
     combat.updateOverworld(0.03);
@@ -437,17 +585,19 @@ describe('1.11.1 combat rulings', () => {
   it('keeps a refused press out of the lockout for the first fresh press after cooldown', () => {
     const { scene, combat } = bossScene(0.5);
     scene.guardDown();
+    combat.worldTime = 0.2;
     scene.guardUp();
     combat.dashTimer = 0;
-    combat.worldTime = 2.99;
+    combat.worldTime = 3.19;
     scene.guardDown();
     expect(scene.parryDebug?.lastPressMs).toBe(0);
     scene.guardUp();
-    combat.worldTime = 3;
+    combat.worldTime = 3.2;
     scene.guardDown();
     const { guard } = scene as unknown as { guard: ReturnType<typeof initialGuard> };
-    expect(classifyIncomingHit({ ...guard, impactMs: 3040, windowMs: 160 })).toBe('parry');
+    expect(classifyIncomingHit({ ...guard, impactMs: 3240, windowMs: 160 })).toBe('parry');
     combat.bossAiTimer = 0.1;
+    combat.worldTime = 3.45;
     scene.guardUp();
     expect(scene.parryDebug?.counts.iai).toBe(1);
   });
@@ -455,14 +605,15 @@ describe('1.11.1 combat rulings', () => {
   it.each([0.5, 0.1])('locks all button actions for three seconds after a dash with %s attack lead', (timer) => {
     const { scene, combat, cleave, damageHero } = bossScene(timer);
     scene.guardDown();
+    combat.worldTime = 0.2;
     scene.guardUp();
     expect(scene.parryDebug?.dashCooldownMs).toBe(3000);
-    combat.worldTime = 0.05;
+    combat.worldTime = 0.25;
     scene.guardDown();
     expect(scene.parryDebug?.guardHeld).toBe(false);
     expect(combat.dashTimer).toBeGreaterThan(0);
     scene.guardUp();
-    combat.worldTime = 0.7;
+    combat.worldTime = 0.8;
     combat.dashTimer = 0;
     combat.bossAiTimer = 0.1;
     scene.guardDown();
@@ -473,11 +624,11 @@ describe('1.11.1 combat rulings', () => {
     expect(damageHero).toHaveBeenCalledWith(18, 'hit');
     scene.guardUp();
     expect(cleave).toHaveBeenCalledTimes(1);
-    combat.worldTime = 2.99;
+    combat.worldTime = 3.19;
     scene.guardDown();
-    combat.worldTime = 3;
-    expect(scene.parryDebug?.guardHeld).toBe(true);
-    expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('block');
+    combat.worldTime = 3.2;
+    expect(scene.parryDebug?.guardHeld).toBe(false);
+    expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('hit');
     scene.guardUp();
     expect(scene.parryDebug?.counts.iai).toBe(Number(timer === 0.1));
   });
@@ -522,7 +673,10 @@ describe('1.11.1 combat rulings', () => {
     Object.assign(scene, { minionProjectiles: shots });
     scene.guardDown();
     if (defense === 'block') combat.worldTime = 1;
-    if (defense === 'iai') scene.guardUp();
+    if (defense === 'iai') {
+      combat.worldTime = 0.2;
+      scene.guardUp();
+    }
     combat.updateMinionProjectiles(0.05);
     if (defense === 'block') {
       expect(damageHero).toHaveBeenCalledWith(9, 'block');
@@ -546,31 +700,27 @@ describe('1.11.1 combat rulings', () => {
     }
   });
 
-  it('teaches frontal slashes and the shared release cooldown in both locales and publishes version 1.11.2', () => {
-    expect(manifest.version).toBe('1.11.2');
+  it('teaches tap and hold in both locales and publishes version 1.12.0', () => {
+    expect(manifest.version).toBe('1.12.0');
     for (const key of ['guardHint', 'guardHintTouch']) {
-      expect(strings.en?.[key]).toMatch(/frontal.*share one cooldown that starts on release/is);
-      expect(strings['zh-TW']?.[key]).toMatch(/前方.*共用一次冷卻，放開時開始計時/s);
+      expect(strings.en?.[key]).toMatch(/tap.*1s.*hold.*3s/is);
+      expect(strings['zh-TW']?.[key]).toMatch(/輕按.*1 秒.*按住.*3 秒/s);
     }
     for (const dictionary of [strings.en, strings['zh-TW']]) {
+      expect(dictionary?.tapCooling).toContain('{seconds}');
       expect(dictionary?.dashCooling).toContain('{seconds}');
     }
   });
 });
 
 describe('one-button review regressions', () => {
-  it('allows iai after the lockout expires during a quickly re-pressed hold', () => {
-    const held = pressGuard(releaseGuard(pressGuard(initialGuard(), 0)), 100);
-    expect(releaseTechnique(held, 100, 100 + PARRY_LOCKOUT_MS - 1)).toBe('dash');
-    expect(releaseTechnique(held, 100, 100 + PARRY_LOCKOUT_MS)).toBe('iai');
-    expect(releaseTechnique(held, 100, 2100)).toBe('iai');
-  });
-
   it('resumes ordinary guard after a blessing draft only if the input is still held', () => {
     const held = bossScene(0.1);
     held.scene.guardDown();
     openDraft(held.scene, held.combat);
     held.combat.applyBlessing('whirlwind');
+    expect(held.scene.parryDebug?.guardHeld).toBe(false);
+    held.combat.worldTime = 1;
     expect(held.scene.parryDebug?.guardHeld).toBe(true);
     expect(held.combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('block');
     held.combat.worldTime = 2;
@@ -589,6 +739,7 @@ describe('one-button review regressions', () => {
     openDraft(pressedInDraft.scene, pressedInDraft.combat);
     pressedInDraft.scene.guardDown();
     pressedInDraft.combat.applyBlessing('whirlwind');
+    pressedInDraft.combat.worldTime = 0.2;
     expect(pressedInDraft.combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('block');
   });
 
@@ -596,6 +747,7 @@ describe('one-button review regressions', () => {
     const immune = bossScene(0.1);
     immune.combat.invulnTimer = 0.5;
     immune.scene.guardDown();
+    immune.combat.worldTime = 0.2;
     immune.scene.guardUp();
     expect(immune.run.stats.iais).toBe(0);
 
@@ -604,6 +756,7 @@ describe('one-button review regressions', () => {
     Object.assign(vulnerable.scene, { bossProjectiles: [{ x: 600, y: 420, vx: 400, vy: 0, parried: false }] });
     expect(vulnerable.scene.predictNextImpactMs()).toBeGreaterThan(50);
     vulnerable.scene.guardDown();
+    vulnerable.combat.worldTime = 0.2;
     vulnerable.scene.guardUp();
     expect(vulnerable.run.stats.iais).toBe(1);
   });

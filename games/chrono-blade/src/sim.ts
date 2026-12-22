@@ -1,6 +1,6 @@
 import {
   CHRONO_BREAK_CHAIN_GAP_MS, CHRONO_BREAK_ENEMY_SPEED, CHRONO_BREAK_SECONDS,
-  GUARD_DAMAGE_MULT, PARRY_EARLY_MS, PARRY_FOCUS_MS, PARRY_LOCKOUT_MS, PARRY_WINDOWS_MS,
+  GUARD_DAMAGE_MULT, PARRY_EARLY_MS, PARRY_FOCUS_MS, PARRY_WINDOWS_MS,
   clampDdaStep, ddaMultipliers, DEFAULT_TIER, defaultDdaSteps, isTierId, isTierUnlocked,
   minionAttackMultiplier, sanitizeDdaSteps, TIERS, type TierId,
 } from './difficulty.ts';
@@ -116,14 +116,25 @@ export const MINION_ATTACKS = {
 } as const;
 export const DASH_SECONDS = 0.18;
 export const DASH_COOLDOWN_SECONDS = 3;
-export const DASH_CONE_HALF_ANGLE = 55 * Math.PI / 180;
-export const DASH_CONE_RANGE = 200;
+export const TAP_COOLDOWN_SECONDS = 1;
+export const GUARD_HOLD_MS = 200;
+export const DASH_SLASH_RADIUS = 200;
+export const FULL_CIRCLE_RADIANS = 2 * Math.PI;
 export const GOBLIN_THROW = {
   every: 3, maxLive: 4, windup: 0.7, startRange: 245, recovery: 2.4,
   speed: 240, reflectedSpeed: 360, lifetime: 1.5, hitRadius: 24, color: 0xfca960,
 } as const;
 export const IAI_WINDOW_MS = 140;
-export const IAI_DAMAGE_MULT = 1.4;
+export const IAI_INVULNERABILITY_MS = 500;
+export const IAI_DAMAGE_MULT = 2;
+const BOSS_PARRY_STUN_COOLDOWN_MS = 6000;
+const BOSS_REPEAT_PERFECT_WINDOW_MS = 15000;
+const BOSS_REPEAT_PERFECT_STUN_MS = 500;
+const BOSS_METER_STUN_MS = 800;
+const BOSS_STUN_METER_MAX = 100;
+const BOSS_TIMED_IAI_STUN_GAIN = 50;
+const BOSS_PERFECT_GUARD_STUN_GAIN = 35;
+const BOSS_STUN_METER_DECAY_PER_SECOND = 8;
 export const MAX_LIVE_ENEMIES = 22;
 export const CLOCK_MAX = 45;
 export const PARRY_TIME_BONUS = 2;
@@ -288,13 +299,16 @@ export function bossStunAltitude(boss: BossState, altitude: number): number {
 }
 
 export function parryStunDuration(boss: BossState, nowMs: number, perfect: boolean): number {
-  if (nowMs - boss.lastParryStunMs < 6000) return 0;
-  return perfect ? (nowMs - boss.lastParryStunMs <= 15000 ? 500 : BOSS_PERFECT_STUN_MS) : 800;
+  if (nowMs - boss.lastParryStunMs < BOSS_PARRY_STUN_COOLDOWN_MS) return 0;
+  if (!perfect) return BOSS_METER_STUN_MS;
+  return nowMs - boss.lastParryStunMs <= BOSS_REPEAT_PERFECT_WINDOW_MS
+    ? BOSS_REPEAT_PERFECT_STUN_MS : BOSS_PERFECT_STUN_MS;
 }
 export function addBossParryStun(boss: BossState, nowMs: number, perfect: boolean): { boss: BossState; stunned: boolean } {
   const next = { ...boss };
-  next.parryStunMeter = Math.min(100, next.parryStunMeter + 35);
-  if (!perfect && next.parryStunMeter < 100) return { boss: next, stunned: false };
+  const gain = perfect ? BOSS_PERFECT_GUARD_STUN_GAIN : BOSS_TIMED_IAI_STUN_GAIN;
+  next.parryStunMeter = Math.min(BOSS_STUN_METER_MAX, next.parryStunMeter + gain);
+  if (!perfect && next.parryStunMeter < BOSS_STUN_METER_MAX) return { boss: next, stunned: false };
   const duration = parryStunDuration(next, nowMs, perfect);
   if (duration === 0) return { boss: next, stunned: false };
   next.parryStunMeter = 0;
@@ -302,8 +316,12 @@ export function addBossParryStun(boss: BossState, nowMs: number, perfect: boolea
   next.lastParryStunMs = nowMs;
   return { boss: next, stunned: true };
 }
-export function stepBossParryStun(boss: BossState, dt: number, idle: boolean): BossState {
-  return { ...boss, parryStunTimer: Math.max(0, boss.parryStunTimer - dt), parryStunMeter: idle ? Math.max(0, boss.parryStunMeter - 8 * dt) : boss.parryStunMeter };
+export function stepBossParryStun(boss: BossState, dt: number, decaySeconds: number): BossState {
+  return {
+    ...boss,
+    parryStunTimer: Math.max(0, boss.parryStunTimer - dt),
+    parryStunMeter: Math.max(0, boss.parryStunMeter - BOSS_STUN_METER_DECAY_PER_SECOND * decaySeconds),
+  };
 }
 
 export function defaultMeta(): MetaSave {
@@ -680,58 +698,43 @@ export interface GuardState {
   guardHeld: boolean;
   lastPressMs: number;
   lastWindowOpenMs: number;
-  iaiEligibleAtMs: number;
+  iaiArmed: boolean;
 }
 
 export function initialGuard(): GuardState {
-  return { guardHeld: false, lastPressMs: -Infinity, lastWindowOpenMs: -Infinity, iaiEligibleAtMs: Infinity };
+  return { guardHeld: false, lastPressMs: -Infinity, lastWindowOpenMs: -Infinity, iaiArmed: false };
 }
 
 export function pressGuard(state: GuardState, nowMs: number): GuardState {
   if (state.guardHeld) return state;
-  const eligible = nowMs - state.lastPressMs >= PARRY_LOCKOUT_MS;
   return {
     guardHeld: true,
     lastPressMs: nowMs,
-    lastWindowOpenMs: eligible ? nowMs : -Infinity,
-    iaiEligibleAtMs: eligible ? nowMs : nowMs + PARRY_LOCKOUT_MS,
+    lastWindowOpenMs: nowMs,
+    iaiArmed: true,
   };
 }
 
-export function releaseGuard(state: GuardState): GuardState {
-  return { ...disarmGuardTiming(state), guardHeld: false };
+export function releaseGuard(state: GuardState, keepParryWindow = false): GuardState {
+  return { ...disarmGuardTiming(state), guardHeld: false, lastWindowOpenMs: keepParryWindow ? state.lastWindowOpenMs : -Infinity };
 }
 
 export function disarmGuardTiming(state: GuardState): GuardState {
-  return { ...state, lastWindowOpenMs: -Infinity, iaiEligibleAtMs: Infinity };
+  return { ...state, lastWindowOpenMs: -Infinity, iaiArmed: false };
 }
 
-export function releaseTechnique(state: GuardState, leadMs: number | null, nowMs: number): DashTechnique | null {
+export function guardHoldActive(state: GuardState, nowMs: number): boolean {
+  return state.guardHeld && nowMs - state.lastPressMs >= GUARD_HOLD_MS;
+}
+
+export function releaseTechnique(state: GuardState, leadMs: number | null, nowMs: number): DashTechnique | 'tap' | null {
   if (!state.guardHeld) return null;
-  return nowMs >= state.iaiEligibleAtMs && leadMs !== null && leadMs >= 0 && leadMs <= IAI_WINDOW_MS ? 'iai' : 'dash';
+  if (!guardHoldActive(state, nowMs)) return 'tap';
+  return state.iaiArmed && leadMs !== null && leadMs >= 0 && leadMs <= IAI_WINDOW_MS ? 'iai' : 'dash';
 }
 
-export function receiveDashHit(technique: DashTechnique, remainingSeconds: number): boolean {
-  return technique !== 'iai' || remainingSeconds <= 0;
-}
-
-export function dashConeContains(
-  direction: number, dx: number, dy: number, range: number = DASH_CONE_RANGE, targetRadius = 0,
-): boolean {
-  const distance = Math.hypot(dx, dy);
-  if (distance > range + targetRadius) return false;
-  const cos = Math.cos(direction);
-  const sin = Math.sin(direction);
-  const forward = dx * cos + dy * sin;
-  const edgeX = Math.cos(DASH_CONE_HALF_ANGLE);
-  const edgeY = Math.sin(DASH_CONE_HALF_ANGLE);
-  if (forward >= distance * edgeX - 1e-9) return true;
-  if (targetRadius === 0) return false;
-
-  // Outside the angle, the closest point of the sector lies on its nearer radial edge.
-  const side = Math.abs(dy * cos - dx * sin);
-  const alongEdge = Math.max(0, Math.min(range, forward * edgeX + side * edgeY));
-  return Math.hypot(forward - alongEdge * edgeX, side - alongEdge * edgeY) <= targetRadius + 1e-9;
+export function dashSlashHits(dx: number, dy: number, range: number = DASH_SLASH_RADIUS, targetRadius = 0): boolean {
+  return Math.hypot(dx, dy) <= range + targetRadius;
 }
 
 export function parryWindowMs(tier: TierId, masteryRank = 0, prep: BossPrep | null = null): number {
@@ -750,8 +753,8 @@ export type GuardOutcome = 'parry' | 'block' | 'hit';
 
 export function classifyIncomingHit({ impactMs, lastWindowOpenMs, windowMs, guardHeld }: IncomingHitTiming): GuardOutcome {
   const elapsed = impactMs - lastWindowOpenMs;
-  if (!guardHeld) return 'hit';
-  return elapsed >= 0 && elapsed <= windowMs ? 'parry' : 'block';
+  if (elapsed >= 0 && elapsed <= windowMs) return 'parry';
+  return guardHeld ? 'block' : 'hit';
 }
 
 export function guardDamage(damage: number, outcome: GuardOutcome): number {

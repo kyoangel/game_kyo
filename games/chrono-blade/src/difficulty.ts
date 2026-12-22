@@ -72,7 +72,6 @@ export const TIERS: Readonly<Record<TierId, TierSpec>> = {
 export const PARRY_WINDOWS_MS: Readonly<Record<TierId, number>> = {
   easy: 260, beginner: 220, normal: 160, hard: 120, demon: 90,
 };
-export const PARRY_LOCKOUT_MS = 450;
 export const PARRY_EARLY_MS = 700;
 export const PARRY_LATE_MS = 250;
 export const PARRY_FOCUS_MS = 60;
