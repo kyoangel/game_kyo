@@ -73,7 +73,6 @@ export const PARRY_WINDOWS_MS: Readonly<Record<TierId, number>> = {
   easy: 260, beginner: 220, normal: 160, hard: 120, demon: 90,
 };
 export const PARRY_LOCKOUT_MS = 450;
-export const PARRY_RELEASE_HOLD_MS = 200;
 export const PARRY_EARLY_MS = 700;
 export const PARRY_LATE_MS = 250;
 export const PARRY_FOCUS_MS = 60;
@@ -81,7 +80,7 @@ export const CHRONO_BREAK_CHAIN_GAP_MS = 6_000;
 export const CHRONO_BREAK_SECONDS = 2.5;
 export const CHRONO_BREAK_ENEMY_SPEED = 0.35;
 export const GUARD_MOVE_MULT = 0.6;
-export const GUARD_DAMAGE_MULT = 0.35;
+export const GUARD_DAMAGE_MULT = 0.5;
 export const PARRY_STUN_SECONDS = 1.2;
 export const PARRY_PUNISH_MULT = 3;
 

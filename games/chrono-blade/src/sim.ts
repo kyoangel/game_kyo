@@ -1,6 +1,6 @@
 import {
   CHRONO_BREAK_CHAIN_GAP_MS, CHRONO_BREAK_ENEMY_SPEED, CHRONO_BREAK_SECONDS,
-  PARRY_EARLY_MS, PARRY_FOCUS_MS, PARRY_LOCKOUT_MS, PARRY_RELEASE_HOLD_MS, PARRY_WINDOWS_MS,
+  GUARD_DAMAGE_MULT, PARRY_EARLY_MS, PARRY_FOCUS_MS, PARRY_LOCKOUT_MS, PARRY_WINDOWS_MS,
   clampDdaStep, ddaMultipliers, DEFAULT_TIER, defaultDdaSteps, isTierId, isTierUnlocked,
   minionAttackMultiplier, sanitizeDdaSteps, TIERS, type TierId,
 } from './difficulty.ts';
@@ -39,7 +39,7 @@ export const WEAPONS: readonly WeaponSpec[] = [
     atkMult: 1.0,
     cleaveArcDeg: 140,
     cleaveRange: 112,
-    swingInterval: 0.36,
+    swingInterval: 0.54,
     dashCooldown: 1.55,
     moveSpeedMult: 1.0,
     knockbackMult: 1.0,
@@ -52,7 +52,7 @@ export const WEAPONS: readonly WeaponSpec[] = [
     atkMult: 0.72,
     cleaveArcDeg: 120,
     cleaveRange: 92,
-    swingInterval: 0.22,
+    swingInterval: 0.34,
     dashCooldown: 1.15,
     moveSpeedMult: 1.18,
     knockbackMult: 0.72,
@@ -65,7 +65,7 @@ export const WEAPONS: readonly WeaponSpec[] = [
     atkMult: 1.72,
     cleaveArcDeg: 190,
     cleaveRange: 142,
-    swingInterval: 0.54,
+    swingInterval: 0.8,
     dashCooldown: 1.8,
     moveSpeedMult: 0.94,
     knockbackMult: 1.6,
@@ -112,7 +112,16 @@ export const PEAK_ENCIRCLE_RADIUS = 300;
 export const PEAK_ELITE_HP_MULT = 1.6;
 export const PEAK_BONUS_GOLD_MULT = 0.15;
 export const PEAK_BONUS_SECONDS = 2;
-export const KNIGHT_LUNGE_SPEED = 420;
+export const MINION_STRIKE_RADIUS = 32;
+export const MINION_ATTACKS = {
+  slime: { windup: 0.5, speed: 350, duration: 0.24, startRange: 100, recovery: 1.6, color: 0xffd95a },
+  goblin: { windup: 0.42, speed: 385, duration: 0.23, startRange: 106, recovery: 1.45, color: 0xffa54c },
+  knight: { windup: 0.45, speed: 420, duration: 0.3, startRange: 146, recovery: 1.3, color: 0xff465f },
+} as const;
+export const DASH_SECONDS = 0.18;
+export const ORDINARY_DASH_COOLDOWN_MS = 600;
+export const IAI_WINDOW_MS = 140;
+export const IAI_DAMAGE_MULT = 1.4;
 export const MAX_LIVE_ENEMIES = 22;
 export const CLOCK_MAX = 45;
 export const PARRY_TIME_BONUS = 2;
@@ -181,6 +190,7 @@ export interface RunSummary {
   kills: number;
   parries: number;
   perfectParries: number;
+  iais: number;
   counterWindows: number;
   counterConsumed: number;
   bossStuns: number;
@@ -221,6 +231,7 @@ export interface RunState {
     kills: number;
     parries: number;
     perfectParries: number;
+    iais: number;
     counterWindows: number;
     counterConsumed: number;
     bossStuns: number;
@@ -270,23 +281,24 @@ export function counterWindowActive(untilMs: number, nowMs: number): boolean { r
 export function reflectedFireballDamage(baseDamage: number, counterActive: boolean): number { return Math.round(baseDamage * (counterActive ? 1.5 : 1)); }
 export function shockwaveAffects(distance: number): boolean { return distance <= TUNING.shockwaveRadius; }
 export function shockwaveDamage(cleaveDamage: number): number { return Math.round(cleaveDamage * 0.4); }
-export function perfectParry(elapsedMs: number, windowMs: number): boolean { return elapsedMs >= 0 && elapsedMs <= windowMs / 3; }
+export function bossStunAltitude(boss: BossState, altitude: number): number {
+  return boss.parryStunTimer > 0 || boss.staggerTimer > 0 ? 0 : altitude;
+}
+
 export function parryStunDuration(boss: BossState, nowMs: number, perfect: boolean): number {
   if (nowMs - boss.lastParryStunMs < 6000) return 0;
   return perfect ? (nowMs - boss.lastParryStunMs <= 15000 ? 500 : BOSS_PERFECT_STUN_MS) : 800;
 }
 export function addBossParryStun(boss: BossState, nowMs: number, perfect: boolean): { boss: BossState; stunned: boolean } {
   const next = { ...boss };
-  if (perfect) {
-    const duration = parryStunDuration(next, nowMs, true);
-    if (duration > 0) { next.parryStunTimer = duration / 1000; next.lastParryStunMs = nowMs; return { boss: next, stunned: true }; }
-    return { boss: next, stunned: false };
-  }
   next.parryStunMeter = Math.min(100, next.parryStunMeter + 35);
-  if (next.parryStunMeter >= 100) {
-    next.parryStunMeter = 0; next.parryStunTimer = 0.8; next.lastParryStunMs = nowMs; return { boss: next, stunned: true };
-  }
-  return { boss: next, stunned: false };
+  if (!perfect && next.parryStunMeter < 100) return { boss: next, stunned: false };
+  const duration = parryStunDuration(next, nowMs, perfect);
+  if (duration === 0) return { boss: next, stunned: false };
+  next.parryStunMeter = 0;
+  next.parryStunTimer = duration / 1000;
+  next.lastParryStunMs = nowMs;
+  return { boss: next, stunned: true };
 }
 export function stepBossParryStun(boss: BossState, dt: number, idle: boolean): BossState {
   return { ...boss, parryStunTimer: Math.max(0, boss.parryStunTimer - dt), parryStunMeter: idle ? Math.max(0, boss.parryStunMeter - 8 * dt) : boss.parryStunMeter };
@@ -377,7 +389,7 @@ export function peakPack(tier: TierId) {
 }
 
 export function knightTelegraphSeconds(tier: TierId): number {
-  return tier === 'easy' || tier === 'beginner' ? 0.65 : 0.45;
+  return tier === 'easy' || tier === 'beginner' ? 0.65 : MINION_ATTACKS.knight.windup;
 }
 
 // Carry fractional knights across waves so small waves still honor the share modifier.
@@ -420,7 +432,7 @@ export function createRunState(save: MetaSave): RunState {
     fever: 0,
     feverTimer: 0,
     blessings: {},
-    stats: { kills: 0, parries: 0, perfectParries: 0, counterWindows: 0, counterConsumed: 0, bossStuns: 0, shockwaves: 0, blocks: 0, chronoBreaks: 0, parryableHitsTaken: 0, armorBreaks: 0, longestNoHitSeconds: 0, lastDamageAt: 0, maxCombo: 0, bossDmgPct: 0 },
+    stats: { kills: 0, parries: 0, perfectParries: 0, iais: 0, counterWindows: 0, counterConsumed: 0, bossStuns: 0, shockwaves: 0, blocks: 0, chronoBreaks: 0, parryableHitsTaken: 0, armorBreaks: 0, longestNoHitSeconds: 0, lastDamageAt: 0, maxCombo: 0, bossDmgPct: 0 },
   };
 }
 
@@ -486,10 +498,11 @@ export function computeHeroStats(run: RunState, save: MetaSave): ComputedHeroSta
 
 export function computeCleaveDamage(
   stats: ComputedHeroStats,
-  opts: { isDash?: boolean; isCrit?: boolean; feverActive?: boolean } = {},
+  opts: { isDash?: boolean; isIai?: boolean; isCrit?: boolean; feverActive?: boolean } = {},
 ): number {
   let mult = 1;
   if (opts.isDash) mult *= 1.85;
+  if (opts.isIai) mult *= IAI_DAMAGE_MULT;
   if (opts.isCrit) mult *= 1.45;
   if (opts.feverActive) mult *= 1.25;
   return Math.max(1, Math.round(stats.atk * mult));
@@ -659,37 +672,45 @@ export function stepBossAiTimer(timer: number, dt: number, enraged: boolean, coo
   return timer - dt * (enraged ? 1.28 : 1) / cooldownMult;
 }
 
-export type ParryModel = 'press' | 'release';
+export type DashTechnique = 'dash' | 'iai';
 
 export interface GuardState {
   guardHeld: boolean;
   lastPressMs: number;
   lastWindowOpenMs: number;
-  releaseArmed: boolean;
+  iaiEligibleAtMs: number;
 }
 
 export function initialGuard(): GuardState {
-  return { guardHeld: false, lastPressMs: -Infinity, lastWindowOpenMs: -Infinity, releaseArmed: false };
+  return { guardHeld: false, lastPressMs: -Infinity, lastWindowOpenMs: -Infinity, iaiEligibleAtMs: Infinity };
 }
 
-export function pressGuard(state: GuardState, nowMs: number, model: ParryModel): GuardState {
+export function pressGuard(state: GuardState, nowMs: number): GuardState {
   if (state.guardHeld) return state;
   const eligible = nowMs - state.lastPressMs >= PARRY_LOCKOUT_MS;
   return {
     guardHeld: true,
     lastPressMs: nowMs,
-    lastWindowOpenMs: eligible && model === 'press' ? nowMs : -Infinity,
-    releaseArmed: eligible && model === 'release',
+    lastWindowOpenMs: eligible ? nowMs : -Infinity,
+    iaiEligibleAtMs: eligible ? nowMs : nowMs + PARRY_LOCKOUT_MS,
   };
 }
 
-export function releaseGuard(state: GuardState, nowMs: number): GuardState {
-  if (!state.guardHeld) return state;
-  const opens = state.releaseArmed && nowMs - state.lastPressMs >= PARRY_RELEASE_HOLD_MS;
-  return {
-    ...state, guardHeld: false, releaseArmed: false,
-    lastWindowOpenMs: opens ? nowMs : state.lastWindowOpenMs,
-  };
+export function releaseGuard(state: GuardState): GuardState {
+  return { ...disarmGuardTiming(state), guardHeld: false };
+}
+
+export function disarmGuardTiming(state: GuardState): GuardState {
+  return { ...state, lastWindowOpenMs: -Infinity, iaiEligibleAtMs: Infinity };
+}
+
+export function releaseTechnique(state: GuardState, leadMs: number | null, nowMs: number): DashTechnique | null {
+  if (!state.guardHeld) return null;
+  return nowMs >= state.iaiEligibleAtMs && leadMs !== null && leadMs >= 0 && leadMs <= IAI_WINDOW_MS ? 'iai' : 'dash';
+}
+
+export function receiveDashHit(technique: DashTechnique, remainingSeconds: number): boolean {
+  return technique !== 'iai' || remainingSeconds <= 0;
 }
 
 export function parryWindowMs(tier: TierId, masteryRank = 0, prep: BossPrep | null = null): number {
@@ -704,16 +725,23 @@ export interface IncomingHitTiming {
   guardHeld: boolean;
 }
 
-export function classifyIncomingHit({ impactMs, lastWindowOpenMs, windowMs, guardHeld }: IncomingHitTiming): 'parry' | 'block' | 'hit' {
+export type GuardOutcome = 'parry' | 'block' | 'hit';
+
+export function classifyIncomingHit({ impactMs, lastWindowOpenMs, windowMs, guardHeld }: IncomingHitTiming): GuardOutcome {
   const elapsed = impactMs - lastWindowOpenMs;
-  if (elapsed >= 0 && elapsed <= windowMs) return 'parry';
-  return guardHeld ? 'block' : 'hit';
+  if (!guardHeld) return 'hit';
+  return elapsed >= 0 && elapsed <= windowMs ? 'parry' : 'block';
+}
+
+export function guardDamage(damage: number, outcome: GuardOutcome): number {
+  if (outcome === 'parry') return 0;
+  return damage * (outcome === 'block' ? GUARD_DAMAGE_MULT : 1);
 }
 
 export function blockEarlyByMs(timing: IncomingHitTiming, lastPressMs: number): number | undefined {
   const sincePress = timing.impactMs - lastPressMs;
-  if (sincePress < 0 || sincePress > PARRY_EARLY_MS || classifyIncomingHit(timing) !== 'block') return undefined;
-  return Math.max(0, sincePress - timing.windowMs);
+  if (sincePress <= timing.windowMs || sincePress > PARRY_EARLY_MS || classifyIncomingHit(timing) !== 'block') return undefined;
+  return sincePress - timing.windowMs;
 }
 
 export function chronoBreakChainTarget(tier: TierId): number {
@@ -750,6 +778,22 @@ export function timeToContactMs(dx: number, dy: number, vx: number, vy: number, 
   const cross = (dx * vy - dy * vx) / speed;
   if (along < 0 || Math.abs(cross) > radius) return null;
   return (along - Math.sqrt(radius * radius - cross * cross)) / speed * 1000;
+}
+
+export function strikeTimingMs(
+  dx: number, dy: number, vx: number, vy: number, radius: number, windup: number, active: number,
+): number | null {
+  if (active <= 0) return null;
+  const travel = timeToContactMs(dx, dy, vx, vy, radius);
+  if (travel === null || travel > active * 1000) return null;
+  return windup * 1000 + travel;
+}
+
+export function minionStrikeConnects(
+  { lungeTimer, stunTimer, strikeSpent }: { lungeTimer: number; stunTimer: number; strikeSpent: boolean },
+  distance: number,
+): boolean {
+  return lungeTimer > 0 && stunTimer <= 0 && !strikeSpent && distance <= MINION_STRIKE_RADIUS;
 }
 
 export function bossStaggerGain(tier: TierId, hit: BossHitSource, parryRank = 0): number {
@@ -838,6 +882,7 @@ export function summarizeRun(
     kills: run.stats.kills,
     parries: run.stats.parries,
     perfectParries: run.stats.perfectParries,
+    iais: run.stats.iais,
     counterWindows: run.stats.counterWindows,
     counterConsumed: run.stats.counterConsumed,
     bossStuns: run.stats.bossStuns,

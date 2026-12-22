@@ -60,7 +60,8 @@ export function chronoBladeResults(scene: Phaser.Scene, ctx: ResultsContext): vo
   };
   if (summary) {
     const parry = kit.t('resultsParry')
-      .replace('{parries}', String(summary.parries))
+      .replace('{perfect}', String(summary.perfectParries ?? 0))
+      .replace('{iai}', String(summary.iais ?? 0))
       .replace('{blocks}', String(summary.blocks))
       .replace('{breaks}', String(summary.chronoBreaks))
       .replace('{rate}', String(Math.round(summary.perfectRate * 100)));

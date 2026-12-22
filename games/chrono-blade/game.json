@@ -1,17 +1,17 @@
 {
   "slug": "chrono-blade",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "title": {
     "en": "Chrono Blade",
     "zh-TW": "時光斬勇者"
   },
   "description": {
-    "en": "Read enemy attacks and time your parries to trigger Chrono Break. Fight through rising waves, gather loot during the lull, and open the Demon Gate. Spend Chrono Shards at camp and push on to the next loop.",
-    "zh-TW": "看準敵人出招的時機彈反，觸發時光破綻。迎戰逐漸增強的怪物浪潮，在空檔收集戰利品並開啟魔王門。回營地用時光魔晶強化，挑戰下一個輪迴。"
+    "en": "Read enemy wind-ups to time perfect guards and iai slashes. Fight through rising waves, gather loot during the lull, and open the Demon Gate. Spend Chrono Shards at camp and push on to the next loop.",
+    "zh-TW": "看準敵人的攻擊前搖，使出精準防禦與居合斬。迎戰逐漸增強的怪物浪潮，在空檔收集戰利品並開啟魔王門。回營地用時光魔晶強化，挑戰下一個輪迴。"
   },
   "instructions": {
-    "en": "Move with WASD, arrows, or the touch joystick. Hold Space or GUARD to block, and press just before a hit lands to parry. Press Shift, click, or tap DASH to dash-cleave. Auto-cleave nearby enemies when your guard is down. Defeat monsters to open the Demon Gate, then choose when to enter. Pick a Blessing when offered.",
-    "zh-TW": "用方向鍵或觸控搖桿移動。按住空白鍵或格擋鍵防禦，在攻擊即將命中時按下即可彈反。按換檔鍵、點擊滑鼠或輕觸衝刺鍵可發動衝刺斬。放下防禦時會自動揮斬附近敵人。擊敗怪物開啟魔王門，再選擇進入的時機。出現祝福選單時可選擇一項祝福。"
+    "en": "Move with WASD, the arrow keys, or the touch joystick. Hold Space or GUARD / DASH for half damage. Press just before impact for a perfect guard. Release to dash, or release as the ring turns gold for an invulnerable iai slash. Defeat monsters to open the Demon Gate and choose a Blessing when offered.",
+    "zh-TW": "用 WASD、方向鍵或觸控搖桿移動。按住空白鍵或防禦／衝刺鍵可使傷害減半，命中前一刻按下可精準防禦。放開可衝刺，防禦圈變金色時放開可使出無敵的居合斬。擊敗怪物以開啟魔王門，並在出現祝福選單時選擇一項祝福。"
   },
   "tags": ["action", "rpg", "roguelike"],
   "orientation": "landscape",
@@ -19,7 +19,8 @@
   "cover": "cover.svg",
   "store": {
     "controls": {
-      "en": "- WASD or arrows (or drag on touch) to move\n- Hold Space or GUARD to block. Time the press to parry.\n- Shift / Click / DASH to dash-cleave\n- 1 / 2 / 3 (or tap) to pick Blessings\n- Esc / P to pause"
+      "en": "- Move with WASD, the arrow keys, or the touch joystick\n- Hold Space or GUARD / DASH to guard. Press just before impact for a perfect guard.\n- Release to dash. Release as the ring turns gold for iai.\n- Use 1 / 2 / 3 or tap to pick Blessings\n- Esc / P to pause",
+      "zh-TW": "- 用 WASD、方向鍵或觸控搖桿移動\n- 按住空白鍵或防禦／衝刺鍵防禦。命中前一刻按下可精準防禦。\n- 放開可衝刺，防禦圈變金色時放開可使出居合。\n- 按 1 / 2 / 3 或輕觸以選擇祝福\n- Esc / P 暫停"
     },
     "crazygames": {
       "category": "Action",

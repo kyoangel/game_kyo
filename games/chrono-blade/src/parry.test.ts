@@ -1,9 +1,8 @@
-import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { PARRY_LOCKOUT_MS, PARRY_RELEASE_HOLD_MS, PARRY_WINDOWS_MS } from './difficulty.ts';
+import { PARRY_LOCKOUT_MS, PARRY_WINDOWS_MS } from './difficulty.ts';
 import {
   addBossParryStun, applyBossDamage, blockEarlyByMs, classifyIncomingHit, chronoBreakChainTarget, chronoBreakEnd, createBossState,
-  counterWindowActive, counterWindowUntil, perfectParry, reflectedFireballDamage, shockwaveAffects, shockwaveDamage, stepBossParryStun,
+  counterWindowActive, counterWindowUntil, reflectedFireballDamage, shockwaveAffects, shockwaveDamage, stepBossParryStun,
   enemyTimeScale, initialGuard, liveParryChain, parryWindowMs, perfectRate, pressGuard, releaseGuard, timeToContactMs,
   type GuardState,
 } from './sim.ts';
@@ -19,8 +18,6 @@ describe('Chrono Blade timed defense', () => {
     expect(counterWindowUntil(100, true)).toBe(2600);
     expect(counterWindowActive(2100, 2099)).toBe(true);
     expect(counterWindowActive(2100, 2100)).toBe(false);
-    expect(perfectParry(50, 160)).toBe(true);
-    expect(perfectParry(54, 160)).toBe(false);
   });
 
   it('stacks reflected fireball damage with the counter without consuming its window, and resolves minion shockwaves', () => {
@@ -48,39 +45,27 @@ describe('Chrono Blade timed defense', () => {
     expect(stepBossParryStun(fourth.boss, 1, true).parryStunMeter).toBe(0);
   });
   it('includes both window boundaries and treats an early or expired hold as a block', () => {
-    expect(classify(pressGuard(initialGuard(), impact - windowMs, 'press'))).toBe('parry');
-    expect(classify(pressGuard(initialGuard(), impact, 'press'))).toBe('parry');
-    const early = pressGuard(initialGuard(), impact - windowMs - 1, 'press');
+    expect(classify(pressGuard(initialGuard(), impact - windowMs))).toBe('parry');
+    expect(classify(pressGuard(initialGuard(), impact))).toBe('parry');
+    const early = pressGuard(initialGuard(), impact - windowMs - 1);
     expect(classify(early)).toBe('block');
     expect(blockEarlyByMs({ ...early, impactMs: impact, windowMs }, early.lastPressMs)).toBe(1);
-    const hold = pressGuard(initialGuard(), 0, 'press');
+    const hold = pressGuard(initialGuard(), 0);
     expect(classify(hold)).toBe('block');
     expect(blockEarlyByMs({ ...hold, impactMs: impact, windowMs }, hold.lastPressMs)).toBeUndefined();
     expect(classify(initialGuard())).toBe('hit');
-    expect(classify(releaseGuard(early, impact - 50))).toBe('hit');
+    expect(classify(releaseGuard(early))).toBe('hit');
   });
 
   it('requires a fresh down edge and measures mash lockout from every press', () => {
-    const first = pressGuard(initialGuard(), 0, 'press');
-    expect(pressGuard(first, 100, 'press')).toBe(first);
-    const released = releaseGuard(first, 50);
-    const locked = pressGuard(released, PARRY_LOCKOUT_MS - 1, 'press');
+    const first = pressGuard(initialGuard(), 0);
+    expect(pressGuard(first, 100)).toBe(first);
+    const released = releaseGuard(first);
+    const locked = pressGuard(released, PARRY_LOCKOUT_MS - 1);
     expect(classify(locked, PARRY_LOCKOUT_MS)).toBe('block');
-    expect(pressGuard(releaseGuard(locked, 470), 800, 'press').lastWindowOpenMs).toBe(-Infinity);
-    const ready = pressGuard(released, PARRY_LOCKOUT_MS, 'press');
+    expect(pressGuard(releaseGuard(locked), 800).lastWindowOpenMs).toBe(-Infinity);
+    const ready = pressGuard(released, PARRY_LOCKOUT_MS);
     expect(classify(ready, PARRY_LOCKOUT_MS)).toBe('parry');
-  });
-
-  it('supports release timing, the same closed interval boundaries, and the same lockout', () => {
-    const releaseAt = impact - windowMs;
-    const held = pressGuard(initialGuard(), releaseAt - PARRY_RELEASE_HOLD_MS, 'release');
-    expect(classify(held)).toBe('block');
-    expect(classify(releaseGuard(held, releaseAt - 1))).toBe('hit');
-    expect(classify(releaseGuard(held, releaseAt))).toBe('parry');
-    expect(classify(releaseGuard(held, releaseAt), impact + 1)).toBe('hit');
-    expect(classify(releaseGuard(held, impact))).toBe('parry');
-    const locked = pressGuard(releaseGuard(held, releaseAt), releaseAt + 20, 'release');
-    expect(releaseGuard(locked, releaseAt + 240).lastWindowOpenMs).toBe(-Infinity);
   });
 
   it('scales windows by tier and adds mastery and parry focus independently', () => {
@@ -115,7 +100,7 @@ describe('Chrono Blade timed defense', () => {
   });
 
   it('provides all new keys in English and Traditional Chinese', () => {
-    const keys = ['parryBanner', 'guard', 'guardHint', 'guardHintTouch', 'guardBlock', 'guardTooEarly',
+    const keys = ['guard', 'guardHint', 'guardHintTouch', 'guardBlock', 'guardTooEarly',
       'guardTooLate', 'chronoBreak', 'wavePeak', 'peakReward', 'resultsParry', 'counterLabel', 'counterHint', 'bossStunHint', 'stunLabel', 'perfectParryLabel', 'resultsCounter',
       'blessing.fireball-parry.name', 'blessing.fireball-parry.desc', 'bossPrep.parryFocus.desc'];
     for (const key of keys) {
@@ -138,39 +123,35 @@ function gaussianRandom(seedValue: number): () => number {
   return () => Math.sqrt(-2 * Math.log(uniform())) * Math.cos(2 * Math.PI * uniform());
 }
 
-it('simulates 2000 seeded parryable impacts per profile and writes the measured rates', () => {
-  const table = (['normal', 'demon'] as const).map((tier) => {
+it('checks rates for 2000 seeded parryable impacts per profile', () => {
+  for (const tier of ['normal', 'demon'] as const) {
     const width = PARRY_WINDOWS_MS[tier];
-    const rows = profiles.map((profile) => {
+    for (const profile of profiles) {
       const normal = gaussianRandom(seed);
       let guard = initialGuard();
       let nextMash = 0;
       let parries = 0;
-      if (profile === 'hold') guard = pressGuard(guard, 0, 'press');
+      if (profile === 'hold') guard = pressGuard(guard, 0);
       for (let i = 1; i <= eventsPerProfile; i++) {
         const impactMs = 1200 * i;
         if (profile === 'mash') {
           while (nextMash <= impactMs) {
-            guard = pressGuard(releaseGuard(guard, nextMash), nextMash, 'press');
+            guard = pressGuard(releaseGuard(guard), nextMash);
             nextMash += 180;
           }
         } else if (profile !== 'hold') {
           const deviation = profile === 'perfect' ? 25 : profile === 'skilled' ? 60 : 110;
           const lead = profile === 'casual' ? 80 : width / 2;
           const down = impactMs - lead + normal() * deviation;
-          if (down <= impactMs) guard = pressGuard(guard, down, 'press');
+          if (down <= impactMs) guard = pressGuard(guard, down);
         }
         if (classifyIncomingHit({ ...guard, impactMs, windowMs: width }) === 'parry') parries++;
-        if (profile !== 'mash' && profile !== 'hold') guard = releaseGuard(guard, impactMs + 1);
+        if (profile !== 'mash' && profile !== 'hold') guard = releaseGuard(guard);
       }
       const rate = parries / eventsPerProfile;
       if (profile === 'mash') expect(rate).toBeLessThanOrEqual(0.1);
       if (profile === 'hold') expect(rate).toBe(0);
       if (profile === 'perfect' && tier === 'normal') expect(rate).toBeGreaterThanOrEqual(0.9);
-      return { profile, parries, rate };
-    });
-    return { tier, windowMs: width, rows };
-  });
-  const path = new URL('../../../docs/specs/chrono-blade/1.9.0/parry-mc.json', import.meta.url);
-  writeFileSync(path, JSON.stringify({ seed, eventsPerProfile, table }, null, 2) + '\n');
+    }
+  }
 });
