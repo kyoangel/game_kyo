@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  clampDdaStep, ddaMultipliers, fanChargeIsDue, fanIsDue, isTierUnlocked, minionAttackMultiplier, nextDdaStep, stepFanTimer, TIER_IDS, TIERS, vampiricHealAmount, type DdaOutcome,
+  clampDdaStep, ddaMultipliers, fanChargeIsDue, fanIsDue, isTierUnlocked, minionAttackMultiplier, nextDdaStep, stepFanTimer, TIER_IDS, TIERS, type DdaOutcome,
 } from './difficulty.ts';
 import {
   applyBossDamage, applyPadUpgrade, bossDifficulty, bossStaggerGain, calculateRunShards, combatStatsForLoop,
@@ -108,18 +108,18 @@ describe('Chrono Blade difficulty tiers', () => {
     expect(bossDifficulty(low, 'demon')).toMatchObject({ armorMult: 0, meleeDamageMult: 1.35, fireballSpeedMult: 1.2 });
   });
 
-  it.each(TIER_IDS)('enforces stagger sources and blessing ranks on %s', (tier) => {
+  it.each(TIER_IDS)('enforces stagger sources and Parry Mastery on %s', (tier) => {
     const required = tier === 'hard' || tier === 'demon';
     expect(TIERS[tier].parryRequired).toBe(required);
-    expect((['cleave', 'dash', 'lightning'] as const).map((hit) => bossStaggerGain(tier, hit, 3)))
+    expect((['cleave', 'dash', 'lightning'] as const).map((hit) => bossStaggerGain(tier, hit, true)))
       .toEqual(required ? [0, 0, 0] : [2, 3, 2]);
-    expect([0, 1, 2, 3].map((rank) => bossStaggerGain(tier, 'reflected-fireball', rank))).toEqual([50, 68, 78, 88]);
+    expect([false, true].map((mastery) => bossStaggerGain(tier, 'reflected-fireball', mastery))).toEqual([50, 78]);
   });
 
   it('stops Hard chip at both lines and consumes a separate stagger for each crossing', () => {
     const pristine = createBossState(1, 'hard');
-    const hit = (boss: typeof pristine, damage = 100_000) => applyBossDamage(boss, damage, 'cleave', 0, 'hard');
-    const reflect = (boss: typeof pristine) => applyBossDamage(boss, 100, 'reflected-fireball', 0, 'hard');
+    const hit = (boss: typeof pristine, damage = 100_000) => applyBossDamage(boss, damage, 'cleave', false, 'hard');
+    const reflect = (boss: typeof pristine) => applyBossDamage(boss, 100, 'reflected-fireball', false, 'hard');
     const sealed = hit(pristine);
     expect(pristine.hp).toBe(1440);
     expect(sealed).toMatchObject({ boss: { hp: 951 }, armorBlocked: true, defeated: false });
@@ -127,21 +127,21 @@ describe('Chrono Blade difficulty tiers', () => {
     const opened = reflect(reflect(sealed.boss).boss);
     expect(opened).toMatchObject({ newlyStaggered: true, damage: 0 });
     const crossing = hit(opened.boss);
-    expect(crossing.boss).toMatchObject({ hp: 519, nextLockLine: 1, lockArmed: false });
+    expect(crossing.boss).toMatchObject({ hp: 476, nextLockLine: 1, lockArmed: false });
     const sealedAgain = hit({ ...crossing.boss, staggerTimer: 0 });
     expect(sealedAgain).toMatchObject({ boss: { hp: 476 }, armorBlocked: true });
     const next = reflect(reflect(sealedAgain.boss).boss);
-    expect(hit(next.boss).boss).toMatchObject({ hp: 44, nextLockLine: 2 });
+    expect(hit(next.boss).boss).toMatchObject({ hp: 0, nextLockLine: 2 });
     expect(hit({ ...hit(next.boss).boss, staggerTimer: 0 }).defeated).toBe(true);
   });
 
   it('makes Demon immune outside the break but still tracks reflected hits', () => {
     const fresh = createBossState(1, 'demon');
-    expect(applyBossDamage(fresh, 10000, 'dash', 0, 'demon')).toMatchObject({ damage: 0, boss: { stagger: 0 } });
-    const first = applyBossDamage(fresh, 100, 'reflected-fireball', 0, 'demon');
-    const second = applyBossDamage(first.boss, 100, 'reflected-fireball', 0, 'demon');
+    expect(applyBossDamage(fresh, 10000, 'dash', false, 'demon')).toMatchObject({ damage: 0, boss: { stagger: 0 } });
+    const first = applyBossDamage(fresh, 100, 'reflected-fireball', false, 'demon');
+    const second = applyBossDamage(first.boss, 100, 'reflected-fireball', false, 'demon');
     expect(second).toMatchObject({ damage: 0, newlyStaggered: true, boss: { staggerTimer: 3 } });
-    expect(applyBossDamage(second.boss, 10000, 'dash', 0, 'demon').damage).toBe(Math.floor(fresh.maxHp * 0.3));
+    expect(applyBossDamage(second.boss, 10000, 'dash', false, 'demon').damage).toBe(fresh.maxHp);
   });
 
   it('requires a fan after 3.5 seconds of unstaggered time', () => {
@@ -198,19 +198,6 @@ describe('Chrono Blade difficulty tiers', () => {
     expect(applyPadUpgrade(run, save, 'forge')).toEqual({ ok: true, gain: 5 });
     expect(applyPadUpgrade(run, save, 'anvil')).toEqual({ ok: true, gain: 22 });
     expect(run).toMatchObject({ gold: 0, weaponTier: 1, armorTier: 1, maxHp: 134, hp: levelHp + 22 });
-  });
-
-  it.each([
-    ['easy', 1, 6, 5],
-    ['beginner', 1, 6, 5],
-    ['normal', 0.09, 1, 0],
-    ['hard', 0.075, 0, 0],
-    ['demon', 0.065, 0, 0],
-  ] as const)('scales and rounds %s vampiric kill and crit healing', (tier, multiplier, killHeal, critHeal) => {
-    expect(TIERS[tier].vampiricMult).toBe(multiplier);
-    expect(vampiricHealAmount(100, 6, tier)).toBe(killHeal);
-    expect(vampiricHealAmount(100, 5, tier)).toBe(critHeal);
-    expect(vampiricHealAmount(100, -1, tier)).toBe(0);
   });
 
   it.each([

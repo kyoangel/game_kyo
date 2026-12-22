@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import type { BiomeId, BlessingId } from './sim.ts';
+import type { BiomeId, SkillId } from './sim.ts';
 
 const INK = '#18102b';
 
@@ -838,33 +838,7 @@ function drawWorldPropsAndPads(scene: Phaser.Scene): void {
     ctx.stroke();
   });
 
-  // Chrono Shrine (Mid-run free blessing)
-  makeHdTex(scene, 'cb-shrine', 90, 90, (ctx) => {
-    const g = ctx.createRadialGradient(45, 45, 10, 45, 45, 44);
-    g.addColorStop(0, 'rgba(255,217,90,0.65)');
-    g.addColorStop(1, 'rgba(66,245,255,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(45, 45, 44, 0, Math.PI * 2);
-    ctx.fill();
-    celCircle(ctx, 45, 52, 26, '#3b2e5e', '#1e1638', '#7c6aa6', 2.8);
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 2.6;
-    ctx.fillStyle = '#ffd95a';
-    ctx.beginPath();
-    ctx.moveTo(45, 10);
-    ctx.lineTo(62, 42);
-    ctx.lineTo(45, 62);
-    ctx.lineTo(28, 42);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#42f5ff';
-    ctx.beginPath();
-    ctx.arc(45, 38, 7, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  });
+
 }
 
 function drawSeamlessBiomeGrounds(scene: Phaser.Scene): void {
@@ -939,8 +913,8 @@ function drawSeamlessBiomeGrounds(scene: Phaser.Scene): void {
 }
 
 function drawUiIconsAndLogo(scene: Phaser.Scene): void {
-  // 6 Custom HD Vector Blessing Medallions (ZERO Emoji!)
-  const blessDraw: Record<BlessingId, { ring: string; fn: (ctx: CanvasRenderingContext2D) => void }> = {
+  // Skill and boss preparation medallions.
+  const skillDraw: Record<SkillId | 'time-shield', { ring: string; fn: (ctx: CanvasRenderingContext2D) => void }> = {
     whirlwind: {
       ring: '#42f5ff',
       fn: (ctx) => {
@@ -956,7 +930,7 @@ function drawUiIconsAndLogo(scene: Phaser.Scene): void {
         ctx.stroke();
       },
     },
-    'thunder-dash': {
+    'thunder-iai': {
       ring: '#ffd95a',
       fn: (ctx) => {
         ctx.fillStyle = '#ffd95a';
@@ -974,7 +948,7 @@ function drawUiIconsAndLogo(scene: Phaser.Scene): void {
         ctx.stroke();
       },
     },
-    'fireball-parry': {
+    'parry-mastery': {
       ring: '#42f5ff',
       fn: (ctx) => {
         ctx.fillStyle = '#215185';
@@ -1002,39 +976,7 @@ function drawUiIconsAndLogo(scene: Phaser.Scene): void {
         ctx.fill();
       },
     },
-    'vampiric-edge': {
-      ring: '#ff3b5c',
-      fn: (ctx) => {
-        ctx.fillStyle = '#ff3b5c';
-        ctx.strokeStyle = INK;
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.moveTo(36, 56);
-        ctx.bezierCurveTo(14, 42, 14, 22, 26, 20);
-        ctx.bezierCurveTo(32, 19, 36, 25, 36, 27);
-        ctx.bezierCurveTo(36, 25, 40, 19, 46, 20);
-        ctx.bezierCurveTo(58, 22, 58, 42, 36, 56);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      },
-    },
-    'twin-echo': {
-      ring: '#c45cff',
-      fn: (ctx) => {
-        ctx.strokeStyle = '#c45cff';
-        ctx.lineWidth = 5;
-        ctx.beginPath();
-        ctx.arc(30, 36, 18, -1.0, 1.0);
-        ctx.stroke();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.arc(40, 36, 18, -1.0, 1.0);
-        ctx.stroke();
-      },
-    },
-    'chrono-freeze': {
+    'time-shield': {
       ring: '#38bdf8',
       fn: (ctx) => {
         ctx.strokeStyle = '#42f5ff';
@@ -1051,9 +993,9 @@ function drawUiIconsAndLogo(scene: Phaser.Scene): void {
     },
   };
 
-  (Object.keys(blessDraw) as BlessingId[]).forEach((id) => {
-    const b = blessDraw[id];
-    makeHdTex(scene, `cb-bless-${id}`, 72, 72, (ctx) => {
+  (Object.keys(skillDraw) as (SkillId | 'time-shield')[]).forEach((id) => {
+    const b = skillDraw[id];
+    makeHdTex(scene, `cb-skill-${id}`, 72, 72, (ctx) => {
       celCircle(ctx, 36, 36, 32, '#241842', '#140c29', undefined, 3);
       ctx.strokeStyle = b.ring;
       ctx.lineWidth = 3;

@@ -8,13 +8,11 @@ import {
 export type BiomeId = 'meadow' | 'tundra' | 'caldera';
 export type EnemyKind = 'slime' | 'goblin' | 'knight';
 export type WeaponId = 'sunblade' | 'twin-daggers' | 'crimson-greatsword';
-export type BlessingId =
-  | 'whirlwind'
-  | 'thunder-dash'
-  | 'fireball-parry'
-  | 'vampiric-edge'
-  | 'twin-echo'
-  | 'chrono-freeze';
+export type SkillId = 'whirlwind' | 'parry-mastery' | 'thunder-iai';
+// Legacy root-level browser tests import the old draft shape. Gameplay never reads this empty view.
+export type BlessingId = 'whirlwind' | 'thunder-dash' | 'twin-echo';
+export const BLESSING_IDS: readonly BlessingId[] = [];
+export const MAX_BLESSING_RANK = 1;
 export type UpgradeKey = 'hourglass' | 'whetstone' | 'vitality' | 'greed' | 'swiftness';
 export type BossPrep = 'parryFocus' | 'swiftStep' | 'timeShield';
 
@@ -70,29 +68,48 @@ export const WEAPONS: readonly WeaponSpec[] = [
   },
 ];
 
-export const BLESSING_IDS: readonly BlessingId[] = [
-  'whirlwind',
-  'thunder-dash',
-  'fireball-parry',
-  'vampiric-edge',
-  'twin-echo',
-  'chrono-freeze',
-];
-
-export const MAX_BLESSING_RANK = 3;
-const BLESSING_LEVELS = [2, 3, 5, 7, 9];
-const BLESSING_EFFECTS = {
-  whirlwind: [{ rangeBonus: 28 }, { rangeBonus: 38 }, { rangeBonus: 48 }],
-  'thunder-dash': [
-    { bolts: 3, cooldownReduction: 20 }, { bolts: 3, cooldownReduction: 25 }, { bolts: 3, cooldownReduction: 30 },
-  ],
-  'fireball-parry': [{ stagger: 68, windowMs: 30 }, { stagger: 78, windowMs: 55 }, { stagger: 88, windowMs: 80 }],
-  'vampiric-edge': [{ killHeal: 6, critHeal: 4 }, { killHeal: 8, critHeal: 5 }, { killHeal: 10, critHeal: 6 }],
-  'twin-echo': [{ damage: 55 }, { damage: 65 }, { damage: 75 }],
-  'chrono-freeze': [
-    { slow: 35, duration: 1.6, seconds: 2 }, { slow: 35, duration: 2, seconds: 3 }, { slow: 35, duration: 2.4, seconds: 4 },
-  ],
+export const MINI_BOSSES = [
+  { skill: 'whirlwind', kind: 'slime', quotaShare: 0.14, hpMult: 10, color: 0x5ef096 },
+  { skill: 'parry-mastery', kind: 'goblin', quotaShare: 0.38, hpMult: 7, color: 0x42f5ff },
+  { skill: 'thunder-iai', kind: 'knight', quotaShare: 0.65, hpMult: 6, color: 0xffd95a },
+] as const satisfies readonly { skill: SkillId; kind: EnemyKind; quotaShare: number; hpMult: number; color: number }[];
+export type MiniBossSpec = typeof MINI_BOSSES[number];
+export const SKILL_EFFECTS = {
+  whirlwind: { rangeBonus: 38 },
+  'thunder-iai': { bolts: 3, attackMultiplier: 1.2 },
+  'parry-mastery': { windowMs: 55, stagger: 78 },
 } as const;
+export const MINI_BOSS_TIME_BONUS = 6;
+export const HERO_BASE_SPEED = 235;
+export const HERO_LEVEL_SPEED = 7;
+export const HERO_LEVEL_SPEED_CAP = 56;
+export const ENEMY_MOVE_SPEED: Readonly<Record<EnemyKind, number>> = { slime: 170, goblin: 145, knight: 95 };
+export const CONTACT_RADIUS = 34;
+export const CONTACT_DAMAGE_MULT = 0.35;
+export const CONTACT_IFRAME_MS = 1000;
+export const CONTACT_STRIKE_GRACE_MS = 600;
+
+export function minionContactDamage({
+  distance, atk, iaiActive, invulnTimer, contactInvulnerable, stunTimer, lungeTimer, strikeSpent, strikeGrace,
+}: {
+  distance: number; atk: number; iaiActive: boolean; invulnTimer: number; contactInvulnerable: boolean;
+  stunTimer: number; lungeTimer: number; strikeSpent: boolean; strikeGrace: boolean;
+}): number {
+  if (distance > CONTACT_RADIUS || iaiActive || invulnTimer > 0 || contactInvulnerable
+    || stunTimer > 0 || (lungeTimer > 0 && !strikeSpent) || strikeGrace) return 0;
+  return Math.round(atk * CONTACT_DAMAGE_MULT);
+}
+
+export function nextMiniBoss(quota: number, kills: number, spawned: number, hasLivingMiniBoss: boolean): MiniBossSpec | undefined {
+  const candidate = MINI_BOSSES[spawned];
+  return quota > 0 && !hasLivingMiniBoss && candidate && kills >= Math.ceil(quota * candidate.quotaShare) ? candidate : undefined;
+}
+
+export function grantSkill(run: RunState, skill: SkillId): boolean {
+  if (run.skills.includes(skill)) return false;
+  run.skills.push(skill);
+  return true;
+}
 
 export const UPGRADE_KEYS: readonly UpgradeKey[] = ['hourglass', 'whetstone', 'vitality', 'greed', 'swiftness'];
 export const UPGRADE_COSTS: readonly number[] = [40, 75, 120, 180, 260];
@@ -156,6 +173,7 @@ const TIME_SURPLUS_FIREBALL_SPEED_CAP = 0.35;
 const BOSS_COOLDOWN_MIN = 0.55;
 const BOSS_COOLDOWN_MAX = 1.4;
 export const BOSS_STAGGER_DAMAGE_CAP = 0.30;
+export const BOSS_STUNNED_DAMAGE_FLOOR = 0.25;
 const BOSS_STAGGER_DAMAGE_MULT = 2;
 const BOSS_STAGGER_BY_HIT = { cleave: 2, dash: 3, lightning: 2, 'reflected-fireball': 50, 'parried-strike': 40 } as const;
 export type BossHitSource = keyof typeof BOSS_STAGGER_BY_HIT;
@@ -211,6 +229,7 @@ export interface RunSummary {
   blocks: number;
   chronoBreaks: number;
   perfectRate: number;
+  skills: SkillId[];
   armorBreaks: number;
   longestNoHitSeconds: number;
   bossDmgPct: number;
@@ -224,7 +243,7 @@ export interface RunSummary {
 export interface RunState {
   tier: TierId;
   step: number;
-  phase: 'overworld' | 'blessing' | 'bossPrep' | 'boss' | 'victory' | 'defeat';
+  phase: 'overworld' | 'bossPrep' | 'boss' | 'victory' | 'defeat';
   bossPrep: BossPrep | null;
   loop: number;
   biome: BiomeId;
@@ -239,9 +258,11 @@ export interface RunState {
   armorTier: number;
   fever: number;
   feverTimer: number;
-  blessings: Partial<Record<BlessingId, number>>;
+  skills: SkillId[];
+  readonly blessings: Partial<Record<BlessingId, number>>;
   stats: {
     kills: number;
+    contactDamage: number;
     parries: number;
     perfectParries: number;
     iais: number;
@@ -451,8 +472,9 @@ export function createRunState(save: MetaSave): RunState {
     armorTier: 0,
     fever: 0,
     feverTimer: 0,
+    skills: [],
     blessings: {},
-    stats: { kills: 0, parries: 0, perfectParries: 0, iais: 0, counterWindows: 0, counterConsumed: 0, bossStuns: 0, shockwaves: 0, blocks: 0, chronoBreaks: 0, parryableHitsTaken: 0, armorBreaks: 0, longestNoHitSeconds: 0, lastDamageAt: 0, maxCombo: 0, bossDmgPct: 0 },
+    stats: { kills: 0, contactDamage: 0, parries: 0, perfectParries: 0, iais: 0, counterWindows: 0, counterConsumed: 0, bossStuns: 0, shockwaves: 0, blocks: 0, chronoBreaks: 0, parryableHitsTaken: 0, armorBreaks: 0, longestNoHitSeconds: 0, lastDamageAt: 0, maxCombo: 0, bossDmgPct: 0 },
   };
 }
 
@@ -497,8 +519,8 @@ export function computeHeroStats(run: RunState, save: MetaSave): ComputedHeroSta
 
   const prepSpeed = run.phase === 'boss' && run.bossPrep === 'swiftStep' ? 1 + BOSS_PREP_SPEED_BONUS / 100 : 1;
   const speedMult = (1 + save.upgrades.swiftness * 0.08) * weapon.moveSpeedMult * (feverOn ? 1.35 : 1) * prepSpeed;
-  const thunderDash = blessingEffect('thunder-dash', run.blessings['thunder-dash']);
-  const dashCdMult = (1 - save.upgrades.swiftness * 0.08) * (1 - (thunderDash?.cooldownReduction ?? 0) / 100);
+  const levelSpeed = Math.min(HERO_LEVEL_SPEED_CAP, Math.max(0, run.level - 1) * HERO_LEVEL_SPEED);
+  const dashCdMult = 1 - save.upgrades.swiftness * 0.08;
   const cleaveRange = Math.round(weapon.cleaveRange * (feverOn ? 1.4 : 1));
   const swingInterval = Math.max(0.14, weapon.swingInterval * (feverOn ? 0.76 : 1));
 
@@ -506,7 +528,7 @@ export function computeHeroStats(run: RunState, save: MetaSave): ComputedHeroSta
     atk,
     maxHp,
     dmgReduction,
-    moveSpeed: Math.round(280 * speedMult),
+    moveSpeed: Math.round((HERO_BASE_SPEED + levelSpeed) * speedMult),
     cleaveRange,
     cleaveArcDeg: weapon.cleaveArcDeg,
     swingInterval,
@@ -592,14 +614,11 @@ export function grantXpAndGold(
   save: MetaSave,
   xpRaw: number,
   goldRaw: number,
-): { levelsGained: number; draftLevels: number[]; timeBonus: number } {
+): { levelsGained: number } {
   const stats = computeHeroStats(run, save);
   run.gold += Math.round(goldRaw * stats.goldMult);
   run.xp += xpRaw;
   let levelsGained = 0;
-  const draftLevels: number[] = [];
-  const freezeSeconds = blessingEffect('chrono-freeze', run.blessings['chrono-freeze'])?.seconds ?? 0;
-  let timeBonus = 0;
   while (run.xp >= run.xpNext) {
     run.xp -= run.xpNext;
     run.level += 1;
@@ -608,37 +627,8 @@ export function grantXpAndGold(
     const nextStats = computeHeroStats(run, save);
     run.maxHp = nextStats.maxHp;
     run.hp = Math.min(run.maxHp, run.hp + Math.round(run.maxHp * TIERS[run.tier].levelUpHealPct / 100));
-    if (BLESSING_LEVELS.includes(run.level)) draftLevels.push(run.level);
-    if (freezeSeconds > 0) {
-      addRunTime(run, freezeSeconds);
-      timeBonus += freezeSeconds;
-    }
   }
-  return { levelsGained, draftLevels, timeBonus };
-}
-
-export function blessingEffect<Id extends BlessingId>(
-  id: Id,
-  rank = 0,
-): (typeof BLESSING_EFFECTS)[Id][number] | undefined {
-  return BLESSING_EFFECTS[id][rank - 1];
-}
-
-export function rankUpBlessing(run: RunState, id: BlessingId): boolean {
-  const rank = run.blessings[id] ?? 0;
-  if (rank >= MAX_BLESSING_RANK) return false;
-  run.blessings[id] = rank + 1;
-  return true;
-}
-
-export function rollBlessingChoices(run: RunState, rng: () => number = Math.random): BlessingId[] {
-  const source = BLESSING_IDS.filter((id) => (run.blessings[id] ?? 0) < MAX_BLESSING_RANK);
-  const out: BlessingId[] = [];
-  while (out.length < 3 && source.length > 0) {
-    const idx = Math.floor(rng() * source.length);
-    out.push(source.splice(idx, 1)[0]!);
-  }
-  return out;
+  return { levelsGained };
 }
 
 export function combatStatsForLoop(
@@ -737,8 +727,8 @@ export function dashSlashHits(dx: number, dy: number, range: number = DASH_SLASH
   return Math.hypot(dx, dy) <= range + targetRadius;
 }
 
-export function parryWindowMs(tier: TierId, masteryRank = 0, prep: BossPrep | null = null): number {
-  return PARRY_WINDOWS_MS[tier] + (blessingEffect('fireball-parry', masteryRank)?.windowMs ?? 0)
+export function parryWindowMs(tier: TierId, masteryOwned = false, prep: BossPrep | null = null): number {
+  return PARRY_WINDOWS_MS[tier] + (masteryOwned ? SKILL_EFFECTS['parry-mastery'].windowMs : 0)
     + (prep === 'parryFocus' ? PARRY_FOCUS_MS : 0);
 }
 
@@ -820,9 +810,9 @@ export function minionStrikeConnects(
   return lungeTimer > 0 && stunTimer <= 0 && !strikeSpent && distance <= MINION_STRIKE_RADIUS;
 }
 
-export function bossStaggerGain(tier: TierId, hit: BossHitSource, parryRank = 0): number {
+export function bossStaggerGain(tier: TierId, hit: BossHitSource, masteryOwned = false): number {
   if (hit === 'reflected-fireball') {
-    return Math.max(BOSS_STAGGER_BY_HIT[hit], blessingEffect('fireball-parry', parryRank)?.stagger ?? 0);
+    return masteryOwned ? SKILL_EFFECTS['parry-mastery'].stagger : BOSS_STAGGER_BY_HIT[hit];
   }
   return TIERS[tier].parryRequired && hit !== 'parried-strike' ? 0 : BOSS_STAGGER_BY_HIT[hit];
 }
@@ -831,16 +821,26 @@ export function applyBossDamage(
   current: BossState,
   dmg: number,
   hit: BossHitSource,
-  parryRank = 0,
+  masteryOwned = false,
   tier = DEFAULT_TIER,
 ) {
   const boss = { ...current };
   const staggered = boss.staggerTimer > 0;
-  const damageMult = staggered ? BOSS_STAGGER_DAMAGE_MULT : TIERS[tier].armorMult;
-  const damageBudget = staggered
+  const armorMult = TIERS[tier].armorMult;
+  const stunned = staggered || boss.parryStunTimer > 0;
+  const floorMult = stunned ? Math.max(BOSS_STUNNED_DAMAGE_FLOOR, armorMult) : armorMult;
+  const budget = staggered
     ? Math.max(0, Math.floor(boss.maxHp * BOSS_STAGGER_DAMAGE_CAP) - boss.staggerDamageTaken)
-    : boss.hp;
-  const requestedDamage = Math.min(boss.hp, damageBudget, damageMult > 0 && dmg > 0 ? Math.max(1, Math.round(dmg * damageMult)) : 0);
+    : 0;
+  const raw = Math.max(0, dmg);
+  const doubledDamage = Math.min(budget, Math.round(raw * BOSS_STAGGER_DAMAGE_MULT));
+  const scaledDamage = raw * floorMult;
+  const floorDamage = scaledDamage > 0
+    ? Math.max(1, stunned ? Math.ceil(scaledDamage) : Math.round(scaledDamage))
+    : 0;
+  const remainingRaw = Math.max(0, raw - doubledDamage / BOSS_STAGGER_DAMAGE_MULT);
+  const requestedDamage = Math.min(boss.hp,
+    Math.max(floorDamage, doubledDamage + Math.round(remainingRaw * floorMult)));
 
   const lines = TIERS[tier].lockLines;
   let targetHp = boss.hp - requestedDamage;
@@ -856,10 +856,10 @@ export function applyBossDamage(
   }
   const damage = boss.hp - targetHp;
   boss.hp = targetHp;
-  if (staggered) boss.staggerDamageTaken += damage;
+  if (staggered) boss.staggerDamageTaken += Math.min(damage, doubledDamage);
   let newlyStaggered = false;
   if (!staggered && boss.hp > 0) {
-    boss.stagger = Math.min(100, boss.stagger + bossStaggerGain(tier, hit, parryRank));
+    boss.stagger = Math.min(100, boss.stagger + bossStaggerGain(tier, hit, masteryOwned));
     if (boss.stagger >= 100) {
       boss.stagger = 0;
       boss.staggerTimer = 3.0;
@@ -914,6 +914,7 @@ export function summarizeRun(
     blocks: run.stats.blocks,
     chronoBreaks: run.stats.chronoBreaks,
     perfectRate: perfectRate(run.stats),
+    skills: [...run.skills],
     armorBreaks: run.stats.armorBreaks,
     longestNoHitSeconds: longestNoHitSeconds(run.stats, activeSeconds),
     bossDmgPct: run.stats.bossDmgPct,

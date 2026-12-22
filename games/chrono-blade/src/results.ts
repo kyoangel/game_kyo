@@ -68,10 +68,13 @@ export function chronoBladeResults(scene: Phaser.Scene, ctx: ResultsContext): vo
     addLine('cb-results-parry', 21, parry, '#8fe9ff', '17px');
     addLine('cb-results-skill', 43, formatSkillLine(kit.t('resultsSkill'), summary), '#cbd5e1', '18px');
     addLine('cb-results-counter', 65, formatCounterLine(kit.t('resultsCounter'), summary), '#ffd95a', '16px');
+    const skills = (summary.skills ?? []).map(skill => kit.t(`skill.${skill}.name`));
+    const skillLabel = skills.length > 0 ? kit.t('ownedSkills').replace('{skills}', skills.join(' · ')) : kit.t('noOwnedSkills');
+    addLine('cb-results-owned-skills', 85, skillLabel, '#8fe9ff', '16px');
     const progress = lossProgress(summary);
     if (progress) {
-      addLine('cb-results-progress', 91, kit.t(progress.key).replace('{n}', String(progress.value)), '#ffffff');
-      if (progress.nearMissKey) addLine('cb-results-near-miss', 117, kit.t(progress.nearMissKey), '#ffd95a');
+      addLine('cb-results-progress', 105, kit.t(progress.key).replace('{n}', String(progress.value)), '#ffffff', '17px');
+      if (progress.nearMissKey) addLine('cb-results-near-miss', 124, kit.t(progress.nearMissKey), '#ffd95a', '16px');
     }
   }
 
@@ -96,11 +99,11 @@ export function chronoBladeResults(scene: Phaser.Scene, ctx: ResultsContext): vo
   const arm = (): void => {
     if (!alive || !delayElapsed || !saved || armed) return;
     armed = true;
-    addFantasyButton(scene, cx - 126, cy + 162, kit.t('campBtn'), {
+    addFantasyButton(scene, cx - 126, cy + 185, kit.t('campBtn'), {
       width: 214, height: 54, fill: 0x3b2868, shade: 0x1e1338, border: 0x42f5ff, fontSize: 20, depth: 12,
       onClick: () => navigate(true),
     });
-    addFantasyButton(scene, cx + 126, cy + 162, kit.t(won ? 'nextLoop' : 'playAgain'), {
+    addFantasyButton(scene, cx + 126, cy + 185, kit.t(won ? 'nextLoop' : 'playAgain'), {
       width: 230, height: 54, fill: 0xf08c18, shade: 0x995312, border: 0xffd95a, fontSize: 20, depth: 12,
       onClick: () => navigate(),
     }).setName('cb-results-primary');
@@ -118,13 +121,13 @@ export function chronoBladeResults(scene: Phaser.Scene, ctx: ResultsContext): vo
         const label = kit.t('resultsNextUnlock')
           .replace('{name}', kit.t(next.nameKey))
           .replace('{shards}', String(next.shardsToGo));
-        addLine('cb-results-next-unlock', 121, label, '#ffd95a', '18px');
+        addLine('cb-results-next-unlock', 144, label, '#ffd95a', '16px');
       }
       saved = true;
       arm();
     }, () => {
       if (!alive) return;
-      addLine('cb-results-save-error', 121, kit.t('resultsSaveError'), '#ff899b', '18px');
+      addLine('cb-results-save-error', 144, kit.t('resultsSaveError'), '#ff899b', '16px');
       // A lost reward is better than a stuck screen: let the player move on.
       saved = true;
       arm();

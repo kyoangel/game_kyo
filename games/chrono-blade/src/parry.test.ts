@@ -74,14 +74,13 @@ describe('Chrono Blade timed defense', () => {
   it('scales windows by tier and adds mastery and parry focus independently', () => {
     expect(Object.keys(PARRY_WINDOWS_MS)).toEqual(['easy', 'beginner', 'normal', 'hard', 'demon']);
     expect(Object.values(PARRY_WINDOWS_MS)).toEqual([260, 220, 160, 120, 90]);
-    expect([0, 1, 2, 3].map((rank) => parryWindowMs('demon', rank, 'parryFocus')))
-      .toEqual([150, 180, 205, 230]);
-    expect(parryWindowMs('normal', 1, 'swiftStep')).toBe(190);
+    expect([false, true].map((mastery) => parryWindowMs('demon', mastery, 'parryFocus'))).toEqual([150, 205]);
+    expect(parryWindowMs('normal', true, 'swiftStep')).toBe(215);
   });
 
   it('accounts for boss parries, the chain gap, slowdown, and the competence rate', () => {
     const boss = createBossState(1, 'hard');
-    expect(applyBossDamage(boss, 0, 'parried-strike', 0, 'hard')).toMatchObject({
+    expect(applyBossDamage(boss, 0, 'parried-strike', false, 'hard')).toMatchObject({
       damage: 0, boss: { stagger: 40, hp: boss.maxHp },
     });
     expect(chronoBreakChainTarget('easy')).toBe(2);
@@ -105,7 +104,7 @@ describe('Chrono Blade timed defense', () => {
   it('provides all new keys in English and Traditional Chinese', () => {
     const keys = ['guard', 'guardHint', 'guardHintTouch', 'guardBlock', 'guardTooEarly',
       'guardTooLate', 'chronoBreak', 'wavePeak', 'peakReward', 'resultsParry', 'counterLabel', 'counterHint', 'bossStunHint', 'stunLabel', 'perfectParryLabel', 'resultsCounter',
-      'blessing.fireball-parry.name', 'blessing.fireball-parry.desc', 'bossPrep.parryFocus.desc'];
+      'skill.parry-mastery.name', 'skill.parry-mastery.effect', 'bossPrep.parryFocus.desc'];
     for (const key of keys) {
       expect(strings.en?.[key]?.trim(), key).toBeTruthy();
       expect(strings['zh-TW']?.[key]?.trim(), key).toBeTruthy();

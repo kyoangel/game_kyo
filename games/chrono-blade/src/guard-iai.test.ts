@@ -3,11 +3,12 @@ import { PlayScene } from './PlayScene.ts';
 import manifest from '../game.json';
 import {
   bossStunAltitude, classifyIncomingHit, computeCleaveDamage, computeHeroStats, createBossState,
-  createRunState, DASH_SLASH_RADIUS, FULL_CIRCLE_RADIANS, defaultMeta, guardDamage, initialGuard, minionStrikeConnects, pressGuard,
-  releaseGuard, releaseTechnique, strikeTimingMs, summarizeRun,
+  createRunState, defaultMeta, guardDamage, initialGuard, minionStrikeConnects, pressGuard,
+  releaseGuard, releaseTechnique, strikeTimingMs, summarizeRun, MINI_BOSSES, MAX_LIVE_ENEMIES,
   WEAPONS, dashSlashHits,
 } from './sim.ts';
 import { strings } from './strings.ts';
+import { drawFantasyPanel } from './ui.ts';
 
 vi.mock('phaser', () => ({
   default: {
@@ -22,7 +23,7 @@ vi.mock('phaser', () => ({
   },
 }));
 vi.mock('@gf/game-kit', () => ({}));
-vi.mock('./ui.ts', () => ({ drawFantasyPanel: () => ({ destroy() {} }) }));
+vi.mock('./ui.ts', () => ({ drawFantasyPanel: vi.fn(() => ({ destroy() {} })) }));
 
 function bossScene(leapTimer: number) {
   const scene = new PlayScene();
@@ -48,15 +49,18 @@ function bossScene(leapTimer: number) {
     invulnTimer: number;
     bossAiTimer: number;
     bossAiState: string;
-    pendingBlessingPicks: number;
-    openBlessingDraft(): void;
-    applyBlessing(id: 'whirlwind'): void;
     updateOverworld(dt: number): void;
     updateMinionProjectiles(dt: number): void;
     updateBossArena(dt: number): void;
+    updateMiniBoss(): void;
+    updateOrbs(dt: number): void;
+    buildOverworld(): void;
+    dropRelic(spec: typeof MINI_BOSSES[number], x: number, y: number): void;
+    celebrateRelic(spec: typeof MINI_BOSSES[number]): void;
+    killEnemy(enemy: object, isDash: boolean): void;
     fireBossFan(count: number): void;
     tryAutoCleave(): void;
-    executeCleave(direction: number, dash: boolean, echo?: boolean, counter?: boolean, iai?: boolean): void;
+    executeCleave(direction: number, dash: boolean, counter?: boolean, iai?: boolean): void;
     strikeLightning(x: number, y: number, damage: number): void;
     updateGuardVisuals(): void;
     resolveIncomingHit(source: { kind: 'slam' }, damage: number): string;
@@ -65,19 +69,21 @@ function bossScene(leapTimer: number) {
   return { scene, combat, run, boss, setY, cleave, damageHero };
 }
 
-function openDraft(scene: PlayScene, combat: ReturnType<typeof bossScene>['combat']): void {
-  const element = {
-    setScrollFactor: () => element, setDepth: () => element, setOrigin: () => element,
-    setScale: () => element, setInteractive: () => element, setData() {}, on() {}, destroy() {},
-  };
-  Object.assign(scene, {
-    add: { rectangle: () => element, text: () => element, image: () => element, zone: () => element },
-  });
-  combat.pendingBlessingPicks = 1;
-  combat.openBlessingDraft();
-}
-
 describe('1.12.0 tap and hold', () => {
+  it('does not spend a greatsword auto-swing outside its actual boss reach', () => {
+    const { scene, combat, cleave } = bossScene(0.5);
+    combat.bossAiState = 'stalk';
+    Object.assign(scene, {
+      meta: { ...defaultMeta(), equippedWeapon: 'crimson-greatsword' },
+      bossX: 853, bossY: 420,
+    });
+    combat.tryAutoCleave();
+    expect(cleave).not.toHaveBeenCalled();
+    Object.assign(scene, { bossX: 850 });
+    combat.tryAutoCleave();
+    expect(cleave).toHaveBeenCalledTimes(1);
+  });
+
   it('starts a fixed cooldown without dashing and can parry after a quick release', () => {
     const { scene, combat, cleave } = bossScene(0.1);
     Object.assign(scene, { meta: { ...defaultMeta(), upgrades: { ...defaultMeta().upgrades, swiftness: 5 } } });
@@ -112,7 +118,7 @@ describe('1.12.0 tap and hold', () => {
     hold.scene.guardUp();
     expect(hold.scene.parryDebug?.dashCooldownMs).toBe(3000);
     expect(hold.scene.parryDebug?.cooldownType).toBe('hold');
-    expect(hold.cleave).toHaveBeenCalledWith(expect.any(Number), true, false, false, false);
+    expect(hold.cleave).toHaveBeenCalledWith(expect.any(Number), true, false, false);
   });
 
   it('strikes a boss behind the player with the visible 200 px circle', () => {
@@ -135,7 +141,7 @@ describe('1.12.0 tap and hold', () => {
     scene.guardDown();
     combat.worldTime = 0.2;
     scene.guardUp();
-    expect(cleave).toHaveBeenCalledWith(expect.any(Number), true, false, false, true);
+    expect(cleave).toHaveBeenCalledWith(expect.any(Number), true, false, true);
     const { subtleFlash, fx } = scene as unknown as { subtleFlash: ReturnType<typeof vi.fn>; fx: { burst: ReturnType<typeof vi.fn> } };
     expect(subtleFlash).toHaveBeenCalled();
     expect(fx.burst).toHaveBeenCalled();
@@ -191,6 +197,158 @@ describe('1.12.0 tap and hold', () => {
     expect(run.stats.iais).toBe(3);
     expect(run.stats.bossStuns).toBe(1);
     expect(boss.parryStunMeter).toBe(0);
+  });
+});
+
+describe('1.13.0 overworld combat', () => {
+  it.each(['overworld', 'boss'] as const)('uses the level-up coordinates in %s space', (phase) => {
+    const { scene, combat, run } = bossScene(0.5);
+    run.phase = phase;
+    const popFloatingText = vi.fn();
+    Object.assign(scene, {
+      popFloatingText,
+      orbs: [{ kind: 'xp', x: 640, y: 420, vx: 0, vy: 0, age: 0, value: 24, sprite: { setPosition: vi.fn(), destroy: vi.fn() } }],
+    });
+    combat.updateOrbs(0.01);
+    expect(run.level).toBe(2);
+    expect(popFloatingText).toHaveBeenCalledWith(640, 364, 'levelUp', '#ffd95a', 28, phase === 'boss');
+  });
+
+  it('renders all sixteen perimeter trees using the current biome texture', () => {
+    const { scene, combat, run } = bossScene(0.5);
+    run.biome = 'tundra';
+    const display = {
+      setDepth: vi.fn().mockReturnThis(), setOrigin: vi.fn().mockReturnThis(),
+      setScale: vi.fn().mockReturnThis(), add: vi.fn(),
+    };
+    const image = vi.fn((_x: number, _y: number, _texture: string) => display);
+    const road = { lineStyle: vi.fn(), lineBetween: vi.fn(), fillStyle: vi.fn(), fillEllipse: vi.fn() };
+    Object.assign(scene, {
+      add: { container: () => display, tileSprite: () => display, graphics: () => road, image, text: () => display },
+      tweens: { add: vi.fn() }, refreshPadLabels: vi.fn(), spawnEnemy: vi.fn(), spawnProp: vi.fn(),
+    });
+    combat.buildOverworld();
+    const trees = image.mock.calls.filter(([, , texture]) => texture === 'cb-tree-tundra');
+    expect(trees).toHaveLength(16);
+    expect(trees).toContainEqual([180, 220, 'cb-tree-tundra']);
+    expect(trees).toContainEqual([1820, 240, 'cb-tree-tundra']);
+  });
+
+  it.each([[1000, 210], [1000, 131], [1025, 175], [1960, 1370]])(
+    'keeps a relic dropped at (%s, %s) outside the sealed gate and within reach',
+    (x, y) => {
+      const { scene, combat, run } = bossScene(0.5);
+      run.phase = 'overworld';
+      const pillar = {
+        fillStyle: vi.fn().mockReturnThis(), fillRect: vi.fn(),
+        lineStyle: vi.fn().mockReturnThis(), strokeEllipse: vi.fn(),
+      };
+      const container = vi.fn((_x: number, _y: number) => ({ setDepth: vi.fn() }));
+      Object.assign(scene, {
+        add: { graphics: () => pillar, image: () => ({ setDisplaySize: vi.fn() }), container },
+        tweens: { add: vi.fn() }, createWaveMarker: vi.fn(),
+      });
+      combat.dropRelic(MINI_BOSSES[0], x, y);
+      const relic = scene.parryDebug!.relics[0]!;
+      expect(Math.hypot(relic.x - 1000, relic.y - 210)).toBeGreaterThanOrEqual(122);
+      expect(relic.x).toBeGreaterThanOrEqual(70);
+      expect(relic.x).toBeLessThanOrEqual(1930);
+      expect(relic.y).toBeGreaterThanOrEqual(130);
+      expect(relic.y).toBeLessThanOrEqual(1330);
+      expect(container).toHaveBeenCalledWith(relic.x, relic.y, expect.any(Array));
+    },
+  );
+
+  it('places the ceremony above the hero and below the HUD', () => {
+    const { scene, combat, run } = bossScene(0.5);
+    run.phase = 'overworld';
+    const card = {
+      setScrollFactor: vi.fn().mockReturnThis(), setDepth: vi.fn().mockReturnThis(),
+      setName: vi.fn().mockReturnThis(), add: vi.fn(),
+    };
+    const container = vi.fn((_x: number, _y: number) => card);
+    Object.assign(scene, {
+      add: { container, image: () => ({ setDisplaySize: vi.fn() }), text: vi.fn() },
+      time: { delayedCall: vi.fn() },
+    });
+    combat.celebrateRelic(MINI_BOSSES[0]);
+    const y = container.mock.calls[0]![1];
+    const cardHeight = vi.mocked(drawFantasyPanel).mock.calls.at(-1)![4];
+    expect(y).toBeCloseTo(720 * 0.22, 0);
+    expect(y - cardHeight / 2).toBeGreaterThanOrEqual(108);
+  });
+
+  it('only exposes relic positions while exploring the overworld', () => {
+    const { scene, run } = bossScene(0.5);
+    Object.assign(scene, { relics: [{ spec: MINI_BOSSES[0], x: 620, y: 420 }] });
+    expect(scene.parryDebug?.relics).toEqual([]);
+    run.phase = 'bossPrep';
+    expect(scene.parryDebug?.relics).toEqual([]);
+    run.phase = 'overworld';
+    expect(scene.parryDebug?.relics).toEqual([{ skill: 'whirlwind', x: 620, y: 420 }]);
+  });
+
+  it('takes contact damage while guarding and keeps its invulnerability separate from strikes', () => {
+    const { scene, combat, run } = bossScene(0.5);
+    run.phase = 'overworld';
+    const enemy = {
+      kind: 'slime', alive: true, x: 640, y: 420, vx: 0, vy: 0, aiTimer: 2,
+      stunTimer: 0, lungeTimer: 0, telegraphTimer: 0, strikeSpent: false, strikeGraceUntilMs: 0,
+      telegraphLine: { clear: vi.fn() }, container: { setPosition: vi.fn() },
+    };
+    const actualDamage = (PlayScene.prototype as unknown as { damageHero(raw: number, result: string): boolean }).damageHero;
+    Object.assign(scene, { enemies: [enemy], damageHero: actualDamage, updateWaves: vi.fn(), fx: { shake: vi.fn() } });
+    scene.guardDown();
+    combat.worldTime = 0.25;
+    combat.updateOverworld(0.01);
+    expect(run.hp).toBe(98);
+    expect(scene.parryDebug?.contactDamage).toBe(2);
+    expect(run.stats.blocks).toBe(0);
+    expect(combat.invulnTimer).toBe(0);
+    combat.worldTime = 1.3;
+    combat.updateOverworld(0.01);
+    expect(run.hp).toBe(96);
+    enemy.lungeTimer = 0.2;
+    combat.updateOverworld(0.01);
+    expect(run.hp).toBe(92);
+    expect(run.stats.blocks).toBe(1);
+    expect(enemy.strikeGraceUntilMs).toBe(1900);
+  });
+
+  it('spawns beyond the live cap and lets a relic be collected with the next mini-boss alive', () => {
+    const { scene, combat, run } = bossScene(0.5);
+    run.phase = 'overworld';
+    run.stats.kills = 10;
+    const marker = { destroy: vi.fn(), setVisible: vi.fn() };
+    const enemy = {
+      kind: 'slime', x: 620, y: 420, alive: true, miniBoss: MINI_BOSSES[0],
+      container: { destroy: vi.fn() }, telegraphLine: { destroy: vi.fn() }, gold: 8, xp: 10,
+    };
+    const chief = { ...enemy, kind: 'goblin', miniBoss: MINI_BOSSES[1], alive: true };
+    const spawnEnemy = vi.fn().mockReturnValueOnce(enemy).mockReturnValueOnce(chief);
+    const relic = { spec: MINI_BOSSES[0], x: 620, y: 420, marker, art: { destroy: vi.fn() } };
+    const relics: typeof relic[] = [];
+    const celebrateRelic = vi.fn();
+    const dropRelic = vi.fn(() => relics.push(relic));
+    Object.assign(scene, {
+      gateQuota: 66, enemies: Array.from({ length: MAX_LIVE_ENEMIES }, () => ({ alive: true })),
+      cameras: { main: { worldView: { centerX: 640 } } }, spawnEnemy, createWaveMarker: () => marker,
+      updateRelicArrow: vi.fn(), updateWaves: vi.fn(), dropRelic, spawnOrb: vi.fn(), relics, celebrateRelic,
+    });
+    combat.updateMiniBoss();
+    expect(spawnEnemy).toHaveBeenCalledWith('slime', expect.any(Number), expect.any(Number), true, false, MINI_BOSSES[0]);
+    expect(scene.parryDebug?.miniBoss?.alive).toBe(true);
+    combat.killEnemy(enemy, false);
+    expect(run).toMatchObject({ timeLeft: 42, stats: { kills: 11 }, skills: [] });
+    expect(scene.parryDebug?.relics).toEqual([{ skill: 'whirlwind', x: 620, y: 420 }]);
+    run.stats.kills = 26;
+    combat.updateMiniBoss();
+    expect(scene.parryDebug?.miniBoss).toMatchObject({ kind: 'goblin', alive: true });
+    Object.assign(scene, { enemies: [] });
+    combat.updateOverworld(0.01);
+    expect(celebrateRelic).toHaveBeenCalledWith(MINI_BOSSES[0]);
+    expect(scene.parryDebug?.skills).toEqual(['whirlwind']);
+    expect(scene.parryDebug?.relics).toEqual([]);
   });
 });
 
@@ -268,50 +426,6 @@ describe('shared button cooldown', () => {
     expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('parry');
   });
 
-  it.each([false, true])('settles a perfect guard on draft entry with release in draft = %s', (releaseInDraft) => {
-    const { scene, combat, cleave } = bossScene(0.5);
-    scene.guardDown();
-    expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('parry');
-    combat.worldTime = 0.25;
-    openDraft(scene, combat);
-    expect(scene.parryDebug?.dashCooldownMs).toBe(3000);
-    if (releaseInDraft) scene.guardUp();
-    combat.applyBlessing('whirlwind');
-    expect(scene.parryDebug?.guardHeld).toBe(false);
-    expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('hit');
-    expect(cleave).not.toHaveBeenCalled();
-    combat.worldTime = 3.25;
-    expect(scene.parryDebug?.guardHeld).toBe(!releaseInDraft);
-    expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe(releaseInDraft ? 'hit' : 'block');
-    if (!releaseInDraft) {
-      scene.guardUp();
-      expect(scene.parryDebug?.guardHeld).toBe(false);
-      expect(scene.parryDebug?.dashCooldownMs).toBe(0);
-      expect(combat.dashTimer).toBe(0);
-      expect(cleave).not.toHaveBeenCalled();
-    }
-  });
-
-  it('charges for an armed press interrupted by a draft but clears draft-only input for free', () => {
-    const { scene, combat, cleave } = bossScene(0.5);
-    scene.guardDown();
-    combat.worldTime = 0.1;
-    openDraft(scene, combat);
-    expect(scene.parryDebug?.dashCooldownMs).toBe(1000);
-    combat.applyBlessing('whirlwind');
-    combat.worldTime = 1.1;
-    expect(scene.parryDebug?.guardHeld).toBe(true);
-    scene.guardUp();
-    expect(scene.parryDebug?.dashCooldownMs).toBe(0);
-    expect(combat.dashTimer).toBe(0);
-    expect(cleave).not.toHaveBeenCalled();
-
-    openDraft(scene, combat);
-    scene.guardDown();
-    combat.cancelGuard();
-    expect(scene.parryDebug?.dashCooldownMs).toBe(0);
-  });
-
   it('can complete the automatic three-swing counter during button cooldown', () => {
     const { scene, combat, run, cleave } = bossScene(0.5);
     const followUps: Array<() => void> = [];
@@ -333,7 +447,7 @@ describe('shared button cooldown', () => {
     expect(scene.parryDebug?.dashCooldownMs).toBeGreaterThan(0);
     expect(run.stats.counterConsumed).toBe(1);
     expect(cleave).toHaveBeenCalledTimes(3);
-    expect(cleave).toHaveBeenLastCalledWith(expect.any(Number), false, false, true);
+    expect(cleave).toHaveBeenLastCalledWith(expect.any(Number), false, true);
   });
 });
 
@@ -402,7 +516,7 @@ describe('one-button combat', () => {
     timed.scene.guardUp();
     timed.scene.guardUp();
     expect(timed.cleave).toHaveBeenCalledTimes(1);
-    expect(timed.cleave).toHaveBeenCalledWith(expect.any(Number), true, false, false, true);
+    expect(timed.cleave).toHaveBeenCalledWith(expect.any(Number), true, false, true);
     expect(timed.scene.parryDebug?.counts.iai).toBe(1);
     expect(timed.combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('iai');
     expect(timed.damageHero).not.toHaveBeenCalled();
@@ -489,39 +603,30 @@ describe('combat rulings', () => {
     expect(dashSlashHits(0, 269, 200, 68)).toBe(false);
   });
 
-  it('uses the full circle for damage and visuals on dash, iai, and dash follow-ups', () => {
-    const { scene, combat, run } = bossScene(0.5);
-    combat.bossAiState = 'stalk';
-    run.blessings['twin-echo'] = 1;
-    const damageBoss = vi.fn();
-    const drawSlashTrail = vi.fn();
-    const delayed: Array<() => void> = [];
-    const graphic = {
-      setDepth: () => graphic, setScrollFactor: vi.fn(), lineStyle: vi.fn(), lineBetween: vi.fn(),
-      fillStyle: vi.fn(), fillCircle: vi.fn(),
-    };
-    Object.assign(scene, {
-      executeCleave: (PlayScene.prototype as unknown as typeof combat).executeCleave,
-      damageBoss, drawSlashTrail, bossX: 540, bossY: 420,
-      weaponPivot: { setRotation: vi.fn() }, tweens: { add: vi.fn() },
-      time: { delayedCall: (_ms: number, cb: () => void) => delayed.push(cb) },
-      add: { graphics: () => graphic },
-    });
-    combat.executeCleave(0, true);
-    delayed.shift()?.();
-    combat.executeCleave(0, true, false, false, true);
-    combat.strikeLightning(640, 420, 16);
-    expect(damageBoss).toHaveBeenCalledTimes(4);
-    expect(drawSlashTrail).toHaveBeenCalledTimes(3);
-    for (const call of drawSlashTrail.mock.calls) {
-      expect(call.slice(2, 5)).toEqual([0, DASH_SLASH_RADIUS, FULL_CIRCLE_RADIANS]);
+  it.each([false, true])('calls all three Thunder Iai bolts along a release with timed iai = %s', (timed) => {
+    for (const phase of ['boss', 'overworld'] as const) {
+      const { scene, combat, run, cleave } = bossScene(0.1);
+      run.phase = phase;
+      run.skills.push('thunder-iai');
+      const strikeLightning = vi.fn();
+      const delayed: Array<() => void> = [];
+      const projectile = { x: 605, y: 420, vx: 240, vy: 0, parried: false, lifetime: 1 };
+      Object.assign(scene, {
+        strikeLightning, [phase === 'boss' ? 'bossProjectiles' : 'minionProjectiles']: timed ? [projectile] : [],
+        time: { delayedCall: (_ms: number, callback: () => void) => delayed.push(callback) },
+      });
+      if (!timed) combat.bossAiState = 'stalk';
+      scene.guardDown();
+      combat.worldTime = 0.25;
+      scene.guardUp();
+      expect(cleave).toHaveBeenCalledWith(expect.any(Number), true, false, timed);
+      delayed.forEach(callback => callback());
+      expect(strikeLightning).toHaveBeenCalledTimes(3);
+      const heights = strikeLightning.mock.calls.map(([, y]) => y);
+      expect(heights[0]).toBeLessThan(420);
+      expect(heights[2]).toBeLessThan(heights[0]);
+      expect(strikeLightning.mock.calls.every(([, , damage]) => damage === 17)).toBe(true);
     }
-    Object.assign(scene, { bossX: 910, bossY: 420 });
-    combat.executeCleave(0, true);
-    delayed.shift()?.();
-    combat.executeCleave(0, true, false, false, true);
-    combat.strikeLightning(640, 420, 16);
-    expect(damageBoss).toHaveBeenCalledTimes(4);
   });
 
   it.each(['boss', 'overworld'] as const)('marks only the iai-triggering projectile immediately in %s', (phase) => {
@@ -663,7 +768,7 @@ describe('combat rulings', () => {
   it.each(['block', 'parry', 'iai'] as const)('resolves a minion projectile with %s', (defense) => {
     const { scene, combat, run, damageHero } = bossScene(0.5);
     run.phase = 'overworld';
-    const thrower = { alive: true, x: 550, y: 420, hp: 42, maxHp: 42, hpFill: { width: 42 } };
+    const thrower = { alive: true, x: 550, y: 420, hp: 42, maxHp: 42, hpBarWidth: 42, hpFill: { width: 42 } };
     const sprite = {
       rotation: 0, setPosition: vi.fn().mockReturnThis(), setRotation: vi.fn(),
       setTexture: vi.fn().mockReturnThis(), setScale: vi.fn(), destroy: vi.fn(),
@@ -700,8 +805,8 @@ describe('combat rulings', () => {
     }
   });
 
-  it('teaches tap and hold in both locales and publishes version 1.12.0', () => {
-    expect(manifest.version).toBe('1.12.0');
+  it('teaches tap and hold in both locales and publishes version 1.13.0', () => {
+    expect(manifest.version).toBe('1.13.0');
     for (const key of ['guardHint', 'guardHintTouch']) {
       expect(strings.en?.[key]).toMatch(/tap.*1s.*hold.*3s/is);
       expect(strings['zh-TW']?.[key]).toMatch(/輕按.*1 秒.*按住.*3 秒/s);
@@ -714,35 +819,6 @@ describe('combat rulings', () => {
 });
 
 describe('one-button review regressions', () => {
-  it('resumes ordinary guard after a blessing draft only if the input is still held', () => {
-    const held = bossScene(0.1);
-    held.scene.guardDown();
-    openDraft(held.scene, held.combat);
-    held.combat.applyBlessing('whirlwind');
-    expect(held.scene.parryDebug?.guardHeld).toBe(false);
-    held.combat.worldTime = 1;
-    expect(held.scene.parryDebug?.guardHeld).toBe(true);
-    expect(held.combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('block');
-    held.combat.worldTime = 2;
-    held.scene.guardUp();
-    expect(held.run.stats.iais).toBe(0);
-
-    const released = bossScene(0.1);
-    released.scene.guardDown();
-    openDraft(released.scene, released.combat);
-    released.scene.guardUp();
-    released.combat.applyBlessing('whirlwind');
-    expect(released.scene.parryDebug?.guardHeld).toBe(false);
-    expect(released.combat.dashTimer).toBe(0);
-
-    const pressedInDraft = bossScene(0.1);
-    openDraft(pressedInDraft.scene, pressedInDraft.combat);
-    pressedInDraft.scene.guardDown();
-    pressedInDraft.combat.applyBlessing('whirlwind');
-    pressedInDraft.combat.worldTime = 0.2;
-    expect(pressedInDraft.combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('block');
-  });
-
   it('awards iai only if the predicted attack can land after current invulnerability', () => {
     const immune = bossScene(0.1);
     immune.combat.invulnTimer = 0.5;
@@ -761,21 +837,4 @@ describe('one-button review regressions', () => {
     expect(vulnerable.run.stats.iais).toBe(1);
   });
 
-  it('lets a chilled minion close to its shortened attack range before committing', () => {
-    const { scene, combat, run } = bossScene(0.5);
-    run.phase = 'overworld';
-    run.blessings['chrono-freeze'] = 1;
-    const enemy = {
-      kind: 'slime', alive: true, x: 540, y: 420, vx: 0, vy: 0, chillTimer: 2,
-      aiTimer: 0, stunTimer: 0, lungeTimer: 0, telegraphTimer: 0, strikeSpent: false,
-      telegraphLine: { clear: vi.fn() }, container: { setPosition: vi.fn() },
-    };
-    Object.assign(scene, { enemies: [enemy], updateWaves: vi.fn(), drawMinionWindup: vi.fn() });
-    combat.updateOverworld(0.05);
-    expect(enemy.telegraphTimer).toBe(0);
-    expect(enemy.x).toBeGreaterThan(540);
-    enemy.x = 580;
-    combat.updateOverworld(0.05);
-    expect(enemy.telegraphTimer).toBeGreaterThan(0);
-  });
 });
