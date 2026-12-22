@@ -279,6 +279,7 @@ export class PlayScene extends Phaser.Scene {
   private walkClock = 0;
   private hitStopTimer = 0;
   private guard = initialGuard();
+  private perfectGuardThisHold = false;
   private guardPointerId: number | null = null;
   private lastHitMs = -Infinity;
   private tooLateCount = 0;
@@ -413,6 +414,7 @@ export class PlayScene extends Phaser.Scene {
     this.walkClock = 0;
     this.hitStopTimer = 0;
     this.guard = initialGuard();
+    this.perfectGuardThisHold = false;
     this.guardPointerId = null;
     this.lastHitMs = -Infinity;
     this.tooLateCount = 0;
@@ -1096,8 +1098,7 @@ export class PlayScene extends Phaser.Scene {
     if (early) this.showDefenseLabel('iaiTooEarly', '#ffab45', 22, 64);
     const isIai = technique === 'iai';
     const stats = computeHeroStats(this.run, this.meta);
-    this.dashRechargeMs = stats.dashCooldown * 1000;
-    this.dashReadyAtMs = this.guardClockMs + this.dashRechargeMs;
+    this.startDashCooldown(stats.dashCooldown);
     this.awaitingFirstInput = false;
     this.dismissStartGuide();
     const vec = this.inputCtrl.vector();
@@ -1916,12 +1917,7 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private showDraft(title: string, subtitle: string, cards: DraftCard[]): void {
-    if (this.run.phase === 'blessing') {
-      this.guard = disarmGuardTiming(this.guard);
-      this.guardRing?.setVisible(false);
-    } else {
-      this.cancelGuard();
-    }
+    this.cancelGuard(this.run.phase === 'blessing');
     const { width, height } = this.scale;
     const font = this.kit.theme.font;
     this.blessingOverlay.push(this.add.rectangle(width / 2, height / 2, width, height, 0x0b0618, 0.72).setScrollFactor(0).setDepth(200));
@@ -2437,6 +2433,11 @@ export class PlayScene extends Phaser.Scene {
     return Math.max(0, this.dashReadyAtMs - this.guardClockMs);
   }
 
+  private startDashCooldown(seconds: number): void {
+    this.dashRechargeMs = seconds * 1000;
+    this.dashReadyAtMs = this.guardClockMs + this.dashRechargeMs;
+  }
+
   private get isGuarding(): boolean {
     return this.guard.guardHeld && this.dashCooldownMs === 0 && this.dashTimer <= 0 && !this.choosingDraft;
   }
@@ -2480,9 +2481,13 @@ export class PlayScene extends Phaser.Scene {
 
   guardUp(): void {
     if (!this.ready || this.runEnded || this.pausedByUser || !this.guard.guardHeld) return;
+    if (this.choosingDraft || this.dashCooldownMs > 0 || this.dashTimer > 0) {
+      this.cancelGuard();
+      return;
+    }
     const held = this.guard;
     this.guard = releaseGuard(this.guard);
-    if (this.choosingDraft || this.dashCooldownMs > 0) return;
+    this.perfectGuardThisHold = false;
     const forecast = this.predictNextImpact();
     const leadMs = forecast?.leadMs ?? null;
     const nowMs = this.guardClockMs;
@@ -2492,9 +2497,13 @@ export class PlayScene extends Phaser.Scene {
     this.updateGuardVisuals();
   }
 
-  private cancelGuard(): void {
-    this.guardPointerId = null;
-    this.guard = releaseGuard(this.guard);
+  private cancelGuard(keepHeld = false): void {
+    if (this.perfectGuardThisHold && this.dashCooldownMs === 0) {
+      this.startDashCooldown(computeHeroStats(this.run, this.meta).dashCooldown);
+    }
+    this.perfectGuardThisHold = false;
+    if (!keepHeld) this.guardPointerId = null;
+    this.guard = keepHeld ? disarmGuardTiming(this.guard) : releaseGuard(this.guard);
     this.guardRing?.setVisible(false);
   }
 
@@ -2603,6 +2612,7 @@ export class PlayScene extends Phaser.Scene {
 
     this.run.stats.parries++;
     this.run.stats.perfectParries++;
+    this.perfectGuardThisHold = true;
     this.guard.lastWindowOpenMs = -Infinity;
     this.swingCooldown = 0;
     this.counterWindowUntil = counterWindowUntil(this.guardClockMs, true);

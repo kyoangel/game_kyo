@@ -59,9 +59,119 @@ function bossScene(leapTimer: number) {
     strikeLightning(x: number, y: number, damage: number, direction: number): void;
     updateGuardVisuals(): void;
     resolveIncomingHit(source: { kind: 'slam' }, damage: number): string;
+    cancelGuard(): void;
   };
   return { scene, combat, run, boss, setY, cleave, damageHero };
 }
+
+function openDraft(scene: PlayScene, combat: ReturnType<typeof bossScene>['combat']): void {
+  const element = {
+    setScrollFactor: () => element, setDepth: () => element, setOrigin: () => element,
+    setScale: () => element, setInteractive: () => element, setData() {}, on() {}, destroy() {},
+  };
+  Object.assign(scene, {
+    add: { rectangle: () => element, text: () => element, image: () => element, zone: () => element },
+  });
+  combat.pendingBlessingPicks = 1;
+  combat.openBlessingDraft();
+}
+
+describe('1.11.2 shared cooldown', () => {
+  it.each([0, 1])('starts one cooldown when released %s seconds after a perfect guard', (holdSeconds) => {
+    const { scene, combat, run, cleave, damageHero } = bossScene(0.5);
+    scene.guardDown();
+    expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('parry');
+    expect(scene.parryDebug?.dashCooldownMs).toBe(0);
+    if (holdSeconds > 0) {
+      combat.worldTime = holdSeconds;
+      expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('block');
+    }
+    scene.guardUp();
+    expect(scene.parryDebug?.dashCooldownMs).toBe(3000);
+    expect(cleave).toHaveBeenCalledTimes(1);
+
+    combat.worldTime += 0.5;
+    combat.dashTimer = 0;
+    combat.bossAiState = 'leapUp';
+    combat.bossAiTimer = 0.1;
+    scene.guardDown();
+    expect(scene.parryDebug?.guardHeld).toBe(false);
+    expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('hit');
+    expect(damageHero).toHaveBeenLastCalledWith(18, 'hit');
+    scene.guardUp();
+    expect(run.stats.perfectParries).toBe(1);
+    expect(run.stats.iais).toBe(0);
+    expect(cleave).toHaveBeenCalledTimes(1);
+    expect(scene.parryDebug?.dashCooldownMs).toBe(2500);
+  });
+
+  it('starts cooldown without a slash if a perfect-guard hold is cancelled', () => {
+    const { scene, combat, cleave } = bossScene(0.5);
+    scene.guardDown();
+    expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('parry');
+    combat.worldTime = 0.2;
+    combat.cancelGuard();
+    expect(scene.parryDebug?.dashCooldownMs).toBe(3000);
+    expect(scene.parryDebug?.guardHeld).toBe(false);
+    expect(cleave).not.toHaveBeenCalled();
+    expect(combat.dashTimer).toBe(0);
+    combat.worldTime = 0.3;
+    combat.cancelGuard();
+    scene.guardUp();
+    expect(scene.parryDebug?.dashCooldownMs).toBe(2900);
+  });
+
+  it('clears an ordinary hold without starting cooldown on cancel', () => {
+    const { scene, combat, cleave } = bossScene(0.5);
+    scene.guardDown();
+    combat.worldTime = 1;
+    expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('block');
+    combat.cancelGuard();
+    expect(scene.parryDebug?.guardHeld).toBe(false);
+    expect(scene.parryDebug?.dashCooldownMs).toBe(0);
+    expect(cleave).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('settles a perfect guard on draft entry with release in draft = %s', (releaseInDraft) => {
+    const { scene, combat, cleave } = bossScene(0.5);
+    scene.guardDown();
+    expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('parry');
+    openDraft(scene, combat);
+    expect(scene.parryDebug?.dashCooldownMs).toBe(3000);
+    if (releaseInDraft) scene.guardUp();
+    combat.applyBlessing('whirlwind');
+    expect(scene.parryDebug?.guardHeld).toBe(false);
+    expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('hit');
+    expect(cleave).not.toHaveBeenCalled();
+    combat.worldTime = 3;
+    expect(scene.parryDebug?.guardHeld).toBe(!releaseInDraft);
+    expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe(releaseInDraft ? 'hit' : 'block');
+  });
+
+  it('can complete the automatic three-swing counter during button cooldown', () => {
+    const { scene, combat, run, cleave } = bossScene(0.5);
+    const followUps: Array<() => void> = [];
+    Object.assign(scene, {
+      bossX: 700, bossY: 420,
+      time: { delayedCall: (_ms: number, fn: () => void) => followUps.push(fn) },
+    });
+    scene.guardDown();
+    expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('parry');
+    scene.guardUp();
+    combat.worldTime = 0.2;
+    combat.dashTimer = 0;
+    cleave.mockClear();
+    combat.tryAutoCleave();
+    followUps.forEach((swing, i) => {
+      combat.worldTime = 0.424 + i * 0.225;
+      swing();
+    });
+    expect(scene.parryDebug?.dashCooldownMs).toBeGreaterThan(0);
+    expect(run.stats.counterConsumed).toBe(1);
+    expect(cleave).toHaveBeenCalledTimes(3);
+    expect(cleave).toHaveBeenLastCalledWith(expect.any(Number), false, false, true);
+  });
+});
 
 describe('one-button combat', () => {
   it('halves damage on a sustained guard and preserves full damage on an unguarded hit', () => {
@@ -436,10 +546,12 @@ describe('1.11.1 combat rulings', () => {
     }
   });
 
-  it('teaches frontal slashes and cooldown in both locales and publishes version 1.11.1', () => {
-    expect(manifest.version).toBe('1.11.1');
-    expect(strings.en?.guardHint).toMatch(/frontal.*cooldown/is);
-    expect(strings['zh-TW']?.guardHint).toMatch(/前方.*冷卻/s);
+  it('teaches frontal slashes and the shared release cooldown in both locales and publishes version 1.11.2', () => {
+    expect(manifest.version).toBe('1.11.2');
+    for (const key of ['guardHint', 'guardHintTouch']) {
+      expect(strings.en?.[key]).toMatch(/frontal.*share one cooldown that starts on release/is);
+      expect(strings['zh-TW']?.[key]).toMatch(/前方.*共用一次冷卻，放開時開始計時/s);
+    }
     for (const dictionary of [strings.en, strings['zh-TW']]) {
       expect(dictionary?.dashCooling).toContain('{seconds}');
     }
@@ -455,17 +567,6 @@ describe('one-button review regressions', () => {
   });
 
   it('resumes ordinary guard after a blessing draft only if the input is still held', () => {
-    const openDraft = (scene: PlayScene, combat: ReturnType<typeof bossScene>['combat']) => {
-      const element = {
-        setScrollFactor: () => element, setDepth: () => element, setOrigin: () => element,
-        setScale: () => element, setInteractive: () => element, setData() {}, on() {}, destroy() {},
-      };
-      Object.assign(scene, {
-        add: { rectangle: () => element, text: () => element, image: () => element, zone: () => element },
-      });
-      combat.pendingBlessingPicks = 1;
-      combat.openBlessingDraft();
-    };
     const held = bossScene(0.1);
     held.scene.guardDown();
     openDraft(held.scene, held.combat);
