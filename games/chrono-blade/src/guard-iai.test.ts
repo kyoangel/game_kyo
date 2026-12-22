@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PlayScene } from './PlayScene.ts';
+import manifest from '../game.json';
 import { PARRY_LOCKOUT_MS } from './difficulty.ts';
 import {
   bossStunAltitude, classifyIncomingHit, computeCleaveDamage, computeHeroStats, createBossState,
-  createRunState, defaultMeta, guardDamage, initialGuard, minionStrikeConnects, ORDINARY_DASH_COOLDOWN_MS, pressGuard,
+  createRunState, DASH_CONE_HALF_ANGLE, DASH_CONE_RANGE, defaultMeta, guardDamage, initialGuard, minionStrikeConnects, pressGuard,
   receiveDashHit, releaseGuard, releaseTechnique, strikeTimingMs, summarizeRun,
+  WEAPONS, dashConeContains,
 } from './sim.ts';
 import { strings } from './strings.ts';
 
@@ -12,6 +14,7 @@ vi.mock('phaser', () => ({
   default: {
     Scene: class {},
     Math: {
+      DegToRad: (degrees: number) => degrees * Math.PI / 180,
       Distance: { Between: (x: number, y: number, tx: number, ty: number) => Math.hypot(tx - x, ty - y) },
       Angle: { Between: (x: number, y: number, tx: number, ty: number) => Math.atan2(ty - y, tx - x) },
       Clamp: (value: number, min: number, max: number) => Math.min(max, Math.max(min, value)),
@@ -49,6 +52,12 @@ function bossScene(leapTimer: number) {
     openBlessingDraft(): void;
     applyBlessing(id: 'whirlwind'): void;
     updateOverworld(dt: number): void;
+    updateMinionProjectiles(dt: number): void;
+    fireBossFan(count: number): void;
+    tryAutoCleave(): void;
+    executeCleave(direction: number, dash: boolean, echo?: boolean, counter?: boolean, iai?: boolean): void;
+    strikeLightning(x: number, y: number, damage: number, direction: number): void;
+    updateGuardVisuals(): void;
     resolveIncomingHit(source: { kind: 'slam' }, damage: number): string;
   };
   return { scene, combat, run, boss, setY, cleave, damageHero };
@@ -167,59 +176,282 @@ describe('one-button combat', () => {
   });
 });
 
+describe('1.11.1 combat rulings', () => {
+  it('shows the guard ring only during guard, including the gold ready cue', () => {
+    const { scene, combat } = bossScene(0.1);
+    const ring = { setVisible: vi.fn().mockReturnThis(), setStrokeStyle: vi.fn() };
+    Object.assign(scene, {
+      updateGuardVisuals: (PlayScene.prototype as unknown as typeof combat).updateGuardVisuals,
+      guardRing: ring, breakOverlay: { setVisible: vi.fn() }, chainPips: { setText: vi.fn() },
+    });
+    combat.updateGuardVisuals();
+    expect(ring.setVisible).toHaveBeenLastCalledWith(false);
+    scene.guardDown();
+    expect(ring.setVisible).toHaveBeenLastCalledWith(true);
+    expect(ring.setStrokeStyle).toHaveBeenLastCalledWith(4, 0xffd95a);
+    scene.guardUp();
+    expect(ring.setVisible).toHaveBeenLastCalledWith(false);
+  });
+
+  it.each([0, 1])('suppresses auto-swings while guarding with %s second elapsed', (elapsed) => {
+    const { scene, combat, cleave } = bossScene(0.5);
+    Object.assign(scene, { bossX: 700, bossY: 420 });
+    combat.bossAiState = 'stalk';
+    scene.guardDown();
+    combat.worldTime = elapsed;
+    combat.tryAutoCleave();
+    expect(cleave).not.toHaveBeenCalled();
+    Object.assign(scene, { guard: initialGuard() });
+    combat.tryAutoCleave();
+    expect(cleave).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses a bounded frontal cone for dash damage', () => {
+    expect(dashConeContains(0, 100, 0)).toBe(true);
+    expect(dashConeContains(Math.PI / 2, 0, 100)).toBe(true);
+    expect(dashConeContains(0, -60, 0)).toBe(false);
+    expect(dashConeContains(0, 0, 60)).toBe(false);
+    expect(dashConeContains(0, 300, 0)).toBe(false);
+  });
+
+  it('uses the frontal cone for damage and visuals on dash, iai, and dash follow-ups', () => {
+    const { scene, combat, run } = bossScene(0.5);
+    combat.bossAiState = 'stalk';
+    run.blessings['twin-echo'] = 1;
+    const damageBoss = vi.fn();
+    const drawSlashTrail = vi.fn();
+    const delayed: Array<() => void> = [];
+    const graphic = {
+      setDepth: () => graphic, setScrollFactor: vi.fn(), lineStyle: vi.fn(), lineBetween: vi.fn(),
+      fillStyle: vi.fn(), slice: vi.fn(), fillPath: vi.fn(),
+    };
+    Object.assign(scene, {
+      executeCleave: (PlayScene.prototype as unknown as typeof combat).executeCleave,
+      damageBoss, drawSlashTrail, bossX: 540, bossY: 420,
+      weaponPivot: { setRotation: vi.fn() }, tweens: { add: vi.fn() },
+      time: { delayedCall: (_ms: number, cb: () => void) => delayed.push(cb) },
+      add: { graphics: () => graphic },
+    });
+    combat.executeCleave(0, true);
+    delayed.shift()?.();
+    combat.executeCleave(0, true, false, false, true);
+    combat.strikeLightning(640, 420, 16, 0);
+    expect(damageBoss).not.toHaveBeenCalled();
+    expect(drawSlashTrail).toHaveBeenCalledTimes(3);
+    for (const call of drawSlashTrail.mock.calls) {
+      expect(call.slice(2, 5)).toEqual([0, DASH_CONE_RANGE, DASH_CONE_HALF_ANGLE * 2]);
+    }
+    Object.assign(scene, { bossX: 700, bossY: 420 });
+    combat.executeCleave(0, true);
+    delayed.shift()?.();
+    combat.executeCleave(0, true, false, false, true);
+    combat.strikeLightning(640, 420, 16, 0);
+    expect(damageBoss).toHaveBeenCalledTimes(4);
+  });
+
+  it('hits a boss whose body overlaps the cone at its range or side edge', () => {
+    const { scene, combat } = bossScene(0.5);
+    combat.bossAiState = 'stalk';
+    const damageBoss = vi.fn();
+    Object.assign(scene, {
+      executeCleave: (PlayScene.prototype as unknown as typeof combat).executeCleave,
+      damageBoss, drawSlashTrail: vi.fn(), bossX: 890, bossY: 420,
+      weaponPivot: { setRotation: vi.fn() }, tweens: { add: vi.fn() },
+    });
+    combat.executeCleave(0, true);
+    expect(damageBoss).toHaveBeenCalledTimes(1);
+    Object.assign(scene, { bossX: 680, bossY: 550 });
+    combat.executeCleave(0, true);
+    expect(damageBoss).toHaveBeenCalledTimes(2);
+    Object.assign(scene, { bossX: 640, bossY: 560 });
+    combat.executeCleave(0, true);
+    expect(damageBoss).toHaveBeenCalledTimes(2);
+    expect(dashConeContains(0, 240, 100, DASH_CONE_RANGE, 60)).toBe(true);
+    expect(dashConeContains(0, 230, 150, DASH_CONE_RANGE, 60)).toBe(false);
+  });
+
+  it.each(['boss', 'overworld'] as const)('marks only the iai-triggering projectile immediately in %s', (phase) => {
+    const { scene, combat, run, damageHero } = bossScene(0.5);
+    run.phase = phase;
+    combat.bossAiState = 'stalk';
+    const sprite = { rotation: 0, setPosition: vi.fn().mockReturnThis(), setRotation: vi.fn() };
+    const shot = { x: 588, y: 420, vx: 240, vy: 0, lifetime: 1, dmg: 18, parried: false, passedHero: false, sprite };
+    const later = { ...shot, x: 550 };
+    const key = phase === 'boss' ? 'bossProjectiles' : 'minionProjectiles';
+    Object.assign(scene, { [key]: [later, shot] });
+    scene.guardDown();
+    scene.guardUp();
+    expect(scene.parryDebug?.counts.iai).toBe(1);
+    expect(shot.passedHero).toBe(true);
+    expect(later.passedHero).toBe(false);
+    if (phase === 'overworld') {
+      combat.dashTimer = 0;
+      Object.assign(scene, { heroX: shot.x });
+      combat.updateMinionProjectiles(0.05);
+      expect(damageHero).not.toHaveBeenCalled();
+    }
+  });
+
+  it('marks the centre fireball when iai anticipates a volley still charging', () => {
+    const { scene, combat, run } = bossScene(0.05);
+    combat.bossAiState = 'chargeFan';
+    const shots: Array<{ passedHero?: boolean }> = [];
+    const sprite = { setScale: vi.fn().mockReturnThis(), setScrollFactor: vi.fn().mockReturnThis(), setDepth: vi.fn().mockReturnThis() };
+    Object.assign(scene, { bossX: 600, bossY: 420, bossProjectiles: shots, add: { image: () => sprite } });
+    scene.guardDown();
+    scene.guardUp();
+    expect(run.stats.iais).toBe(1);
+    combat.fireBossFan(3);
+    expect(shots.map(shot => Boolean(shot.passedHero))).toEqual([false, true, false]);
+  });
+
+  it('marks a goblin projectile when iai anticipates its committed throw', () => {
+    const { scene, combat, run } = bossScene(0.5);
+    run.phase = 'overworld';
+    const enemy = {
+      kind: 'goblin', ranged: true, alive: true, x: 590, y: 420, vx: 0, vy: 0, chillTimer: 0,
+      aiTimer: 0, stunTimer: 0, lungeTimer: 0, telegraphTimer: 0.02, lungeDirX: 1, lungeDirY: 0,
+      telegraphLine: { clear: vi.fn() }, container: { setPosition: vi.fn() },
+    };
+    const shots: Array<{ passedHero?: boolean }> = [];
+    const sprite = { setScale: vi.fn().mockReturnThis(), setDepth: vi.fn().mockReturnThis() };
+    Object.assign(scene, { enemies: [enemy], minionProjectiles: shots, updateWaves: vi.fn(), add: { image: () => sprite } });
+    scene.guardDown();
+    scene.guardUp();
+    expect(run.stats.iais).toBe(1);
+    combat.updateOverworld(0.03);
+    expect(shots).toHaveLength(1);
+    expect(shots[0]?.passedHero).toBe(true);
+  });
+
+  it('keeps a refused press out of the lockout for the first fresh press after cooldown', () => {
+    const { scene, combat } = bossScene(0.5);
+    scene.guardDown();
+    scene.guardUp();
+    combat.dashTimer = 0;
+    combat.worldTime = 2.99;
+    scene.guardDown();
+    expect(scene.parryDebug?.lastPressMs).toBe(0);
+    scene.guardUp();
+    combat.worldTime = 3;
+    scene.guardDown();
+    const { guard } = scene as unknown as { guard: ReturnType<typeof initialGuard> };
+    expect(classifyIncomingHit({ ...guard, impactMs: 3040, windowMs: 160 })).toBe('parry');
+    combat.bossAiTimer = 0.1;
+    scene.guardUp();
+    expect(scene.parryDebug?.counts.iai).toBe(1);
+  });
+
+  it.each([0.5, 0.1])('locks all button actions for three seconds after a dash with %s attack lead', (timer) => {
+    const { scene, combat, cleave, damageHero } = bossScene(timer);
+    scene.guardDown();
+    scene.guardUp();
+    expect(scene.parryDebug?.dashCooldownMs).toBe(3000);
+    combat.worldTime = 0.05;
+    scene.guardDown();
+    expect(scene.parryDebug?.guardHeld).toBe(false);
+    expect(combat.dashTimer).toBeGreaterThan(0);
+    scene.guardUp();
+    combat.worldTime = 0.7;
+    combat.dashTimer = 0;
+    combat.bossAiTimer = 0.1;
+    scene.guardDown();
+    expect(scene.parryDebug?.guardHeld).toBe(false);
+    const { showDefenseLabel } = scene as unknown as { showDefenseLabel: ReturnType<typeof vi.fn> };
+    expect(showDefenseLabel).toHaveBeenCalledWith('dashRefused', expect.any(String), expect.any(Number), expect.any(Number));
+    expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('hit');
+    expect(damageHero).toHaveBeenCalledWith(18, 'hit');
+    scene.guardUp();
+    expect(cleave).toHaveBeenCalledTimes(1);
+    combat.worldTime = 2.99;
+    scene.guardDown();
+    combat.worldTime = 3;
+    expect(scene.parryDebug?.guardHeld).toBe(true);
+    expect(combat.resolveIncomingHit({ kind: 'slam' }, 18)).toBe('block');
+    scene.guardUp();
+    expect(scene.parryDebug?.counts.iai).toBe(Number(timer === 0.1));
+  });
+
+  it('doubles every base weapon swing interval', () => {
+    expect(WEAPONS.map(({ swingInterval }) => swingInterval)).toEqual([1.08, 0.68, 1.6]);
+  });
+
+  it('winds up a ranged goblin before firing a projectile', () => {
+    const { scene, combat, run, damageHero } = bossScene(0.5);
+    run.phase = 'overworld';
+    const enemy = {
+      kind: 'goblin', ranged: true, alive: true, x: 500, y: 420, vx: 0, vy: 0, hp: 42, chillTimer: 0,
+      aiTimer: 0, stunTimer: 0, lungeTimer: 0, telegraphTimer: 0, strikeSpent: false,
+      telegraphLine: { clear: vi.fn() }, container: { setPosition: vi.fn() },
+    };
+    const sprite = {
+      rotation: 0, setScale: vi.fn().mockReturnThis(), setDepth: vi.fn().mockReturnThis(),
+      setPosition: vi.fn().mockReturnThis(), setRotation: vi.fn(),
+    };
+    const image = vi.fn(() => sprite);
+    Object.assign(scene, { enemies: [enemy], updateWaves: vi.fn(), drawMinionWindup: vi.fn(), add: { image } });
+    combat.updateOverworld(0.05);
+    expect(enemy.telegraphTimer).toBeGreaterThan(0);
+    expect(image).not.toHaveBeenCalled();
+    combat.updateOverworld(enemy.telegraphTimer + 0.01);
+    expect(image).toHaveBeenCalledTimes(1);
+    expect(enemy.lungeTimer).toBe(0);
+    expect(damageHero).not.toHaveBeenCalled();
+  });
+
+  it.each(['block', 'parry', 'iai'] as const)('resolves a minion projectile with %s', (defense) => {
+    const { scene, combat, run, damageHero } = bossScene(0.5);
+    run.phase = 'overworld';
+    const thrower = { alive: true, x: 550, y: 420, hp: 42, maxHp: 42, hpFill: { width: 42 } };
+    const sprite = {
+      rotation: 0, setPosition: vi.fn().mockReturnThis(), setRotation: vi.fn(),
+      setTexture: vi.fn().mockReturnThis(), setScale: vi.fn(), destroy: vi.fn(),
+    };
+    const shot = { x: 610, y: 420, vx: 240, vy: 0, lifetime: 1, dmg: 18, parried: false, thrower, sprite };
+    const shots = [shot];
+    Object.assign(scene, { minionProjectiles: shots });
+    scene.guardDown();
+    if (defense === 'block') combat.worldTime = 1;
+    if (defense === 'iai') scene.guardUp();
+    combat.updateMinionProjectiles(0.05);
+    if (defense === 'block') {
+      expect(damageHero).toHaveBeenCalledWith(9, 'block');
+      expect(shots).toHaveLength(0);
+    } else {
+      expect(damageHero).not.toHaveBeenCalled();
+      expect(shots).toHaveLength(1);
+      expect(shot.parried).toBe(defense === 'parry');
+      if (defense === 'parry') {
+        expect(shot.vx).toBeLessThan(0);
+        Object.assign(scene, { enemies: [thrower] });
+        combat.updateMinionProjectiles(0.2);
+        expect(thrower.hp).toBe(24);
+        expect(shots).toHaveLength(0);
+      } else {
+        expect(run.stats.iais).toBe(1);
+        combat.dashTimer = 0;
+        combat.updateMinionProjectiles(0.05);
+        expect(damageHero).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it('teaches frontal slashes and cooldown in both locales and publishes version 1.11.1', () => {
+    expect(manifest.version).toBe('1.11.1');
+    expect(strings.en?.guardHint).toMatch(/frontal.*cooldown/is);
+    expect(strings['zh-TW']?.guardHint).toMatch(/前方.*冷卻/s);
+    for (const dictionary of [strings.en, strings['zh-TW']]) {
+      expect(dictionary?.dashCooling).toContain('{seconds}');
+    }
+  });
+});
+
 describe('one-button review regressions', () => {
   it('allows iai after the lockout expires during a quickly re-pressed hold', () => {
     const held = pressGuard(releaseGuard(pressGuard(initialGuard(), 0)), 100);
     expect(releaseTechnique(held, 100, 100 + PARRY_LOCKOUT_MS - 1)).toBe('dash');
     expect(releaseTechnique(held, 100, 100 + PARRY_LOCKOUT_MS)).toBe('iai');
     expect(releaseTechnique(held, 100, 2100)).toBe('iai');
-  });
-
-  it('paces ordinary dash movement and lets iai bypass its cooldown', () => {
-    const { scene, combat } = bossScene(0.5);
-    scene.guardDown();
-    scene.guardUp();
-    expect(combat.dashTimer).toBeGreaterThan(0);
-    combat.dashTimer = 0;
-    combat.worldTime = 0.2;
-    scene.guardDown();
-    scene.guardUp();
-    expect(combat.dashTimer).toBe(0);
-    combat.worldTime = ORDINARY_DASH_COOLDOWN_MS / 1000;
-    scene.guardDown();
-    scene.guardUp();
-    expect(combat.dashTimer).toBeGreaterThan(0);
-
-    const bypass = bossScene(0.5);
-    bypass.scene.guardDown();
-    bypass.combat.worldTime = 2;
-    bypass.scene.guardUp();
-    bypass.combat.dashTimer = 0;
-    bypass.combat.worldTime = 2.2;
-    bypass.combat.bossAiTimer = 0.1;
-    bypass.scene.guardDown();
-    bypass.scene.guardUp();
-    expect(bypass.combat.dashTimer).toBeGreaterThan(0);
-    expect(bypass.run.stats.iais).toBe(1);
-  });
-
-  it('cancels ordinary dash movement on a fresh guard press and opens the perfect window', () => {
-    const { scene, combat } = bossScene(0.5);
-    scene.guardDown();
-    combat.worldTime = 2;
-    scene.guardUp();
-    combat.worldTime = 2.05;
-    scene.guardDown();
-    expect(combat.dashTimer).toBe(0);
-    expect(scene.parryDebug?.guardHeld).toBe(true);
-    const { guard } = scene as unknown as { guard: ReturnType<typeof initialGuard> };
-    expect(classifyIncomingHit({ ...guard, impactMs: 2100, windowMs: 160 })).toBe('parry');
-
-    const iai = bossScene(0.1);
-    iai.scene.guardDown();
-    iai.scene.guardUp();
-    iai.scene.guardDown();
-    expect(iai.scene.parryDebug?.iaiActive).toBe(true);
   });
 
   it('resumes ordinary guard after a blessing draft only if the input is still held', () => {

@@ -25,7 +25,6 @@ export interface WeaponSpec {
   cleaveArcDeg: number;
   cleaveRange: number;
   swingInterval: number;
-  dashCooldown: number;
   moveSpeedMult: number;
   knockbackMult: number;
   feverGainMult: number;
@@ -39,8 +38,7 @@ export const WEAPONS: readonly WeaponSpec[] = [
     atkMult: 1.0,
     cleaveArcDeg: 140,
     cleaveRange: 112,
-    swingInterval: 0.54,
-    dashCooldown: 1.55,
+    swingInterval: 1.08,
     moveSpeedMult: 1.0,
     knockbackMult: 1.0,
     feverGainMult: 1.0,
@@ -52,8 +50,7 @@ export const WEAPONS: readonly WeaponSpec[] = [
     atkMult: 0.72,
     cleaveArcDeg: 120,
     cleaveRange: 92,
-    swingInterval: 0.34,
-    dashCooldown: 1.15,
+    swingInterval: 0.68,
     moveSpeedMult: 1.18,
     knockbackMult: 0.72,
     feverGainMult: 1.35,
@@ -65,8 +62,7 @@ export const WEAPONS: readonly WeaponSpec[] = [
     atkMult: 1.72,
     cleaveArcDeg: 190,
     cleaveRange: 142,
-    swingInterval: 0.8,
-    dashCooldown: 1.8,
+    swingInterval: 1.6,
     moveSpeedMult: 0.94,
     knockbackMult: 1.6,
     feverGainMult: 1.15,
@@ -119,7 +115,13 @@ export const MINION_ATTACKS = {
   knight: { windup: 0.45, speed: 420, duration: 0.3, startRange: 146, recovery: 1.3, color: 0xff465f },
 } as const;
 export const DASH_SECONDS = 0.18;
-export const ORDINARY_DASH_COOLDOWN_MS = 600;
+export const DASH_COOLDOWN_SECONDS = 3;
+export const DASH_CONE_HALF_ANGLE = 55 * Math.PI / 180;
+export const DASH_CONE_RANGE = 200;
+export const GOBLIN_THROW = {
+  every: 3, maxLive: 4, windup: 0.7, startRange: 245, recovery: 2.4,
+  speed: 240, reflectedSpeed: 360, lifetime: 1.5, hitRadius: 24, color: 0xfca960,
+} as const;
 export const IAI_WINDOW_MS = 140;
 export const IAI_DAMAGE_MULT = 1.4;
 export const MAX_LIVE_ENEMIES = 22;
@@ -490,7 +492,7 @@ export function computeHeroStats(run: RunState, save: MetaSave): ComputedHeroSta
     cleaveRange,
     cleaveArcDeg: weapon.cleaveArcDeg,
     swingInterval,
-    dashCooldown: Math.max(0.55, weapon.dashCooldown * dashCdMult),
+    dashCooldown: DASH_COOLDOWN_SECONDS * dashCdMult,
     goldMult: 1 + save.upgrades.greed * 0.2,
     weapon,
   };
@@ -711,6 +713,25 @@ export function releaseTechnique(state: GuardState, leadMs: number | null, nowMs
 
 export function receiveDashHit(technique: DashTechnique, remainingSeconds: number): boolean {
   return technique !== 'iai' || remainingSeconds <= 0;
+}
+
+export function dashConeContains(
+  direction: number, dx: number, dy: number, range: number = DASH_CONE_RANGE, targetRadius = 0,
+): boolean {
+  const distance = Math.hypot(dx, dy);
+  if (distance > range + targetRadius) return false;
+  const cos = Math.cos(direction);
+  const sin = Math.sin(direction);
+  const forward = dx * cos + dy * sin;
+  const edgeX = Math.cos(DASH_CONE_HALF_ANGLE);
+  const edgeY = Math.sin(DASH_CONE_HALF_ANGLE);
+  if (forward >= distance * edgeX - 1e-9) return true;
+  if (targetRadius === 0) return false;
+
+  // Outside the angle, the closest point of the sector lies on its nearer radial edge.
+  const side = Math.abs(dy * cos - dx * sin);
+  const alongEdge = Math.max(0, Math.min(range, forward * edgeX + side * edgeY));
+  return Math.hypot(forward - alongEdge * edgeX, side - alongEdge * edgeY) <= targetRadius + 1e-9;
 }
 
 export function parryWindowMs(tier: TierId, masteryRank = 0, prep: BossPrep | null = null): number {

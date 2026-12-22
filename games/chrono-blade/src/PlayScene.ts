@@ -11,11 +11,13 @@ import {
   BOSS_PREP_SHIELD_RECHARGE,
   BOSS_PREP_SPEED_BONUS,
   CRYSTAL_TIME_BONUS,
+  DASH_CONE_HALF_ANGLE,
+  DASH_CONE_RANGE,
   DASH_SECONDS,
+  GOBLIN_THROW,
   IAI_WINDOW_MS,
   MINION_ATTACKS,
   MINION_STRIKE_RADIUS,
-  ORDINARY_DASH_COOLDOWN_MS,
   PARRY_TIME_BONUS,
   PEAK_BONUS_GOLD_MULT,
   PEAK_BONUS_SECONDS,
@@ -50,6 +52,7 @@ import {
   computeHeroStats,
   createBossState,
   createRunState,
+  dashConeContains,
   defaultMeta,
   disarmGuardTiming,
   fountainRecovery,
@@ -114,8 +117,10 @@ const WAVE_MARKER_TOP = 145;
 const ENEMY_MOVE_SPEED: Record<EnemyKind, number> = { slime: 195, goblin: 160, knight: 95 };
 const HERO_FIREBALL_CONTACT = 30;
 const BOSS_SLAM_RADIUS = 110;
+const BOSS_TARGET_RADIUS = 68;
+const THUNDER_DASH_RANGE = { overworld: 95, boss: 120 } as const;
 const IAI_EARLY_HINT_MS = 450;
-const GUARD_HINT_RUNS_KEY = 'gk:cb:oneButtonHintRuns';
+const GUARD_HINT_RUNS_KEY = 'gk:cb:frontalDashHintRuns';
 const COUNTER_HINT_RUNS_KEY = 'gk:cb:counterHintRuns';
 const INITIAL_BOSS_DDA_DEBUG = { hpRatio: 1, sinceReflect: 0 };
 const BOSS_PREP_OPTIONS = [
@@ -144,6 +149,8 @@ function waveLineClears(
 
 interface EnemyObj {
   kind: EnemyKind;
+  ranged: boolean;
+  throwPassedHero?: boolean;
   x: number;
   y: number;
   vx: number;
@@ -202,18 +209,30 @@ interface PadObj {
   costText: Phaser.GameObjects.Text;
 }
 
-interface BossProjectile {
+interface CombatProjectile {
   x: number;
   y: number;
   vx: number;
   vy: number;
   parried: boolean;
+  passedHero?: boolean;
   dmg: number;
   sprite: Phaser.GameObjects.Image;
 }
 
+interface MinionProjectile extends CombatProjectile {
+  thrower: EnemyObj;
+  lifetime: number;
+}
+
+interface ImpactForecast {
+  leadMs: number;
+  passProjectile?: () => void;
+}
+
 type IncomingSource =
-  | { kind: 'fireball'; projectile: BossProjectile }
+  | { kind: 'fireball'; projectile: CombatProjectile }
+  | { kind: 'thrown'; projectile: MinionProjectile }
   | { kind: 'slam' }
   | { kind: 'minion'; enemy: EnemyObj };
 
@@ -244,7 +263,6 @@ export class PlayScene extends Phaser.Scene {
   private heroBody!: Phaser.GameObjects.Image;
   private weaponPivot!: Phaser.GameObjects.Container;
   private weaponSprite!: Phaser.GameObjects.Image;
-  private feverAura!: Phaser.GameObjects.Arc;
 
   // Combat & Dash state (100% dt-clamped, 144Hz-safe)
   private swingCooldown = 0;
@@ -252,8 +270,8 @@ export class PlayScene extends Phaser.Scene {
   private swingSide = 1;
   private dashTimer = 0;
   private dashTechnique: DashTechnique = 'dash';
-  private nextOrdinaryDashMs = 0;
-  private dashCooldown = 0;
+  private dashReadyAtMs = 0;
+  private dashRechargeMs = 1;
   private dashDir = { x: 0, y: -1 };
   private dashGhostAcc = 0;
   private invulnTimer = 0;
@@ -329,12 +347,15 @@ export class PlayScene extends Phaser.Scene {
   private armorHintAt = -Infinity;
   private bossSlamTarget = { x: 640, y: 420 };
   private bossTelegraphGfx?: Phaser.GameObjects.Graphics;
-  private bossProjectiles: BossProjectile[] = [];
+  private bossProjectiles: CombatProjectile[] = [];
+  private fanCenterPassedHero = false;
+  private minionProjectiles: MinionProjectile[] = [];
+  private goblinsSpawned = 0;
   private bossHpBarGroup?: Phaser.GameObjects.Container;
   private bossHpFill?: Phaser.GameObjects.Rectangle;
   private bossStaggerFill?: Phaser.GameObjects.Rectangle;
   private bossHpLabel?: Phaser.GameObjects.Text;
-  private timeShieldRing?: Phaser.GameObjects.Graphics;
+  private timeShieldReady?: Phaser.GameObjects.Rectangle;
   private timeShieldCooldown = 0;
 
   // HUD & Overlays
@@ -348,6 +369,7 @@ export class PlayScene extends Phaser.Scene {
   private feverLabel!: Phaser.GameObjects.Text;
   private goldText!: Phaser.GameObjects.Text;
   private dashBarFill!: Phaser.GameObjects.Rectangle;
+  private dashStatusText!: Phaser.GameObjects.Text;
   private muteIcon!: Phaser.GameObjects.Image;
   private guideBox?: Phaser.GameObjects.Container;
   private blessingReturnPhase: 'overworld' | 'boss' = 'overworld';
@@ -382,8 +404,8 @@ export class PlayScene extends Phaser.Scene {
     this.swingSide = 1;
     this.dashTimer = 0;
     this.dashTechnique = 'dash';
-    this.nextOrdinaryDashMs = 0;
-    this.dashCooldown = 0;
+    this.dashReadyAtMs = 0;
+    this.dashRechargeMs = 1;
     this.dashDir = { x: 0, y: -1 };
     this.dashGhostAcc = 0;
     this.invulnTimer = 0;
@@ -440,11 +462,14 @@ export class PlayScene extends Phaser.Scene {
     this.bossSlamTarget = { x: 640, y: 420 };
     this.bossTelegraphGfx = undefined;
     this.bossProjectiles = [];
+    this.fanCenterPassedHero = false;
+    this.minionProjectiles = [];
+    this.goblinsSpawned = 0;
     this.bossHpBarGroup = undefined;
     this.bossHpFill = undefined;
     this.bossStaggerFill = undefined;
     this.bossHpLabel = undefined;
-    this.timeShieldRing = undefined;
+    this.timeShieldReady = undefined;
     this.timeShieldCooldown = 0;
 
     this.guideBox = undefined;
@@ -712,6 +737,7 @@ export class PlayScene extends Phaser.Scene {
 
     this.enemies.push({
       kind,
+      ranged: kind === 'goblin' && ++this.goblinsSpawned % GOBLIN_THROW.every === 0,
       x,
       y,
       vx: 0,
@@ -743,7 +769,6 @@ export class PlayScene extends Phaser.Scene {
     this.heroX = PLAZA_POS.x;
     this.heroY = PLAZA_POS.y - 115;
 
-    this.feverAura = this.add.circle(0, 4, 44, 0xffd95a, 0.28).setStrokeStyle(3, 0x42f5ff).setVisible(false);
     this.heroShadow = this.add.ellipse(0, 24, 46, 16, 0x18102b, 0.36);
     this.heroCape = this.add.image(0, 6, 'cb-hero-cape').setScale(0.55).setOrigin(0.5, 0.15);
     this.heroBody = this.add.image(0, 0, 'cb-hero-body').setScale(0.56);
@@ -754,7 +779,7 @@ export class PlayScene extends Phaser.Scene {
 
     this.guardRing = this.add.circle(0, 0, 38).setStrokeStyle(2, 0x92a9c5).setVisible(false);
     this.heroContainer = this.add
-      .container(this.heroX, this.heroY, [this.feverAura, this.heroShadow, this.heroCape, this.heroBody, this.weaponPivot, this.guardRing])
+      .container(this.heroX, this.heroY, [this.heroShadow, this.heroCape, this.heroBody, this.weaponPivot, this.guardRing])
       .setDepth(25);
   }
 
@@ -872,7 +897,7 @@ export class PlayScene extends Phaser.Scene {
 
     const dashW = this.isMobile ? 168 : 148;
     if (this.isMobile) {
-      addFantasyButton(this, width - 100, height - 68, this.kit.t('guard'), {
+      addFantasyButton(this, width - 100, height - 68, '', {
         width: 168, height: 84, fill: 0x315479, shade: 0x1c304c, border: 0x92a9c5,
         fontSize: 24, depth: 102, scrollFactor: 0,
         onClick: (pointer) => {
@@ -881,11 +906,12 @@ export class PlayScene extends Phaser.Scene {
           if (this.guard.guardHeld) this.guardPointerId = pointer.id;
         },
       }).setName('cb-guard-button');
-    } else {
-      this.add.text(width - 100, height - 39, this.kit.t('dashReadyHint'), {
-        fontFamily: font, fontSize: '16px', color: '#bdefff', stroke: '#18102b', strokeThickness: 4,
-      }).setOrigin(0.5).setScrollFactor(0).setDepth(102);
     }
+    this.dashStatusText = this.add.text(width - 100, height - (this.isMobile ? 68 : 39),
+      this.kit.t(this.isMobile ? 'guard' : 'dashReadyHint'), {
+        fontFamily: font, fontSize: this.isMobile ? '18px' : '16px', fontStyle: 'bold',
+        color: '#bdefff', stroke: '#18102b', strokeThickness: 4,
+      }).setName('cb-dash-status').setOrigin(0.5).setScrollFactor(0).setDepth(103);
     this.add.rectangle(width - 100, height - 20, dashW - 12, 8, 0x120a24).setScrollFactor(0).setDepth(101);
     this.dashBarFill = this.add
       .rectangle(width - 100 - (dashW - 12) / 2, height - 20, dashW - 12, 6, 0x42f5ff)
@@ -981,7 +1007,6 @@ export class PlayScene extends Phaser.Scene {
     }
 
     this.swingCooldown = Math.max(0, this.swingCooldown - dt);
-    this.dashCooldown = Math.max(0, this.dashCooldown - dt);
     this.invulnTimer = Math.max(0, this.invulnTimer - dt);
     this.idleSinceKill += dt;
     stepFever(this.run, dt, this.idleSinceKill);
@@ -995,7 +1020,7 @@ export class PlayScene extends Phaser.Scene {
     } else if (this.run.phase === 'boss') {
       this.refreshBossDifficulty();
       this.timeShieldCooldown = Math.max(0, this.timeShieldCooldown - dt);
-      this.timeShieldRing?.setVisible(this.timeShieldCooldown === 0);
+      this.timeShieldReady?.setVisible(this.timeShieldCooldown === 0);
       this.updateBossArena(dt * enemyTimeScale(this.breakExpiresMs, this.guardClockMs));
     }
 
@@ -1034,7 +1059,7 @@ export class PlayScene extends Phaser.Scene {
       }
     } else {
       this.dashGhostAcc = 0;
-      if (this.guard.guardHeld) speed *= GUARD_MOVE_MULT;
+      if (this.isGuarding) speed *= GUARD_MOVE_MULT;
     }
 
     if (this.run.phase === 'boss') {
@@ -1061,22 +1086,18 @@ export class PlayScene extends Phaser.Scene {
       this.heroCape.setRotation(Math.sin(this.worldTime * 3.5) * 0.06);
     }
 
-    // Fever aura pulse
-    this.feverAura.setVisible(this.run.feverTimer > 0);
-    if (this.run.feverTimer > 0) {
-      this.feverAura.setScale(1 + Math.sin(this.worldTime * 16) * 0.1);
-    }
+    if (this.run.feverTimer > 0) this.heroBody.setTint(0xffdc9e);
+    else this.heroBody.clearTint();
     this.heroBody.setAlpha(this.invulnTimer > 0 ? (Math.floor(this.worldTime * 22) % 2 === 0 ? 0.45 : 1) : 1);
   }
 
-  private triggerDashCleave(technique: DashTechnique, early: boolean): void {
-    if (this.dashTimer > 0) return;
+  private triggerDashCleave(technique: DashTechnique, early: boolean, passProjectile?: () => void): void {
+    if (this.dashTimer > 0 || this.dashCooldownMs > 0 || this.isGuarding) return;
     if (early) this.showDefenseLabel('iaiTooEarly', '#ffab45', 22, 64);
     const isIai = technique === 'iai';
-    if (!isIai) {
-      if (this.guardClockMs < this.nextOrdinaryDashMs) return;
-      this.nextOrdinaryDashMs = this.guardClockMs + ORDINARY_DASH_COOLDOWN_MS;
-    }
+    const stats = computeHeroStats(this.run, this.meta);
+    this.dashRechargeMs = stats.dashCooldown * 1000;
+    this.dashReadyAtMs = this.guardClockMs + this.dashRechargeMs;
     this.awaitingFirstInput = false;
     this.dismissStartGuide();
     const vec = this.inputCtrl.vector();
@@ -1088,10 +1109,8 @@ export class PlayScene extends Phaser.Scene {
     this.dashTimer = DASH_SECONDS;
     this.dashTechnique = technique;
     this.kit.audio.sfx('rush');
-    if (!isIai && this.dashCooldown > 0) return;
-    const stats = computeHeroStats(this.run, this.meta);
-    this.dashCooldown = stats.dashCooldown;
     if (isIai) {
+      passProjectile?.();
       this.run.stats.iais++;
       this.showDefenseLabel('iaiLabel', '#ffd95a', 34, 60);
       if (this.run.phase === 'boss') {
@@ -1100,7 +1119,9 @@ export class PlayScene extends Phaser.Scene {
         this.stunBossFromParry(false);
       }
     }
-    this.executeCleave(this.heroAimAngle, true, false, false, isIai);
+    const direction = this.heroAimAngle;
+    const phase = this.run.phase;
+    this.executeCleave(direction, true, false, false, isIai);
     if (isIai) return;
 
     // Thunder Dash calls lightning bolts along the dash path.
@@ -1108,15 +1129,15 @@ export class PlayScene extends Phaser.Scene {
     if (thunderDash) {
       for (let i = 1; i <= thunderDash.bolts; i++) {
         this.time.delayedCall(i * 55, () => {
-          if (this.runEnded || this.pausedByUser || this.choosingDraft) return;
-          this.strikeLightning(this.heroX, this.heroY, Math.round(stats.atk * 1.2));
+          if (this.runEnded || this.pausedByUser || this.run.phase !== phase || this.isGuarding) return;
+          this.strikeLightning(this.heroX, this.heroY, Math.round(stats.atk * 1.2), direction);
         });
       }
     }
   }
 
   private tryAutoCleave(): void {
-    if (this.guard.guardHeld || this.swingCooldown > 0 || this.dashTimer > 0) return;
+    if (this.isGuarding || this.swingCooldown > 0 || this.dashTimer > 0) return;
     const stats = computeHeroStats(this.run, this.meta);
     const detectR = stats.cleaveRange * 1.18;
     let bestAngle: number | null = null;
@@ -1158,7 +1179,7 @@ export class PlayScene extends Phaser.Scene {
         this.counterComboUntil = this.guardClockMs + 450;
         this.executeCleave(bestAngle, false, false, true);
         for (let i = 1; i < 3; i++) this.time.delayedCall(i * 225, () => {
-          if (!this.runEnded && !this.pausedByUser && !this.choosingDraft && !this.guard.guardHeld
+          if (!this.runEnded && !this.pausedByUser && !this.choosingDraft && !this.isGuarding
             && this.guardClockMs <= this.counterComboUntil) this.executeCleave(bestAngle!, false, false, true);
         });
       } else this.executeCleave(bestAngle, false);
@@ -1166,37 +1187,41 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private executeCleave(aimAngle: number, isDash: boolean, isEcho = false, counterSlash = false, isIai = false): void {
+    if (this.isGuarding) return;
     const stats = computeHeroStats(this.run, this.meta);
     if (!isEcho) this.swingCount += 1;
     const whirlwind = blessingEffect('whirlwind', this.run.blessings.whirlwind);
     const whirlwindBonus = !isEcho && this.swingCount % 2 === 0 ? (whirlwind?.rangeBonus ?? 0) : 0;
     const isWhirlwind = whirlwindBonus > 0;
-    const range = stats.cleaveRange * (isDash || counterSlash ? 1.25 : 1 + whirlwindBonus / 100);
-    const arcRad = Phaser.Math.DegToRad(isDash || isWhirlwind || counterSlash ? 360 : stats.cleaveArcDeg);
+    const range = isDash ? DASH_CONE_RANGE : stats.cleaveRange * (counterSlash ? 1.25 : 1 + whirlwindBonus / 100);
+    const arcRad = isDash ? DASH_CONE_HALF_ANGLE * 2 : Phaser.Math.DegToRad(isWhirlwind || counterSlash ? 360 : stats.cleaveArcDeg);
 
     // Animate articulated weapon swing!
     if (!isEcho) {
       this.swingSide *= -1;
-      const startRot = aimAngle - (this.swingSide * Math.PI) * 0.48 + Math.PI / 2;
-      const endRot = aimAngle + (this.swingSide * Math.PI) * 0.48 + Math.PI / 2;
+      const sweep = this.swingSide * (isDash ? DASH_CONE_HALF_ANGLE : Math.PI * 0.48);
+      const startRot = aimAngle - sweep + Math.PI / 2;
+      const endRot = aimAngle + sweep + Math.PI / 2;
       this.weaponPivot.setRotation(startRot);
       this.tweens.add({ targets: this.weaponPivot, rotation: endRot, duration: 115, ease: 'Cubic.easeOut' });
     }
 
     // Draw tapered luminous cel-shaded crescent slash trail!
-    this.drawSlashTrail(this.heroX, this.heroY, aimAngle, range, arcRad, isDash || isWhirlwind || counterSlash, isEcho);
+    this.drawSlashTrail(this.heroX, this.heroY, aimAngle, range, arcRad, isDash || isWhirlwind || counterSlash, isEcho, isDash);
 
     // Twin Echo Slash blessing fires a delayed spectral second cleave!
     const echo = blessingEffect('twin-echo', this.run.blessings['twin-echo']);
     if (!isEcho && !isIai && echo) {
+      const phase = this.run.phase;
       this.time.delayedCall(140, () => {
-        if (!this.runEnded && !this.pausedByUser && !this.choosingDraft && !this.guard.guardHeld) {
-          this.executeCleave(aimAngle, false, true);
+        if (!this.runEnded && !this.pausedByUser && this.run.phase === phase && !this.isGuarding) {
+          this.executeCleave(aimAngle, isDash, true);
         }
       });
     }
 
-    const inArc = (tx: number, ty: number, pad = 22): boolean => {
+    const inArc = (tx: number, ty: number, pad: number, dashTargetRadius = 0): boolean => {
+      if (isDash) return dashConeContains(aimAngle, tx - this.heroX, ty - this.heroY, range, dashTargetRadius);
       const dist = Phaser.Math.Distance.Between(this.heroX, this.heroY, tx, ty);
       if (dist > range + pad) return false;
       if (arcRad >= Math.PI * 1.9) return true;
@@ -1205,7 +1230,8 @@ export class PlayScene extends Phaser.Scene {
     };
 
     const feverOn = this.run.feverTimer > 0;
-    const isCrit = isDash || Math.random() < 0.16;
+    const isDashDamage = isDash && !isEcho;
+    const isCrit = isDashDamage || Math.random() < 0.16;
     const echoMult = isEcho && echo ? echo.damage / 100 : 1;
     const cleaveMult = echoMult * (chronoBreakActive(this.breakExpiresMs, this.guardClockMs) ? 2 : 1) * (counterSlash ? 2.2 : 1);
 
@@ -1215,7 +1241,7 @@ export class PlayScene extends Phaser.Scene {
       for (const e of this.enemies) {
         if (!e.alive || !inArc(e.x, e.y, 26)) continue;
         hitAny = true;
-        const dmg = this.consumePunish(e, Math.max(1, Math.round(computeCleaveDamage(stats, { isDash, isIai, isCrit, feverActive: feverOn }) * cleaveMult)));
+        const dmg = this.consumePunish(e, Math.max(1, Math.round(computeCleaveDamage(stats, { isDash: isDashDamage, isIai, isCrit, feverActive: feverOn }) * cleaveMult)));
         e.hp -= dmg;
         if (freeze) e.chillTimer = freeze.duration;
 
@@ -1232,7 +1258,7 @@ export class PlayScene extends Phaser.Scene {
         this.popFloatingText(e.x, e.y - 36, isCrit ? `${dmg}!` : `${dmg}`, isCrit ? '#ffd95a' : '#ffffff', isCrit ? 24 : 20, false);
 
         if (e.hp <= 0) {
-          this.killEnemy(e, isDash);
+          this.killEnemy(e, isDashDamage);
         } else {
           e.hpFill.width = Math.max(0, 42 * (e.hp / e.maxHp));
         }
@@ -1255,13 +1281,13 @@ export class PlayScene extends Phaser.Scene {
         this.fx.shake(isDash ? 0.2 : 0.1);
       }
     } else if (this.run.phase === 'boss' && this.bossState && this.bossState.hp > 0) {
-      if ((isIai || this.bossAiState !== 'leapUp') && inArc(this.bossX, this.bossY, 68)) {
+      if ((isIai || this.bossAiState !== 'leapUp') && inArc(this.bossX, this.bossY, BOSS_TARGET_RADIUS, BOSS_TARGET_RADIUS)) {
         const staggered = this.bossState.staggerTimer > 0;
         const dmg = Math.max(
           1,
-          Math.round(computeCleaveDamage(stats, { isDash, isIai, isCrit, feverActive: feverOn }) * cleaveMult),
+          Math.round(computeCleaveDamage(stats, { isDash: isDashDamage, isIai, isCrit, feverActive: feverOn }) * cleaveMult),
         );
-        this.damageBoss(dmg, isDash ? 'dash' : 'cleave', isCrit || staggered);
+        this.damageBoss(dmg, isDashDamage ? 'dash' : 'cleave', isCrit || staggered);
         const vampiric = blessingEffect('vampiric-edge', this.run.blessings['vampiric-edge']);
         if (vampiric && isCrit) this.healFromVampiricEdge(vampiric.critHeal);
       }
@@ -1274,12 +1300,17 @@ export class PlayScene extends Phaser.Scene {
     }
   }
 
-  private drawSlashTrail(x: number, y: number, aimAngle: number, radius: number, arcRad: number, heavy: boolean, isEcho: boolean): void {
+  private drawSlashTrail(x: number, y: number, aimAngle: number, radius: number, arcRad: number, heavy: boolean, isEcho: boolean, frontal: boolean): void {
     const g = this.add.graphics().setDepth(24);
     if (this.run.phase === 'boss') g.setScrollFactor(0);
     const start = aimAngle - arcRad / 2;
     const end = aimAngle + arcRad / 2;
     const outerCol = isEcho ? 0xc45cff : heavy || this.run.feverTimer > 0 ? 0xffd95a : 0x42f5ff;
+    if (frontal) {
+      g.fillStyle(outerCol, 0.16);
+      g.slice(x, y, radius, start, end);
+      g.fillPath();
+    }
 
     g.lineStyle(heavy ? 22 : 15, outerCol, 0.42);
     g.beginPath();
@@ -1294,19 +1325,23 @@ export class PlayScene extends Phaser.Scene {
     this.tweens.add({ targets: g, alpha: 0, duration: 155, onComplete: () => g.destroy() });
   }
 
-  private strikeLightning(x: number, y: number, dmg: number): void {
+  private strikeLightning(x: number, y: number, dmg: number, direction: number): void {
     const g = this.add.graphics().setDepth(35);
+    const range = this.run.phase === 'boss' ? THUNDER_DASH_RANGE.boss : THUNDER_DASH_RANGE.overworld;
     if (this.run.phase === 'boss') g.setScrollFactor(0);
+    const bx = x + Math.cos(direction) * 70;
+    const by = y + Math.sin(direction) * 70;
     g.lineStyle(6, 0x42f5ff, 0.95);
-    g.lineBetween(x + 12, y - 160, x - 10, y - 80);
-    g.lineBetween(x - 10, y - 80, x + 6, y);
+    g.lineBetween(bx + 12, by - 160, bx - 10, by - 80);
+    g.lineBetween(bx - 10, by - 80, bx + 6, by);
     g.fillStyle(0xffd95a, 0.35);
-    g.fillCircle(x, y, 52);
+    g.slice(x, y, range, direction - DASH_CONE_HALF_ANGLE, direction + DASH_CONE_HALF_ANGLE);
+    g.fillPath();
     this.tweens.add({ targets: g, alpha: 0, duration: 220, onComplete: () => g.destroy() });
 
     if (this.run.phase === 'overworld') {
       for (const e of this.enemies) {
-        if (!e.alive || Phaser.Math.Distance.Between(x, y, e.x, e.y) > 95) continue;
+        if (!e.alive || !dashConeContains(direction, e.x - x, e.y - y, range)) continue;
         const damage = this.consumePunish(e, dmg);
         e.hp -= damage;
         this.popFloatingText(e.x, e.y - 34, `${damage}`, '#42f5ff', 20, false);
@@ -1314,7 +1349,7 @@ export class PlayScene extends Phaser.Scene {
         else e.hpFill.width = Math.max(0, 42 * (e.hp / e.maxHp));
       }
     } else if (this.run.phase === 'boss' && this.bossState && this.bossAiState !== 'leapUp') {
-      if (Phaser.Math.Distance.Between(x, y, this.bossX, this.bossY) < 120) {
+      if (dashConeContains(direction, this.bossX - x, this.bossY - y, range, BOSS_TARGET_RADIUS)) {
         this.damageBoss(dmg, 'lightning', true);
       }
     }
@@ -1584,7 +1619,6 @@ export class PlayScene extends Phaser.Scene {
             this.onPadPurchase(pad.x, pad.y);
             this.run.hp += recovery.healed;
             pad.cooldown = recovery.cooldown;
-            this.dashCooldown = 0;
             this.kit.audio.sfx('shield');
             this.fx.burst(pad.x, pad.y, { color: 0x2ee88a, count: 16, speed: 240, lifespanMs: 380 });
             const label = recovery.fullHeal ? this.kit.t('fullHp') : this.fmt('fountainHeal', { n: recovery.healed });
@@ -1647,6 +1681,8 @@ export class PlayScene extends Phaser.Scene {
 
     // Enemy movement and timers slow independently of player actions and the wave rhythm.
     dt *= enemyTimeScale(this.breakExpiresMs, this.guardClockMs);
+    this.updateMinionProjectiles(dt);
+    if (this.runEnded) return;
     const freeze = blessingEffect('chrono-freeze', this.run.blessings['chrono-freeze']);
     for (const e of this.enemies) {
       if (!e.alive) continue;
@@ -1671,6 +1707,9 @@ export class PlayScene extends Phaser.Scene {
         e.telegraphTimer = Math.max(0, e.telegraphTimer - dt);
         if (e.telegraphTimer > 0) {
           this.drawMinionWindup(e, speedMult);
+        } else if (e.ranged) {
+          e.aiTimer = GOBLIN_THROW.recovery;
+          this.throwMinionProjectile(e);
         } else {
           e.lungeTimer = attack.duration;
           e.strikeSpent = false;
@@ -1680,8 +1719,10 @@ export class PlayScene extends Phaser.Scene {
         }
       } else {
         e.aiTimer = Math.max(0, e.aiTimer - dt);
-        if (e.aiTimer === 0 && dist <= attack.startRange * speedMult) {
-          e.telegraphTimer = this.minionWindup(e.kind);
+        const startRange = e.ranged ? GOBLIN_THROW.startRange : attack.startRange * speedMult;
+        if (e.aiTimer === 0 && dist <= startRange && (!e.ranged || this.canBeginThrow())) {
+          e.telegraphTimer = this.minionWindup(e);
+          e.throwPassedHero = false;
           e.lungeDirX = Math.cos(ang);
           e.lungeDirY = Math.sin(ang);
           e.vx = 0;
@@ -1711,24 +1752,98 @@ export class PlayScene extends Phaser.Scene {
     }
   }
 
-  private minionWindup(kind: EnemyKind): number {
-    return kind === 'knight' ? knightTelegraphSeconds(this.run.tier) : MINION_ATTACKS[kind].windup;
+  private minionWindup(enemy: EnemyObj): number {
+    if (enemy.ranged) return GOBLIN_THROW.windup;
+    return enemy.kind === 'knight' ? knightTelegraphSeconds(this.run.tier) : MINION_ATTACKS[enemy.kind].windup;
   }
 
   private drawMinionWindup(enemy: EnemyObj, speedMult: number): void {
     const { x, y, lungeDirX, lungeDirY, telegraphLine: warning } = enemy;
-    const { color, speed, duration } = MINION_ATTACKS[enemy.kind];
-    const reach = speed * speedMult * duration;
+    const attack = MINION_ATTACKS[enemy.kind];
+    const color = enemy.ranged ? GOBLIN_THROW.color : attack.color;
+    const radius = enemy.ranged ? GOBLIN_THROW.hitRadius : MINION_STRIKE_RADIUS;
+    const reach = enemy.ranged ? GOBLIN_THROW.speed * GOBLIN_THROW.lifetime : attack.speed * speedMult * attack.duration;
     const endX = x + lungeDirX * reach;
     const endY = y + lungeDirY * reach;
-    const progress = 1 - enemy.telegraphTimer / this.minionWindup(enemy.kind);
-    warning.lineStyle(MINION_STRIKE_RADIUS * 2, color, 0.18);
+    const progress = 1 - enemy.telegraphTimer / this.minionWindup(enemy);
+    warning.lineStyle(radius * 2, color, 0.18);
     warning.lineBetween(x, y, endX, endY);
     warning.lineStyle(3, color, 0.88);
     warning.strokeCircle(x, y, 25 + progress * 7);
-    warning.strokeCircle(endX, endY, MINION_STRIKE_RADIUS);
+    warning.strokeCircle(endX, endY, radius);
     warning.lineStyle(5, color, 0.95);
     warning.lineBetween(x, y, x + lungeDirX * reach * progress, y + lungeDirY * reach * progress);
+  }
+
+  private throwMinionProjectile(thrower: EnemyObj): void {
+    if (this.minionProjectiles.length >= GOBLIN_THROW.maxLive) return;
+    const { x, y, lungeDirX, lungeDirY } = thrower;
+    const { atk } = combatStatsForLoop(thrower.kind, this.run.loop, this.run.tier, this.run.step, this.activeSeconds);
+    const sprite = this.add.image(x, y, 'cb-fireball').setScale(0.38).setDepth(26);
+    this.minionProjectiles.push({
+      thrower, x, y, vx: lungeDirX * GOBLIN_THROW.speed, vy: lungeDirY * GOBLIN_THROW.speed,
+      lifetime: GOBLIN_THROW.lifetime, parried: false, passedHero: thrower.throwPassedHero, dmg: atk, sprite,
+    });
+  }
+
+  private canBeginThrow(): boolean {
+    const windingUp = this.enemies.filter((enemy) =>
+      enemy.alive && enemy.ranged && enemy.stunTimer <= 0 && enemy.telegraphTimer > 0).length;
+    return this.minionProjectiles.length + windingUp < GOBLIN_THROW.maxLive;
+  }
+
+  private updateMinionProjectiles(dt: number): void {
+    for (let i = this.minionProjectiles.length - 1; i >= 0; i--) {
+      const shot = this.minionProjectiles[i]!;
+      const { x, y, vx, vy } = shot;
+      const step = Math.min(dt, shot.lifetime);
+      const crosses = (tx: number, ty: number) => strikeTimingMs(tx - x, ty - y, vx, vy, GOBLIN_THROW.hitRadius, 0, step);
+      shot.x += vx * step;
+      shot.y += vy * step;
+      shot.lifetime -= step;
+      shot.sprite.setPosition(shot.x, shot.y).setRotation(shot.sprite.rotation + dt * 8);
+
+      let spent = false;
+      if (shot.parried) {
+        let target: EnemyObj | undefined;
+        let soonest = Infinity;
+        for (const enemy of this.enemies) {
+          if (!enemy.alive) continue;
+          const impact = crosses(enemy.x, enemy.y);
+          if (impact !== null && impact < soonest) {
+            soonest = impact;
+            target = enemy;
+          }
+        }
+        if (target) {
+          target.hp -= shot.dmg;
+          this.popFloatingText(target.x, target.y - 34, String(shot.dmg), '#42f5ff', 20, false);
+          if (target.hp <= 0) this.killEnemy(target, false);
+          else target.hpFill.width = 42 * target.hp / target.maxHp;
+          spent = true;
+        }
+      } else if (!shot.passedHero && crosses(this.heroX, this.heroY) !== null) {
+        const result = this.resolveIncomingHit({ kind: 'thrown', projectile: shot }, shot.dmg);
+        spent = result === 'block' || result === 'hit';
+        shot.passedHero = result === 'iai' || result === 'ignore';
+      }
+      if (spent || shot.lifetime <= 0 || shot.x < 0 || shot.y < 0 || shot.x > WORLD_W || shot.y > WORLD_H) {
+        shot.sprite.destroy();
+        this.minionProjectiles.splice(i, 1);
+      }
+      if (this.runEnded) return;
+    }
+  }
+
+  private deflectMinionProjectile(shot: MinionProjectile): void {
+    const angle = shot.thrower.alive
+      ? Phaser.Math.Angle.Between(shot.x, shot.y, shot.thrower.x, shot.thrower.y)
+      : Math.atan2(-shot.vy, -shot.vx);
+    shot.parried = true;
+    shot.vx = Math.cos(angle) * GOBLIN_THROW.reflectedSpeed;
+    shot.vy = Math.sin(angle) * GOBLIN_THROW.reflectedSpeed;
+    shot.lifetime = GOBLIN_THROW.lifetime;
+    shot.sprite.setTexture('cb-fireball-parried').setScale(0.46);
   }
 
   private refreshGoldAffordability(): void {
@@ -1950,6 +2065,8 @@ export class PlayScene extends Phaser.Scene {
       e.telegraphLine.destroy();
     }
     this.enemies = [];
+    for (const shot of this.minionProjectiles) shot.sprite.destroy();
+    this.minionProjectiles = [];
     for (const o of this.orbs) o.sprite.destroy();
     this.orbs = [];
 
@@ -1982,9 +2099,9 @@ export class PlayScene extends Phaser.Scene {
     this.heroY = height - 140;
     this.heroContainer.setScrollFactor(0).setPosition(this.heroX, this.heroY);
     if (this.run.bossPrep === 'timeShield') {
-      this.timeShieldRing = this.add.graphics();
-      this.timeShieldRing.lineStyle(3, 0x42f5ff, 0.9).strokeEllipse(0, 9, 74, 51);
-      this.heroContainer.add(this.timeShieldRing);
+      this.timeShieldReady = this.add.rectangle(0, -52, 12, 12, 0x42f5ff)
+        .setAngle(45).setStrokeStyle(2, 0xffffff);
+      this.heroContainer.add(this.timeShieldReady);
     }
 
     // Articulated HD Cel-Shaded Boss
@@ -2177,9 +2294,10 @@ export class PlayScene extends Phaser.Scene {
           this.popFloatingText(fb.x, fb.y - 26, this.fmt('timeGain', { n: PARRY_TIME_BONUS }), '#42f5ff', 26, true);
           this.damageBoss(fb.dmg, 'reflected-fireball', true);
         }
-      } else if (Phaser.Math.Distance.Between(fb.x, fb.y, this.heroX, this.heroY) <= HERO_FIREBALL_CONTACT) {
+      } else if (!fb.passedHero && Phaser.Math.Distance.Between(fb.x, fb.y, this.heroX, this.heroY) <= HERO_FIREBALL_CONTACT) {
         const result = this.resolveIncomingHit({ kind: 'fireball', projectile: fb }, fb.dmg);
-        if (result === 'block' || result === 'hit' || result === 'iai') {
+        if (result === 'iai') fb.passedHero = true;
+        if (result === 'block' || result === 'hit') {
           fb.sprite.destroy();
           this.bossProjectiles.splice(i, 1);
         }
@@ -2199,6 +2317,7 @@ export class PlayScene extends Phaser.Scene {
   private startBossFan(): void {
     this.bossAiState = 'chargeFan';
     this.bossAiTimer = FAN_CHARGE_TIME;
+    this.fanCenterPassedHero = false;
     this.bossSprite?.setY(0);
   }
 
@@ -2234,6 +2353,7 @@ export class PlayScene extends Phaser.Scene {
         vx: Math.cos(a) * spd,
         vy: Math.sin(a) * spd,
         parried: false,
+        passedHero: this.fanCenterPassedHero && frac === 0,
         dmg: boss.atk,
         sprite,
       });
@@ -2245,7 +2365,7 @@ export class PlayScene extends Phaser.Scene {
     return (boss.enraged ? 380 : 320) * this.ddaDebug.fireballSpeedMult;
   }
 
-  private parryProjectile(fb: BossProjectile): void {
+  private parryProjectile(fb: CombatProjectile): void {
     fb.parried = true;
     this.lastReflectAt = this.activeSeconds;
     const stats = computeHeroStats(this.run, this.meta);
@@ -2313,6 +2433,14 @@ export class PlayScene extends Phaser.Scene {
       this.run.phase === 'boss' ? this.run.bossPrep : null);
   }
 
+  private get dashCooldownMs(): number {
+    return Math.max(0, this.dashReadyAtMs - this.guardClockMs);
+  }
+
+  private get isGuarding(): boolean {
+    return this.guard.guardHeld && this.dashCooldownMs === 0 && this.dashTimer <= 0 && !this.choosingDraft;
+  }
+
   get parryDebug() {
     if (!this.ready) return undefined;
     const { parries, perfectParries, iais, blocks, parryableHitsTaken } = this.run.stats;
@@ -2320,8 +2448,9 @@ export class PlayScene extends Phaser.Scene {
       windowMs: this.guardWindowMs,
       iaiWindowMs: IAI_WINDOW_MS,
       lastPressMs: this.guard.lastPressMs,
-      guardHeld: this.guard.guardHeld,
+      guardHeld: this.isGuarding,
       iaiActive: !receiveDashHit(this.dashTechnique, this.dashTimer),
+      dashCooldownMs: this.dashCooldownMs,
       chain: liveParryChain(this.chain, this.lastParryMs, this.guardClockMs),
       counts: { parry: parries, perfectGuard: perfectParries, iai: iais, block: blocks, hit: parryableHitsTaken, tooLate: this.tooLateCount },
     };
@@ -2329,12 +2458,13 @@ export class PlayScene extends Phaser.Scene {
 
   guardDown(): void {
     if (!this.ready || this.runEnded || this.pausedByUser || this.run.phase === 'bossPrep' || this.guard.guardHeld) return;
-    this.guard = pressGuard(this.guard, this.guardClockMs);
-    if (this.dashTimer > 0 && this.dashTechnique === 'dash') {
-      this.dashTimer = 0;
-      this.dashGhostAcc = 0;
+    if (this.dashCooldownMs > 0) {
+      this.guard = disarmGuardTiming({ ...this.guard, guardHeld: true });
+      if (!this.choosingDraft) this.showDefenseLabel('dashRefused', '#ffab45', 24, 62);
+      return;
     }
-    if (this.run.phase === 'blessing') {
+    this.guard = pressGuard(this.guard, this.guardClockMs);
+    if (this.choosingDraft) {
       this.guard = disarmGuardTiming(this.guard);
       return;
     }
@@ -2352,12 +2482,13 @@ export class PlayScene extends Phaser.Scene {
     if (!this.ready || this.runEnded || this.pausedByUser || !this.guard.guardHeld) return;
     const held = this.guard;
     this.guard = releaseGuard(this.guard);
-    if (this.choosingDraft) return;
-    const leadMs = this.predictNextImpactMs();
+    if (this.choosingDraft || this.dashCooldownMs > 0) return;
+    const forecast = this.predictNextImpact();
+    const leadMs = forecast?.leadMs ?? null;
     const nowMs = this.guardClockMs;
     const technique = releaseTechnique(held, leadMs, nowMs);
     const early = nowMs >= held.iaiEligibleAtMs && leadMs !== null && leadMs > IAI_WINDOW_MS && leadMs <= IAI_EARLY_HINT_MS;
-    if (technique) this.triggerDashCleave(technique, early);
+    if (technique) this.triggerDashCleave(technique, early, forecast?.passProjectile);
     this.updateGuardVisuals();
   }
 
@@ -2368,13 +2499,12 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private updateGuardVisuals(): void {
-    const guarding = this.guard.guardHeld && this.dashTimer <= 0;
-    const iai = !receiveDashHit(this.dashTechnique, this.dashTimer);
+    const guarding = this.isGuarding;
     const open = classifyIncomingHit({ impactMs: this.guardClockMs, lastWindowOpenMs: this.guard.lastWindowOpenMs,
       windowMs: this.guardWindowMs, guardHeld: guarding }) === 'parry';
     const iaiReady = guarding && releaseTechnique(this.guard, this.predictNextImpactMs(), this.guardClockMs) === 'iai';
-    this.guardRing.setVisible(guarding || iai)
-      .setStrokeStyle(open || iai || iaiReady ? 4 : 2, iai || iaiReady ? 0xffd95a : open ? 0x42f5ff : 0x92a9c5);
+    this.guardRing.setVisible(guarding)
+      .setStrokeStyle(open || iaiReady ? 4 : 2, iaiReady ? 0xffd95a : open ? 0x42f5ff : 0x92a9c5);
     const breaking = chronoBreakActive(this.breakExpiresMs, this.guardClockMs);
     this.breakOverlay.setVisible(breaking);
     const target = chronoBreakChainTarget(this.run.tier);
@@ -2383,38 +2513,55 @@ export class PlayScene extends Phaser.Scene {
   }
 
   predictNextImpactMs(): number | null {
+    return this.predictNextImpact()?.leadMs ?? null;
+  }
+
+  private predictNextImpact(): ImpactForecast | null {
     if (!this.ready || this.runEnded || this.pausedByUser || this.choosingDraft) return null;
     const speed = enemyTimeScale(this.breakExpiresMs, this.guardClockMs);
     const invulnerableMs = this.invulnTimer * 1000;
-    let soonest = Infinity;
-    const consider = (enemyLeadMs: number) => {
+    let soonest: ImpactForecast | null = null;
+    const consider = (enemyLeadMs: number, passProjectile?: () => void) => {
       const leadMs = enemyLeadMs / speed;
-      if (leadMs >= invulnerableMs) soonest = Math.min(leadMs, soonest);
+      if (leadMs >= invulnerableMs && leadMs < (soonest?.leadMs ?? Infinity)) {
+        soonest = { leadMs, passProjectile };
+      }
     };
-    const check = (x: number, y: number, vx: number, vy: number, radius: number, windup: number, active: number) => {
+    const check = (x: number, y: number, vx: number, vy: number, radius: number, windup: number, active: number, passProjectile?: () => void) => {
       const time = strikeTimingMs(this.heroX - x, this.heroY - y, vx, vy, radius, windup, active);
-      if (time !== null) consider(time);
+      if (time !== null) consider(time, passProjectile);
+    };
+    const checkProjectile = (shot: CombatProjectile, radius: number, lifetime: number) => {
+      if (shot.parried || shot.passedHero) return;
+      check(shot.x, shot.y, shot.vx, shot.vy, radius, 0, lifetime, () => { shot.passedHero = true; });
     };
     if (this.run.phase === 'boss') {
       for (const projectile of this.bossProjectiles) {
-        if (!projectile.parried) check(projectile.x, projectile.y, projectile.vx, projectile.vy, HERO_FIREBALL_CONTACT, 0, Infinity);
+        checkProjectile(projectile, HERO_FIREBALL_CONTACT, Infinity);
       }
       const boss = this.bossState;
       if (boss && (this.bossAiState === 'leapUp' || this.bossAiState === 'chargeFan')) {
         const timer = Math.max(0, this.bossAiTimer) * this.ddaDebug.cooldownMult / (boss.enraged ? 1.28 : 1);
-        if (this.bossAiState === 'chargeFan') {
+        if (this.bossAiState === 'chargeFan' && !this.fanCenterPassedHero) {
           const distance = Phaser.Math.Distance.Between(this.heroX, this.heroY, this.bossX, this.bossY);
           const travel = Math.max(0, distance - HERO_FIREBALL_CONTACT) / this.bossFireballSpeed(boss);
-          consider((timer + travel) * 1000);
-        } else if (Phaser.Math.Distance.Between(this.heroX, this.heroY, this.bossSlamTarget.x, this.bossSlamTarget.y) <= BOSS_SLAM_RADIUS) {
+          consider((timer + travel) * 1000, () => { this.fanCenterPassedHero = true; });
+        } else if (this.bossAiState === 'leapUp'
+          && Phaser.Math.Distance.Between(this.heroX, this.heroY, this.bossSlamTarget.x, this.bossSlamTarget.y) <= BOSS_SLAM_RADIUS) {
           consider(timer * 1000);
         }
       }
     } else {
+      for (const shot of this.minionProjectiles) {
+        checkProjectile(shot, GOBLIN_THROW.hitRadius, shot.lifetime);
+      }
       const freeze = blessingEffect('chrono-freeze', this.run.blessings['chrono-freeze']);
       for (const enemy of this.enemies) {
         if (!enemy.alive || enemy.stunTimer > 0) continue;
-        if (enemy.telegraphTimer > 0) {
+        if (enemy.ranged && enemy.telegraphTimer > 0 && !enemy.throwPassedHero) {
+          check(enemy.x, enemy.y, enemy.lungeDirX * GOBLIN_THROW.speed, enemy.lungeDirY * GOBLIN_THROW.speed,
+            GOBLIN_THROW.hitRadius, enemy.telegraphTimer, GOBLIN_THROW.lifetime, () => { enemy.throwPassedHero = true; });
+        } else if (!enemy.ranged && enemy.telegraphTimer > 0) {
           const attack = MINION_ATTACKS[enemy.kind];
           const speedMult = enemy.chillTimer > enemy.telegraphTimer && freeze ? 1 - freeze.slow / 100 : 1;
           check(enemy.x, enemy.y, enemy.lungeDirX * attack.speed * speedMult, enemy.lungeDirY * attack.speed * speedMult,
@@ -2424,7 +2571,7 @@ export class PlayScene extends Phaser.Scene {
         }
       }
     }
-    return Number.isFinite(soonest) ? soonest : null;
+    return soonest;
   }
 
   private consumePunish(enemy: EnemyObj, damage: number): number {
@@ -2439,7 +2586,7 @@ export class PlayScene extends Phaser.Scene {
     if (this.invulnTimer > 0) return 'ignore';
     const timing = {
       impactMs: this.guardClockMs, lastWindowOpenMs: this.guard.lastWindowOpenMs,
-      windowMs: this.guardWindowMs, guardHeld: this.guard.guardHeld && this.dashTimer <= 0,
+      windowMs: this.guardWindowMs, guardHeld: this.isGuarding,
     };
     const result = classifyIncomingHit(timing);
     if (result !== 'parry') {
@@ -2478,6 +2625,7 @@ export class PlayScene extends Phaser.Scene {
     }
 
     if (source.kind === 'fireball') this.parryProjectile(source.projectile);
+    else if (source.kind === 'thrown') this.deflectMinionProjectile(source.projectile);
     else if ('enemy' in source) {
       const enemy = source.enemy;
       const angle = Phaser.Math.Angle.Between(this.heroX, this.heroY, enemy.x, enemy.y);
@@ -2509,9 +2657,6 @@ export class PlayScene extends Phaser.Scene {
     this.hitStopTimer = Math.max(this.hitStopTimer, 0.08);
     this.kit.audio.sfx('shield');
     this.showDefenseLabel('perfectParryLabel', '#42f5ff', 34, 60);
-    const ring = this.add.circle(this.heroX, this.heroY, 36, 0x42f5ff, 0.18).setStrokeStyle(4, 0x42f5ff).setDepth(30);
-    if (this.run.phase === 'boss') ring.setScrollFactor(0);
-    this.tweens.add({ targets: ring, scale: 2.3, alpha: 0, duration: 240, onComplete: () => ring.destroy() });
     this.updateGuardVisuals();
     return 'parry';
   }
@@ -2548,7 +2693,7 @@ export class PlayScene extends Phaser.Scene {
       const charged = this.timeShieldCooldown === 0;
       this.timeShieldCooldown = BOSS_PREP_SHIELD_RECHARGE;
       if (charged) {
-        this.timeShieldRing?.setVisible(false);
+        this.timeShieldReady?.setVisible(false);
         this.invulnTimer = 0.55;
         this.kit.audio.sfx('shield');
         return false;
@@ -2733,7 +2878,6 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private updateHud(): void {
-    const stats = computeHeroStats(this.run, this.meta);
     this.lvText.setText(this.fmt('hudLevel', { n: this.run.level }));
     this.hpFill.width = Math.max(0, 246 * (this.run.hp / this.run.maxHp));
     const danger = this.run.hp < this.run.maxHp * 0.3;
@@ -2765,7 +2909,13 @@ export class PlayScene extends Phaser.Scene {
     }
 
     const dashW = (this.isMobile ? 168 : 148) - 12;
-    const dashPct = 1 - Math.min(1, this.dashCooldown / stats.dashCooldown);
+    const remaining = this.dashCooldownMs;
+    const dashPct = 1 - Math.min(1, remaining / this.dashRechargeMs);
     this.dashBarFill.width = Math.max(0, dashW * dashPct);
+    this.dashStatusText.setText(remaining > 0
+      ? this.fmt('dashCooling', { seconds: (Math.ceil(remaining / 100) / 10).toFixed(1) })
+      : this.kit.t(this.isMobile ? 'guard' : 'dashReadyHint'));
+    const dashColor = remaining > 0 ? '#ffbc85' : '#bdefff';
+    if (this.dashStatusText.style.color !== dashColor) this.dashStatusText.setColor(dashColor);
   }
 }

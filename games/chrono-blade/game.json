@@ -1,6 +1,6 @@
 {
   "slug": "chrono-blade",
-  "version": "1.11.0",
+  "version": "1.11.1",
   "title": {
     "en": "Chrono Blade",
     "zh-TW": "時光斬勇者"
@@ -10,8 +10,8 @@
     "zh-TW": "看準敵人的攻擊前搖，使出精準防禦與居合斬。迎戰逐漸增強的怪物浪潮，在空檔收集戰利品並開啟魔王門。回營地用時光魔晶強化，挑戰下一個輪迴。"
   },
   "instructions": {
-    "en": "Move with WASD, the arrow keys, or the touch joystick. Hold Space or GUARD / DASH for half damage. Press just before impact for a perfect guard. Release to dash, or release as the ring turns gold for an invulnerable iai slash. Defeat monsters to open the Demon Gate and choose a Blessing when offered.",
-    "zh-TW": "用 WASD、方向鍵或觸控搖桿移動。按住空白鍵或防禦／衝刺鍵可使傷害減半，命中前一刻按下可精準防禦。放開可衝刺，防禦圈變金色時放開可使出無敵的居合斬。擊敗怪物以開啟魔王門，並在出現祝福選單時選擇一項祝福。"
+    "en": "Move with WASD, arrow keys, or the touch joystick. Hold Space or GUARD / DASH for half damage. Press just before impact for a perfect guard. Release for a frontal dash slash, or release on gold for an invulnerable iai slash. After either dash, walk to dodge while guard and dash share a cooldown. Defeat monsters to open the Demon Gate and choose a Blessing when offered.",
+    "zh-TW": "用 WASD、方向鍵或觸控搖桿移動。按住空白鍵或防禦／衝刺鍵可使傷害減半，命中前一刻按下可精準防禦。放開向前方衝刺斬擊，金圈亮起時放開可使出無敵居合斬。衝刺後防禦與衝刺共用冷卻，期間請走位閃避。擊敗怪物以開啟魔王門，並在出現祝福選單時選擇一項祝福。"
   },
   "tags": ["action", "rpg", "roguelike"],
   "orientation": "landscape",
@@ -19,8 +19,8 @@
   "cover": "cover.svg",
   "store": {
     "controls": {
-      "en": "- Move with WASD, the arrow keys, or the touch joystick\n- Hold Space or GUARD / DASH to guard. Press just before impact for a perfect guard.\n- Release to dash. Release as the ring turns gold for iai.\n- Use 1 / 2 / 3 or tap to pick Blessings\n- Esc / P to pause",
-      "zh-TW": "- 用 WASD、方向鍵或觸控搖桿移動\n- 按住空白鍵或防禦／衝刺鍵防禦。命中前一刻按下可精準防禦。\n- 放開可衝刺，防禦圈變金色時放開可使出居合。\n- 按 1 / 2 / 3 或輕觸以選擇祝福\n- Esc / P 暫停"
+      "en": "- Move with WASD, arrow keys, or the touch joystick\n- Hold Space or GUARD / DASH to guard. Press just before impact for a perfect guard.\n- Release for a frontal dash slash. Release on gold for iai.\n- Walk to dodge during the shared guard and dash cooldown.\n- Use 1 / 2 / 3 or tap to pick Blessings\n- Esc / P to pause",
+      "zh-TW": "- 用 WASD、方向鍵或觸控搖桿移動\n- 按住空白鍵或防禦／衝刺鍵防禦。命中前一刻按下可精準防禦。\n- 放開向前方衝刺斬擊，金圈亮起時放開可使出居合。\n- 防禦與衝刺共用冷卻，期間請走位閃避。\n- 按 1 / 2 / 3 或輕觸以選擇祝福\n- Esc / P 暫停"
     },
     "crazygames": {
       "category": "Action",
