@@ -62,10 +62,14 @@ export function videoProblems(ffprobeJson: string, w: number, h: number): string
 interface RecordConfig {
   /** Runs before the game loads, e.g. `window.__dd = { god: true };` so the run never ends. */
   initScript?: string;
+  /** Optional query string appended to the local game URL (e.g. `?seed=5&god=1&autopilot=1`). */
+  urlQuery?: string;
   /** Time on the title screen before tapping start. */
   warmupMs?: number;
   /** Runs right after the run starts, e.g. `window.__dd.warp(60)` to skip the slow opening. */
   afterStartScript?: string;
+  /** Skip the default Left/Right keyboard loop (for games driven by built-in autopilot). */
+  skipKeys?: boolean;
   /** Recording size; defaults to RECORD_VIEWPORT for the game's orientation. Use the game's design aspect. */
   viewport?: { width: number; height: number };
 }
@@ -100,8 +104,11 @@ async function recordGameplay(slug: string, kind: 'portrait' | 'landscape', work
     const t0 = Date.now();
     const page = await context.newPage();
     if (cfg.initScript) await page.addInitScript(cfg.initScript);
-    await page.goto(`http://localhost:${RECORD_PORT}/${slug}/`);
-    await page.waitForFunction(() => (window as unknown as { __gk?: { activeScenes?: string[] } }).__gk?.activeScenes?.includes('GKTitle'));
+    await page.goto(`http://localhost:${RECORD_PORT}/${slug}/${cfg.urlQuery ?? ''}`);
+    await page.waitForFunction(() => {
+      const gk = (window as unknown as { __gk?: { activeScenes?: string[]; state?: string } }).__gk;
+      return Boolean(gk?.activeScenes?.includes('GKTitle') || (gk?.activeScenes?.length && gk.state !== 'boot'));
+    });
     await page.waitForTimeout(cfg.warmupMs ?? 1500);
     const startAt = Math.max(0, (Date.now() - t0) / 1000 - 0.3);
     await page.mouse.click(viewport.width / 2, viewport.height / 2);
@@ -110,13 +117,17 @@ async function recordGameplay(slug: string, kind: 'portrait' | 'landscape', work
       await page.evaluate(cfg.afterStartScript);
     }
     const end = Date.now() + (MAX_SECONDS + 1) * 1000;
-    // Strictly alternate equal-length taps so the player weaves around the centre instead of hugging a wall.
-    let key = 'ArrowLeft';
-    while (Date.now() < end) {
-      await page.keyboard.down(key);
-      await page.waitForTimeout(260);
-      await page.keyboard.up(key);
-      key = key === 'ArrowLeft' ? 'ArrowRight' : 'ArrowLeft';
+    if (cfg.skipKeys) {
+      await page.waitForTimeout(Math.max(0, end - Date.now()));
+    } else {
+      // Strictly alternate equal-length taps so the player weaves around the centre instead of hugging a wall.
+      let key = 'ArrowLeft';
+      while (Date.now() < end) {
+        await page.keyboard.down(key);
+        await page.waitForTimeout(260);
+        await page.keyboard.up(key);
+        key = key === 'ArrowLeft' ? 'ArrowRight' : 'ArrowLeft';
+      }
     }
     const video = page.video();
     await context.close();

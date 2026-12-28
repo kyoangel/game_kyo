@@ -1,0 +1,171 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#6EC6FF"/>
+      <stop offset="62%" stop-color="#C8DCFF"/>
+      <stop offset="100%" stop-color="#FFD6E8"/>
+    </linearGradient>
+    <radialGradient id="sunny" cx="0.35" cy="0.3" r="0.82">
+      <stop offset="0%" stop-color="#FFE38C"/>
+      <stop offset="55%" stop-color="#FFC23D"/>
+      <stop offset="100%" stop-color="#F2A417"/>
+    </radialGradient>
+    <radialGradient id="mint" cx="0.35" cy="0.3" r="0.82">
+      <stop offset="0%" stop-color="#CBFFDB"/>
+      <stop offset="55%" stop-color="#65D6A2"/>
+      <stop offset="100%" stop-color="#259776"/>
+    </radialGradient>
+    <radialGradient id="berry" cx="0.35" cy="0.3" r="0.82">
+      <stop offset="0%" stop-color="#FFE0EF"/>
+      <stop offset="55%" stop-color="#F18DB7"/>
+      <stop offset="100%" stop-color="#C95085"/>
+    </radialGradient>
+    <radialGradient id="lilac" cx="0.35" cy="0.3" r="0.82">
+      <stop offset="0%" stop-color="#EEE4FF"/>
+      <stop offset="55%" stop-color="#B4A2EF"/>
+      <stop offset="100%" stop-color="#7857CE"/>
+    </radialGradient>
+    <radialGradient id="wreckerGlow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#2EE6C5" stop-opacity="0.72"/>
+      <stop offset="65%" stop-color="#2EE6C5" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#2EE6C5" stop-opacity="0"/>
+    </radialGradient>
+    <g id="puffo-details">
+      <ellipse cx="0" cy="40" rx="68" ry="48" fill="#FFF1D6"/>
+      <ellipse cx="-58" cy="18" rx="19" ry="12" fill="#FF8FA3" opacity="0.88"/>
+      <ellipse cx="58" cy="18" rx="19" ry="12" fill="#FF8FA3" opacity="0.88"/>
+      <ellipse cx="-34" cy="-12" rx="17" ry="22" fill="#2A1606"/>
+      <circle cx="-28" cy="-21" r="7.5" fill="#FFFFFF"/>
+      <circle cx="-40" cy="-4" r="3.5" fill="#FFFFFF"/>
+      <ellipse cx="34" cy="-12" rx="17" ry="22" fill="#2A1606"/>
+      <circle cx="40" cy="-21" r="7.5" fill="#FFFFFF"/>
+      <circle cx="28" cy="-4" r="3.5" fill="#FFFFFF"/>
+      <polygon points="-18,8 18,8 0,30" fill="#FF8A3D" stroke="#8A4B00" stroke-width="6" stroke-linejoin="round"/>
+    </g>
+    <g id="mite-angry">
+      <polygon points="0,-36 32,-16 26,24 0,34 -26,24 -32,-16" fill="#FF2E63" stroke="#3A0F2E" stroke-width="6" stroke-linejoin="round"/>
+      <polygon points="0,-36 22,-18 0,-6 -22,-18" fill="#FF6F92" opacity="0.55"/>
+      <circle cx="-11" cy="-2" r="7" fill="#FFFFFF" stroke="#3A0F2E" stroke-width="3"/>
+      <circle cx="11" cy="-2" r="7" fill="#FFFFFF" stroke="#3A0F2E" stroke-width="3"/>
+      <circle cx="-10" cy="-2" r="3.5" fill="#3A0F2E"/>
+      <circle cx="10" cy="-2" r="3.5" fill="#3A0F2E"/>
+      <path d="M-20,-13 L-4,-8 M20,-13 L4,-8" stroke="#3A0F2E" stroke-width="4.5" stroke-linecap="round"/>
+      <path d="M-9,15 Q0,10 9,15" stroke="#3A0F2E" stroke-width="4" fill="none" stroke-linecap="round"/>
+    </g>
+    <g id="mite-panic">
+      <polygon points="0,-34 30,-14 24,22 0,32 -24,22 -30,-14" fill="#FF2E63" stroke="#2EE6C5" stroke-width="6" stroke-linejoin="round"/>
+      <circle cx="-11" cy="-3" r="8.5" fill="#FFFFFF" stroke="#3A0F2E" stroke-width="3"/>
+      <circle cx="11" cy="-3" r="8.5" fill="#FFFFFF" stroke="#3A0F2E" stroke-width="3"/>
+      <circle cx="-11" cy="-3" r="3.2" fill="#3A0F2E"/>
+      <circle cx="11" cy="-3" r="3.2" fill="#3A0F2E"/>
+      <ellipse cx="0" cy="14" rx="7" ry="9" fill="#3A0F2E"/>
+    </g>
+    <g id="gem-cyan">
+      <polygon points="0,-24 18,0 0,24 -18,0" fill="#2EE6C5" stroke="#135A50" stroke-width="4.5" stroke-linejoin="round"/>
+      <polygon points="0,-16 8,0 0,6 -8,0" fill="#B8FFF1"/>
+    </g>
+    <g id="gem-gold">
+      <polygon points="0,-22 17,0 0,22 -17,0" fill="#FFD23F" stroke="#8A4B00" stroke-width="4.5" stroke-linejoin="round"/>
+      <polygon points="0,-14 7,0 0,5 -7,0" fill="#FFF7C2"/>
+    </g>
+  </defs>
+
+  <!-- Sky -->
+  <rect width="1920" height="1080" fill="url(#sky)"/>
+
+  <!-- Parallax floating islands (subtle translucent cones like live game) -->
+  <g opacity="0.34">
+    <ellipse cx="260" cy="720" rx="220" ry="52" fill="#9BD7C7"/>
+    <path d="M40,720 L260,965 L480,720 Z" fill="#7AC3B2"/>
+    <ellipse cx="1680" cy="700" rx="240" ry="56" fill="#9BD7C7"/>
+    <path d="M1440,700 L1680,960 L1920,700 Z" fill="#7AC3B2"/>
+    <ellipse cx="970" cy="835" rx="160" ry="38" fill="#9BD7C7"/>
+    <path d="M810,835 L970,1010 L1130,835 Z" fill="#7AC3B2"/>
+  </g>
+
+  <!-- Soft layered clouds -->
+  <g fill="#FFFFFF" opacity="0.45">
+    <circle cx="220" cy="240" r="85"/><circle cx="300" cy="220" r="105"/><circle cx="395" cy="245" r="78"/>
+    <circle cx="1510" cy="220" r="90"/><circle cx="1610" cy="195" r="115"/><circle cx="1720" cy="225" r="85"/>
+    <circle cx="520" cy="640" r="75"/><circle cx="600" cy="625" r="95"/><circle cx="690" cy="645" r="70"/>
+    <circle cx="1220" cy="690" r="80"/><circle cx="1310" cy="675" r="100"/><circle cx="1410" cy="700" r="72"/>
+  </g>
+
+  <!-- Wrecker orbit / launch arc swoop -->
+  <path d="M 650,650 Q 980,820 1330,520" fill="none" stroke="#FFFFFF" stroke-width="26" stroke-linecap="round" opacity="0.52"/>
+  <path d="M 670,630 Q 995,785 1330,520" fill="none" stroke="#2EE6C5" stroke-width="14" stroke-linecap="round" opacity="0.72" stroke-dasharray="38 24"/>
+
+  <!-- Scattered gems -->
+  <use href="#gem-cyan" transform="translate(880 735) scale(1.25)"/>
+  <use href="#gem-cyan" transform="translate(970 725) scale(1.0)"/>
+  <use href="#gem-gold" transform="translate(1065 695) scale(1.2)"/>
+  <use href="#gem-cyan" transform="translate(420 470) scale(0.95)"/>
+  <use href="#gem-gold" transform="translate(1590 360) scale(1.1)"/>
+
+  <!-- Incoming angry Mites -->
+  <use href="#mite-angry" transform="translate(1660 440) scale(1.45) rotate(12)"/>
+  <use href="#mite-angry" transform="translate(1740 595) scale(1.25) rotate(-14)"/>
+  <use href="#mite-angry" transform="translate(1540 760) scale(1.3) rotate(18)"/>
+  <use href="#mite-angry" transform="translate(260 560) scale(1.15) rotate(-18)"/>
+
+  <!-- Skins cameo: Mint, Berry, Lilac mini Puffos -->
+  <g transform="translate(290 375) scale(0.54) rotate(-8)">
+    <ellipse cx="-110" cy="14" rx="28" ry="42" fill="url(#mint)" stroke="#1E5E4A" stroke-width="10"/>
+    <ellipse cx="110" cy="14" rx="28" ry="42" fill="url(#mint)" stroke="#1E5E4A" stroke-width="10"/>
+    <ellipse cx="-38" cy="108" rx="26" ry="15" fill="#FF8A3D" stroke="#8A4B00" stroke-width="8"/>
+    <ellipse cx="38" cy="108" rx="26" ry="15" fill="#FF8A3D" stroke="#8A4B00" stroke-width="8"/>
+    <path d="M-24,-102 Q-34,-142 -6,-122 Q0,-152 14,-122 Q36,-140 24,-102 Z" fill="#65D6A2" stroke="#1E5E4A" stroke-width="10" stroke-linejoin="round"/>
+    <circle cx="0" cy="0" r="112" fill="url(#mint)" stroke="#1E5E4A" stroke-width="11"/>
+    <use href="#puffo-details"/>
+  </g>
+  <g transform="translate(1640 240) scale(0.46) rotate(10)">
+    <ellipse cx="-110" cy="14" rx="28" ry="42" fill="url(#berry)" stroke="#7A244D" stroke-width="10"/>
+    <ellipse cx="110" cy="14" rx="28" ry="42" fill="url(#berry)" stroke="#7A244D" stroke-width="10"/>
+    <ellipse cx="-38" cy="108" rx="26" ry="15" fill="#FF8A3D" stroke="#8A4B00" stroke-width="8"/>
+    <ellipse cx="38" cy="108" rx="26" ry="15" fill="#FF8A3D" stroke="#8A4B00" stroke-width="8"/>
+    <path d="M-24,-102 Q-34,-142 -6,-122 Q0,-152 14,-122 Q36,-140 24,-102 Z" fill="#F18DB7" stroke="#7A244D" stroke-width="10" stroke-linejoin="round"/>
+    <circle cx="0" cy="0" r="112" fill="url(#berry)" stroke="#7A244D" stroke-width="11"/>
+    <use href="#puffo-details"/>
+  </g>
+  <g transform="translate(960 365) scale(0.38) rotate(-5)">
+    <ellipse cx="-110" cy="14" rx="28" ry="42" fill="url(#lilac)" stroke="#483082" stroke-width="11"/>
+    <ellipse cx="110" cy="14" rx="28" ry="42" fill="url(#lilac)" stroke="#483082" stroke-width="11"/>
+    <ellipse cx="-38" cy="108" rx="26" ry="15" fill="#FF8A3D" stroke="#8A4B00" stroke-width="8"/>
+    <ellipse cx="38" cy="108" rx="26" ry="15" fill="#FF8A3D" stroke="#8A4B00" stroke-width="8"/>
+    <path d="M-24,-102 Q-34,-142 -6,-122 Q0,-152 14,-122 Q36,-140 24,-102 Z" fill="#B4A2EF" stroke="#483082" stroke-width="11" stroke-linejoin="round"/>
+    <circle cx="0" cy="0" r="112" fill="url(#lilac)" stroke="#483082" stroke-width="12"/>
+    <use href="#puffo-details"/>
+  </g>
+
+  <!-- Hero Sunny Puffo (big, puffed-energy ring around it) -->
+  <g transform="translate(615 620) scale(1.62)">
+    <circle cx="0" cy="0" r="142" fill="none" stroke="#FFFFFF" stroke-width="11" opacity="0.72" stroke-dasharray="260 65" transform="rotate(-35)"/>
+    <ellipse cx="-110" cy="14" rx="28" ry="42" fill="url(#sunny)" stroke="#8A4B00" stroke-width="9"/>
+    <ellipse cx="110" cy="14" rx="28" ry="42" fill="url(#sunny)" stroke="#8A4B00" stroke-width="9"/>
+    <ellipse cx="-38" cy="108" rx="26" ry="15" fill="#FF8A3D" stroke="#8A4B00" stroke-width="7"/>
+    <ellipse cx="38" cy="108" rx="26" ry="15" fill="#FF8A3D" stroke="#8A4B00" stroke-width="7"/>
+    <path d="M-24,-102 Q-34,-142 -6,-122 Q0,-152 14,-122 Q36,-140 24,-102 Z" fill="#FFC23D" stroke="#8A4B00" stroke-width="9" stroke-linejoin="round"/>
+    <circle cx="0" cy="0" r="112" fill="url(#sunny)" stroke="#8A4B00" stroke-width="10"/>
+    <use href="#puffo-details"/>
+  </g>
+
+  <!-- Giant Wrecker Ball packed with panicked enemies -->
+  <g transform="translate(1335 520)">
+    <circle cx="0" cy="0" r="245" fill="url(#wreckerGlow)"/>
+    <circle cx="0" cy="0" r="158" fill="#2A1436" stroke="#2EE6C5" stroke-width="16"/>
+    <!-- Stuck block + panicked mites -->
+    <rect x="-56" y="-48" width="96" height="96" rx="14" fill="#5E5C8E" stroke="#2EE6C5" stroke-width="7" transform="rotate(-14)"/>
+    <use href="#mite-panic" transform="translate(-76 -58) scale(1.42) rotate(-22)"/>
+    <use href="#mite-panic" transform="translate(74 -46) scale(1.36) rotate(26)"/>
+    <use href="#mite-panic" transform="translate(-52 72) scale(1.32) rotate(16)"/>
+    <use href="#mite-panic" transform="translate(64 62) scale(1.38) rotate(-18)"/>
+    <use href="#mite-panic" transform="translate(4 4) scale(1.52) rotate(8)"/>
+    <!-- Impact sparkles -->
+    <circle cx="-175" cy="-90" r="14" fill="#B8FFF1"/>
+    <circle cx="182" cy="-70" r="11" fill="#FFD23F"/>
+    <circle cx="155" cy="140" r="16" fill="#2EE6C5"/>
+  </g>
+
+  <!-- Title text ONLY -->
+  <text x="960" y="218" font-family="Trebuchet MS, Arial Rounded MT Bold, system-ui, sans-serif" font-weight="900" font-size="186" letter-spacing="6" fill="#FFD23F" stroke="#24305E" stroke-width="26" stroke-linejoin="round" paint-order="stroke" text-anchor="middle">PUFFBACK</text>
+</svg>

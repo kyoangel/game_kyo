@@ -1,6 +1,6 @@
 {
   "slug": "puffback",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "title": {
     "en": "PUFFBACK",
     "zh-TW": "PUFFBACK 膨膨反擊"
@@ -25,8 +25,25 @@
   ],
   "cover": "cover.svg",
   "scoreFormat": "time",
+  "store": {
+    "controls": {
+      "en": "- Drag on touch screens, steer with the mouse pointer, or use WASD / arrow keys to move\n- Puffo puffs automatically when you move into enemies or crates\n- Press LAUNCH, click, or press Space to throw your Wrecker (or let it throw itself)\n- Esc or P to pause"
+    },
+    "crazygames": {
+      "category": "Arcade",
+      "tags": [
+        "Action",
+        "Survival",
+        "Avoid",
+        "Cute",
+        "2D"
+      ],
+      "progressSave": "sdk"
+    }
+  },
   "targets": [
-    "site"
+    "site",
+    "crazygames"
   ],
   "releases": {}
 }

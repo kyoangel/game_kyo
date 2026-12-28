@@ -1,0 +1,5 @@
+{
+  "urlQuery": "?seed=5&god=1&autopilot=1",
+  "warmupMs": 700,
+  "skipKeys": true
+}
