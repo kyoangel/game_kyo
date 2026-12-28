@@ -244,21 +244,19 @@ once per run, never blocks Retry.
 | 62.5 s | C+60 | Typical state: 1-2 upgrades, ~40 gem pickups, 2-4 Wreckers, 40-120 kills, 0-1 hearts lost, Bloom B0-B2 | R29 starts |
 No text tutorial, no banner, no pause anywhere in the first minute. Max gap between positive events 1.5 s (R17).
 
-## 5. Meta (light, built at G5 only)
-- **Feathers:** every run pays: floor(seconds / 10) + 20 per boss + 5 % of gems; first Daily run x2.
-- **Nest board:** 10 permanent nodes, all visible, the first costs 15 so run 1 buys one: +1 start heart, +10 % magnet, start with a level-1 pod pick, 1 reroll per run (puff a pod twice), -5 % puff cooldown, +1 pod per drop at the first drop, +15 % Wrecker orbit, gem value +10 %, combo floor +5, Shield Cheeks start. Costs 15-400.
-- **Pilots (2):** Puffo (standard). Pip the hedgehog-bird, unlocked by surviving 5:00: innate Spiky Puff level 1, cooldown 1.4 s.
-- **Daily Sky:** a date-seeded pattern order + one modifier (e.g. "Heavy Day: double iron, x2 batted damage") with its own best.
-- Saved through kit `save.ts` + platform storage. A first visit has no title screen; the next visits open on the live field with a small Nest button.
-- **Cut for v1:** codex, pilots 3-4, skins/shop, missions, medals, achievements, leaderboards, named skies, stage select, story, x2 coin ads, default revive countdown, settings beyond mute / reduce motion / quality.
+## 5. Meta (CrazyGames pre-submission)
+- **Feathers:** every run pays the greater of 1 or floor(seconds / 10) + 20 per boss + floor(5% of gem value). The first daily goal completion (3 manual launches in one run) pays 10 Feathers per UTC day.
+- **Puffo skins:** Sunny is free. Mint, Berry and Lilac cost 15, 40 and 80 Feathers respectively. The colours are cosmetic, and the run results show earnings and progress to the next skin. Browse, unlock and equip from the results card.
+- The kit's platform save stores the Feather balance, owned and equipped skins, and last completed daily goal. A local run checkpoint preserves earnings on reload and settles only the unpaid portion. An existing Daily completion carries forward.
+- **Cut for v1:** Nest board, extra pilots, codex, missions, medals, achievements, leaderboards, named skies, stage select, story, ads and default revive countdown.
 
 ## 6. Art bible and audio bible
 
 ### 6.1 Art ("candy sky, vector cute": SVG strings rasterised at boot, multi-part rigs, gradient + rim light)
 | Role | Hex | Rule |
 |---|---|---|
-| Sky B0 (dusk, muted) | #5B6C8F -> #9AA5C4 | low saturation, hazards pop |
-| Sky B4 (full Bloom) | #6EC6FF -> #FFD6E8 | run time tints it toward sunset #6B4C9A/#FF8FA3 and night #1B1F4B/#3A7CA5 |
+| Sky B0 (cover palette) | #6EC6FF -> #FFD6E8 | bright blue to pink at attract and run start |
+| Sky B4 (full Bloom) | #2CA7EF -> #FF9ED6 | run time tints it toward sunset #6B4C9A/#FF8FA3 and night #1B1F4B/#3A7CA5 |
 | Parallax clouds/islands | #9BE8C8, #6CC4A1 | 3 tiled layers scrolled by the camera (0.2/0.5/0.8x); lights track Bloom (R36) |
 | Hero Puffo | body #FFC23D, belly #FFF1D6, beak/feet #FF8A3D, cheeks #FF8FA3, outline #8A4B00 | round, 96 px, eyes with 2 highlights |
 | Danger family | #FF2E63, #C9184A, outline #3A0F2E; iron #39375B + #FF2E63 rim; Spiker #C9184A with white spikes | angular, frowning, hard edges; never round-cute |
@@ -340,3 +338,15 @@ New game code: `games/puffback/src/{sim/*, scenes/*, art/*, audio/*, tuning.ts}`
   600 ms slow-mo + chest (60 gem value) + gem vacuum + a pod set. Audio: movement 1 rendered offline (§6.2); the boss
   tempo (128 BPM) plays the 120 BPM stems at 1.067x (the key lifts ~1 semitone; melodic SFX follow); movements 2-4 and the
   double-time boss drums are G4.
+
+- 2026-12-28 (CrazyGames pre-submission art): B0 sky #5B6C8F/#9AA5C4 → #6EC6FF/#FFD6E8 and B4 #6EC6FF/#FFD6E8 → #2CA7EF/#FF9ED6. Far-cloud tile insets 70/60 → 82/64 px and island y inset 120 → 124 px to avoid seams. Per tile, far clouds 3 → 7, islands 2 → 4, near puffs 3 → 8. Layer opacity 0.45/0.60/0.40 → 0.38/0.48/0.28. B0 layer tints #C9D3EA/#86A89A/#D9E2F2 → #E3EDFF/#9FD4C3/#ECF1FF.
+
+- 2026-12-28 (CrazyGames pre-submission meta): added a minimum payout of 1 Feather per finished run and a fixed once-a-day 10-Feather goal bonus in place of the proposed first-Daily ×2. Four cosmetic colours approved on 2026-12-28: Sunny (0), Mint (15), Berry (40), Lilac (80).
+
+- 2026-12-28 (CrazyGames first-run tuning): before the first Wrecker and only in the opening 30 s of the lesson, strike reach ×1.65 and trigger arc 120° → 160° (movement still required). Two or more stuck pieces can form the first Wrecker at mass 2 instead of 4. Guard reach, normal runs, and the remaining Wreckers use their original numbers.
+
+- 2026-12-28 (CrazyGames upgrade legibility): settled upgrade bubbles show a 30 px logical name and effect in English and zh-TW, with a 296 px wrap width and a 10 px gap to the bubble or level pips. Labels stay within the playable viewport and yield to the course prompt and launch control.
+
+- 2026-12-28 (CrazyGames launch feedback): the 44 px manual LAUNCH callout starts 18 px clear of the instruction box and drifts up to 60 px farther away during its existing 800 ms fade. It sits below the instruction in portrait and above it in landscape.
+
+- 2026-12-28 (CrazyGames fix round 2): the default landscape course prompt moves from 73% to 91% of the canvas height and moves to a clear slot as needed. The LAUNCH stroke grows from 7 to 10 px and darkens to #171332, with a 200 ms scale-in, 500 ms hold and 300 ms fade. The results card fits between the HUD strip plus 8 px and the canvas bottom minus 12 px, and the timer freezes at the run’s finish.

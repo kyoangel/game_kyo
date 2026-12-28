@@ -260,6 +260,9 @@ export interface BotRun {
   chains180: number;
   bloomShare: number[];
   firstPodT: number;
+  firstWreckerT: number | undefined;
+  firstThrowT: number | undefined;
+  hits60: number;
   podTimes: number[];
   /** What hit Puffo (enemy kind, or 'blast'). */
   hitKinds: Record<string, number>;
@@ -267,9 +270,9 @@ export interface BotRun {
   boss: { entered: boolean; result: 'killed' | 'fled' | 'none' | 'died'; ttk: number; survivedEntry: boolean };
 }
 
-export function runBot(profile: BotProfile, seed: number, opts: { maxT?: number; mode?: Orientation; god?: boolean } = {}): BotRun {
+export function runBot(profile: BotProfile, seed: number, opts: { maxT?: number; mode?: Orientation; god?: boolean; lesson?: boolean } = {}): BotRun {
   const maxT = opts.maxT ?? 600;
-  const w = new World({ seed, mode: opts.mode ?? 'portrait', god: opts.god, autoPuff: !profile.escape });
+  const w = new World({ seed, mode: opts.mode ?? 'portrait', god: opts.god, lesson: opts.lesson, autoPuff: !profile.escape });
   const bot = new Bot(profile, seed);
   const steps = Math.round(maxT / SIM_DT);
   let kills300 = 0;
@@ -278,11 +281,19 @@ export function runBot(profile: BotProfile, seed: number, opts: { maxT?: number;
   const bloomT = [0, 0, 0, 0, 0];
   const podTimes: number[] = [];
   const hitKinds: Record<string, number> = {};
+  let firstWreckerT: number | undefined;
+  let firstThrowT: number | undefined;
+  let hits60 = 0;
   for (let i = 0; i < steps && !w.dead; i++) {
     w.step(bot.input(w));
     for (const e of w.drainEvents()) {
       if (e.type === 'podDrop') podTimes.push(e.t);
-      else if (e.type === 'hit') hitKinds[e.kind ?? 'blast'] = (hitKinds[e.kind ?? 'blast'] ?? 0) + 1;
+      else if (e.type === 'wrecker') firstWreckerT ??= e.t;
+      else if (e.type === 'launch') firstThrowT ??= e.t;
+      else if (e.type === 'hit') {
+        hitKinds[e.kind ?? 'blast'] = (hitKinds[e.kind ?? 'blast'] ?? 0) + 1;
+        if (e.t < 60) hits60++;
+      }
     }
     bloomT[w.bloom]! += SIM_DT;
     if (w.t <= 300) {
@@ -303,7 +314,7 @@ export function runBot(profile: BotProfile, seed: number, opts: { maxT?: number;
   return {
     bot: profile.name, seed, survival, puffs: w.stats.puffs, puffsPerMin: w.stats.puffs / (survival / 60), stats: { ...w.stats },
     kills300, pickups300, onScreen240, chains180: w.stats.chain10.filter((t) => t <= 180).length,
-    bloomShare: bloomT.map((x) => x / total), firstPodT: podTimes[0] ?? -1, podTimes, hitKinds, boss,
+    bloomShare: bloomT.map((x) => x / total), firstPodT: podTimes[0] ?? -1, firstWreckerT, firstThrowT, hits60, podTimes, hitKinds, boss,
   };
 }
 

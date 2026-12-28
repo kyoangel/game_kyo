@@ -16,7 +16,7 @@ import {
   PROJ_RANGE, PROJECTILE_MIN_SPEED, PUFF_WINDOW, RECYCLE_DIST, SEEK_TURN, SEPARATION_PX, SHAKE_BASE, SHAKE_PER_MASS,
   SHELL_SIT, SIM_DT, SMASH_AT, SMASH_HITSTOP_MS, SMASH_SHAKE, SPIKE_RANGE, SPIKE_SPEED, SPIKER_TURN, SPIKES,
   STICK_MASS_SLACK, STICK_SLOWDOWN, STUN_TIME, SWARM_SPEED, THUNDER_DMG, THUNDER_RANGE, THUNDER_TARGETS,
-  WHIFF_COOLDOWN, WRECKER_LIFE_MAX, WRECKER_MIN_MASS, WRECKER_RETURN_SPEED, type EnemyKind,
+  WHIFF_COOLDOWN, LESSON_STRIKE_FRONT_DEG, LESSON_STRIKE_RADIUS, LESSON_WRECKER_MIN_MASS, LESSON_WRECKER_UNTIL, WRECKER_LIFE_MAX, WRECKER_MIN_MASS, WRECKER_RETURN_SPEED, type EnemyKind,
   LOB_CATCH_T, LOB_DEFLECT_PX, BOSS_AIM_BEND_DEG, BOSS_AIM_CONE_DEG, BOSS_AIM_RANGE, BOSS_BULK, BOSS_CHEST_VALUE,
   BOSS_HIT_COOLDOWN, BOSS_PEA_CHIP,
 } from '../tuning.ts';
@@ -545,8 +545,22 @@ export class World {
     return this.bloom >= 4;
   }
 
-  get puffRadius(): number {
+  private get lessonAssist(): boolean {
+    return !!this.opts.lesson && this.stats.wreckers === 0 && this.t < LESSON_WRECKER_UNTIL;
+  }
+
+  private get basePuffRadius(): number {
     return puffRadius(this.levels, this.overpuff);
+  }
+
+  private get strikeRadius(): number {
+    return this.basePuffRadius * (this.lessonAssist ? LESSON_STRIKE_RADIUS : 1);
+  }
+
+  get puffRadius(): number {
+    const p = this.player;
+    const striking = p.puffT > 0 ? p.puffMode === 'front' : Math.hypot(p.vx, p.vy) >= AUTO_MOVE_MIN;
+    return striking ? this.strikeRadius : this.basePuffRadius;
   }
 
   get puffCooldown(): number {
@@ -803,11 +817,12 @@ export class World {
    */
   autoTrigger(): 'strike' | 'guard' | undefined {
     const p = this.player;
-    const R = this.puffRadius;
+    const guardRadius = this.basePuffRadius;
     const speed = Math.hypot(p.vx, p.vy);
     const moving = speed >= AUTO_MOVE_MIN;
+    const R = moving ? this.strikeRadius : guardRadius;
     const head = Math.atan2(p.vy, p.vx);
-    const half = (AUTO_FRONT_DEG / 2) * DEG;
+    const half = ((this.lessonAssist ? LESSON_STRIKE_FRONT_DEG : AUTO_FRONT_DEG) / 2) * DEG;
     let guard = false;
     for (const e of this.ents) {
       if (e.type === 'lob' && !e.dead && e.burstAt - this.t <= LOB_CATCH_T && Math.hypot(e.tx - p.x, e.ty - p.y) - e.r < R) {
@@ -821,9 +836,8 @@ export class World {
       const dx = e.x - p.x;
       const dy = e.y - p.y;
       const d = Math.hypot(dx, dy) || 1;
-      if (d - e.r > R + 160) continue;
       if (moving && this.batable(e) && d - e.r < R && Math.abs(angDiff(Math.atan2(dy, dx), head)) <= half) return 'strike';
-      if (guard || spec.harmless || !spec.knock || (moving && !GUARD_WHILE_MOVING)) continue;
+      if (guard || d - e.r > guardRadius + 160 || spec.harmless || !spec.knock || (moving && !GUARD_WHILE_MOVING)) continue;
       const gap = d - e.r - HURT_R;
       const closing = -((e.vx + e.kbx - p.vx) * dx + (e.vy + e.kby - p.vy) * dy) / d;
       if (gap < AUTO_GUARD_GAP || (closing > 0 && gap < closing * AUTO_GUARD_T)) guard = true;
@@ -1316,7 +1330,8 @@ export class World {
         }
         const range = b.fragment ? FRAGMENT_RANGE : PROJ_RANGE;
         if (b.travel < range && Math.hypot(b.vx, b.vy) >= PROJECTILE_MIN_SPEED) continue;
-        if (!b.fragment && b.mass >= WRECKER_MIN_MASS && !this.wrecker) {
+        const minMass = this.lessonAssist && b.chunks.length >= 2 ? LESSON_WRECKER_MIN_MASS : WRECKER_MIN_MASS;
+        if (!b.fragment && b.mass >= minMass && !this.wrecker) {
           b.ballState = 'return';
           b.formed = this.t;
           this.stats.wreckers++;

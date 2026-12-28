@@ -1,4 +1,5 @@
 import type Phaser from 'phaser';
+import { SKINS, type Skin } from '../progression.ts';
 import { ENEMY, type EnemyKind } from '../tuning.ts';
 
 /**
@@ -13,7 +14,7 @@ type Ctx = CanvasRenderingContext2D;
 export type Mood = 'angry' | 'panic' | 'dizzy' | 'dazed';
 
 const C = {
-  body: '#FFC23D', bodyHi: '#FFE38C', bodyLo: '#F2A417', belly: '#FFF1D6', beak: '#FF8A3D', cheek: '#FF8FA3',
+  body: '#FFC23D', belly: '#FFF1D6', beak: '#FF8A3D', cheek: '#FF8FA3',
   outline: '#8A4B00', eye: '#2A1606',
   danger: '#FF2E63', dangerHi: '#FF6F92', dangerDark: '#C9184A', dangerOut: '#3A0F2E', iron: '#39375B', ironHi: '#5E5C8E',
   friendly: '#2EE6C5', gemHi: '#B8FFF1', gemLo: '#13A88E', gold: '#FFD23F', goldLo: '#E09A00', blue: '#4C9BFF', blueLo: '#1F5FCC',
@@ -78,11 +79,11 @@ function eye(g: Ctx, x: number, y: number, rx: number, ry: number): void {
   g.fill();
 }
 
-function bodyGradient(g: Ctx, cx: number, cy: number, r: number): CanvasGradient {
+function bodyGradient(g: Ctx, cx: number, cy: number, r: number, colors: Skin['colors']): CanvasGradient {
   const grad = g.createRadialGradient(cx - r * 0.35, cy - r * 0.45, r * 0.1, cx, cy, r * 1.05);
-  grad.addColorStop(0, C.bodyHi);
-  grad.addColorStop(0.55, C.body);
-  grad.addColorStop(1, C.bodyLo);
+  grad.addColorStop(0, colors[0]);
+  grad.addColorStop(0.55, colors[1]);
+  grad.addColorStop(1, colors[2]);
   return grad;
 }
 
@@ -162,7 +163,7 @@ function puffoFace(g: Ctx, cx: number, cy: number, mood: PuffoMood): void {
   g.stroke();
 }
 
-function drawPuffo(g: Ctx, w: number, h: number, mood: PuffoMood): void {
+function drawPuffo(g: Ctx, w: number, h: number, mood: PuffoMood, colors: Skin['colors']): void {
   const cx = w / 2;
   const cy = h / 2 + 2;
   const r = 46;
@@ -176,18 +177,18 @@ function drawPuffo(g: Ctx, w: number, h: number, mood: PuffoMood): void {
   }
   for (const sx of [-1, 1]) {
     ellipse(g, cx + sx * (r - 2), cy + 8, 11, 16, sx * 0.5);
-    g.fillStyle = C.bodyLo;
+    g.fillStyle = colors[2];
     g.fill();
     g.stroke();
   }
-  g.fillStyle = C.body;
+  g.fillStyle = colors[1];
   for (const [dx, rot] of [[-7, -0.5], [0, 0], [7, 0.5]] as const) {
     ellipse(g, cx + dx, cy - r - 4, 5, 11, rot);
     g.fill();
     g.stroke();
   }
   circle(g, cx, cy, r);
-  g.fillStyle = bodyGradient(g, cx, cy, r);
+  g.fillStyle = bodyGradient(g, cx, cy, r, colors);
   g.fill();
   g.lineWidth = 4;
   g.stroke();
@@ -197,7 +198,7 @@ function drawPuffo(g: Ctx, w: number, h: number, mood: PuffoMood): void {
   puffoFace(g, cx, cy, mood);
 }
 
-function drawPuffed(g: Ctx, w: number, h: number): void {
+function drawPuffed(g: Ctx, w: number, h: number, colors: Skin['colors']): void {
   const cx = w / 2;
   const cy = h / 2;
   const spikes = 16;
@@ -210,7 +211,7 @@ function drawPuffed(g: Ctx, w: number, h: number): void {
     pts.push([cx + Math.cos(a) * rr, cy + Math.sin(a) * rr]);
   }
   poly(g, pts);
-  g.fillStyle = bodyGradient(g, cx, cy, ro);
+  g.fillStyle = bodyGradient(g, cx, cy, ro, colors);
   g.fill();
   g.strokeStyle = C.outline;
   g.lineWidth = 4;
@@ -955,16 +956,16 @@ function scatter(n: number, seed: number): Array<[number, number, number]> {
 
 function drawFarClouds(g: Ctx, w: number, h: number): void {
   g.fillStyle = 'rgba(255,255,255,0.5)';
-  for (const [x, y, k] of scatter(3, 7)) {
+  for (const [x, y, k] of scatter(7, 7)) {
     // keep blobs away from the tile edges so the tile repeats seamlessly
-    blob(g, 70 + x * (w - 140), 60 + y * (h - 120), 36 + k * 34);
+    blob(g, 82 + x * (w - 164), 64 + y * (h - 128), 36 + k * 34);
   }
 }
 
 function drawIslands(g: Ctx, w: number, h: number): void {
-  for (const [x, y, k] of scatter(2, 41)) {
+  for (const [x, y, k] of scatter(4, 41)) {
     const cx = 130 + x * (w - 260);
-    const cy = 120 + y * (h - 240);
+    const cy = 124 + y * (h - 248);
     const rw = 60 + k * 50;
     // rock underside
     g.beginPath();
@@ -985,17 +986,22 @@ function drawIslands(g: Ctx, w: number, h: number): void {
 
 function drawNearPuffs(g: Ctx, w: number, h: number): void {
   g.fillStyle = 'rgba(255,255,255,0.9)';
-  for (const [x, y, k] of scatter(3, 99)) blob(g, 50 + x * (w - 100), 50 + y * (h - 100), 12 + k * 12);
+  for (const [x, y, k] of scatter(8, 99)) blob(g, 50 + x * (w - 100), 50 + y * (h - 100), 12 + k * 12);
 }
 
 // ------------------------------------------------------------------ boot
 
+export function puffoKey(skin: Skin['id'], mood: PuffoMood = 'happy'): string {
+  return `pb-puffo-${skin}-${mood}`;
+}
+
 export function ensureArt(scene: Phaser.Scene): void {
-  canvas(scene, 'pb-puffo', 128, 128, (g, w, h) => drawPuffo(g, w, h, 'happy'));
-  canvas(scene, 'pb-puffo-hurt', 128, 128, (g, w, h) => drawPuffo(g, w, h, 'hurt'));
-  canvas(scene, 'pb-puffo-nervous', 128, 128, (g, w, h) => drawPuffo(g, w, h, 'nervous'));
-  canvas(scene, 'pb-puffo-smug', 128, 128, (g, w, h) => drawPuffo(g, w, h, 'smug'));
-  canvas(scene, 'pb-puffo-puff', 132, 132, drawPuffed);
+  for (const { id, colors } of SKINS) {
+    for (const mood of ['happy', 'hurt', 'nervous', 'smug'] as const) {
+      canvas(scene, puffoKey(id, mood), 128, 128, (g, w, h) => drawPuffo(g, w, h, mood, colors));
+    }
+    canvas(scene, puffoKey(id, 'puffed'), 132, 132, (g, w, h) => drawPuffed(g, w, h, colors));
+  }
   for (const kind of Object.keys(DRAW) as EnemyKind[]) {
     const s = ENEMY[kind].size;
     const c = enemyCanvas(kind);

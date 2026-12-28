@@ -114,6 +114,11 @@ export const PROJ_RANGE = 700;
 export const PROJECTILE_MIN_SPEED = 300;
 export const NONBAT_BOUNCE_KEEP = 0.7;
 export const WRECKER_MIN_MASS = 4;
+/** First Wrecker assistance in the lesson opening; guard puffs use their normal reach. */
+export const LESSON_WRECKER_MIN_MASS = 2;
+export const LESSON_WRECKER_UNTIL = 30;
+export const LESSON_STRIKE_RADIUS = 1.65;
+export const LESSON_STRIKE_FRONT_DEG = 160;
 export const ORBIT_R = 140;
 export const ORBIT_RAD_S = 2.5;
 export const ORBIT_BASE_S = 4;

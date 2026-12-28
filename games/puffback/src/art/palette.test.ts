@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hex, lerpColor, PAL, skyColors } from './palette.ts';
+import { hex, lerpColor, PAL, skyAt, skyColors } from './palette.ts';
 
 describe('palette', () => {
   it('hex parses #rrggbb', () => {
@@ -10,8 +10,8 @@ describe('palette', () => {
     expect(lerpColor(0x123456, 0xabcdef, 0)).toBe(0x123456);
     expect(lerpColor(0x123456, 0xabcdef, 1)).toBe(0xabcdef);
   });
-  it('sky goes from the B0 dusk to the B4 full-Bloom gradient (spec §6.1)', () => {
-    expect(skyColors(0)).toEqual({ top: PAL.skyB0Top, bottom: PAL.skyB0Bottom });
+  it('opens with the cover palette and grows more saturated at full Bloom', () => {
+    expect(skyAt(0, 0)).toEqual({ top: 0x6ec6ff, bottom: 0xffd6e8 });
     expect(skyColors(4)).toEqual({ top: PAL.skyB4Top, bottom: PAL.skyB4Bottom });
     const mid = skyColors(2);
     expect(mid.top).not.toBe(PAL.skyB0Top);
@@ -24,8 +24,7 @@ describe('palette', () => {
 });
 
 describe('sky drift (§3.8: dawn -> day -> sunset -> night over 12 min)', () => {
-  it('t = 0 is the plain Bloom sky; later the sky tints toward sunset and night but never fully', async () => {
-    const { skyAt } = await import('./palette.ts');
+  it('t = 0 is the plain Bloom sky; later the sky tints toward sunset and night but never fully', () => {
     expect(skyAt(2, 0)).toEqual(skyColors(2));
     const sunset = skyAt(0, 330);
     expect(sunset.top).not.toBe(skyColors(0).top);

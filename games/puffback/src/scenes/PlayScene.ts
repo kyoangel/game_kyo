@@ -1,9 +1,13 @@
 import Phaser from 'phaser';
 import { addTrauma, decayTrauma, getKit, markButtonTap, shakeOffset, TapTracker, type Kit } from '@gf/game-kit';
-import { artScale, enemyKey, ensureArt, type Mood } from '../art/textures.ts';
+import { artScale, enemyKey, ensureArt, puffoKey, type Mood } from '../art/textures.ts';
+import { launchCalloutY } from '../art/launch-callout.ts';
+import { resultsPlacement } from '../art/results-layout.ts';
+import { clearHudPosition, podLabelPosition, type Bounds } from '../art/pod-labels.ts';
 import { css, lerpColor, PAL, skyAt } from '../art/palette.ts';
 import { getSynth, type Synth } from '../audio/synth.ts';
 import { Bot, BOTS } from '../sim/bots.ts';
+import { DAILY_FEATHERS, Progression, runFeathers, SKINS } from '../progression.ts';
 import { ParticleBudget } from '../sim/budget.ts';
 import { tierOf } from '../sim/gems.ts';
 import { pickOrientation, type Orientation } from '../sim/view.ts';
@@ -25,6 +29,8 @@ interface BallView {
 interface PodView {
   bubble: Phaser.GameObjects.Image;
   icon: Phaser.GameObjects.Image;
+  label: Phaser.GameObjects.Text;
+  settled: boolean;
 }
 
 /** URL flags for tests and the perf probe (?stress=1, ?seed=N, ?god=1, ?autopilot=1, ?layout=). */
@@ -40,6 +46,7 @@ const LAUNCH_R = 64;
 const CHEV_BUCKETS = 24;
 const CHEV_RANGE = 1150;
 const DAILY_LAUNCH_GOAL = 3;
+const formatTime = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 const WALKERS = new Set<EnemyKind>(['mite', 'crab', 'beetle', 'brute', 'splitter', 'charger', 'lobber']);
 const ENEMY_TINT: Record<EnemyKind, number> = {
   mite: PAL.danger, crab: PAL.danger, buzzer: PAL.danger, lobber: PAL.danger, beetle: PAL.iron, charger: PAL.danger,
@@ -58,6 +65,9 @@ export interface PbHook {
   readonly state: Record<string, unknown>;
   /** Test-only: forms an orbiting Wrecker next to Puffo (the LAUNCH button appears). */
   wrecker(): void;
+  /** Test-only: earns enough XP for the next upgrade offer. */
+  earnPod(): void;
+  ladderCallout(n: number): void;
   readonly events: Array<{ type: string; t: number }>;
   readonly hud: Record<string, unknown>;
   kill(): void;
@@ -89,6 +99,7 @@ export class PlayScene extends Phaser.Scene {
   private trauma = 0;
   private paused = false;
   private deadAtMs = 0;
+  private finishedSeconds?: number;
   private armed = false;
   private lastKillSfx = 0;
   private lastGemSfx = 0;
@@ -100,7 +111,13 @@ export class PlayScene extends Phaser.Scene {
   private lesson = false;
   private lessonTarget?: Ent;
   private courseHint!: Phaser.GameObjects.Text;
-  private dailyCompletedDay = 0;
+  private launchCallout!: Phaser.GameObjects.Text;
+  private progression!: Progression;
+  private dailyPayout?: Promise<number>;
+  private runPayout?: Promise<number>;
+  private runId = '';
+  private stagedFeathers = 0;
+  private leaving = false;
   private runDay = 0;
 
   // input
@@ -185,9 +202,7 @@ export class PlayScene extends Phaser.Scene {
     const f = flags();
     this.stress = f.get('stress') === '1';
     this.autopilot = f.get('autopilot') === '1';
-    void this.kit.save.getNumber('dailyLaunchDay', 0, Number.isSafeInteger).then((saved) => {
-      this.dailyCompletedDay = Math.max(this.dailyCompletedDay, saved);
-    });
+    this.progression ??= new Progression(this.kit.save);
     this.resetState();
 
     this.buildBackdrop();
@@ -250,6 +265,7 @@ export class PlayScene extends Phaser.Scene {
     this.world = new World({ seed: this.seed(), mode: this.orientation, god: opts.god || flags().get('god') === '1', stress: opts.stress, lesson: opts.lesson });
     if (opts.stress) for (const k of Object.keys(this.world.levels) as Array<keyof World['levels']>) this.world.levels[k] = 4;
     this.acc = 0;
+    this.renderSky();
   }
 
   private startAttract(): void {
@@ -263,6 +279,14 @@ export class PlayScene extends Phaser.Scene {
 
   private startRun(stress: boolean): void {
     this.mode = 'play';
+    this.finishedSeconds = undefined;
+    this.dailyPayout = undefined;
+    this.runPayout = undefined;
+    this.runId = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+    this.stagedFeathers = 0;
+    this.launchCallout.setVisible(false);
+    this.tweens.killTweensOf(this.launchCallout);
+    this.leaving = false;
     this.card?.destroy();
     this.card = undefined;
     this.armed = false;
@@ -270,6 +294,7 @@ export class PlayScene extends Phaser.Scene {
     this.lesson = !this.bot && this.firstManualRun;
     if (this.lesson) this.firstManualRun = false;
     this.newWorld({ stress, lesson: this.lesson });
+    this.stageFeathers();
     this.lessonTarget = this.lesson ? this.world.ents[0] : undefined;
     this.runDay = Math.floor(Date.now() / 86_400_000);
     if (this.kit.session.state !== 'playing') this.kit.session.start();
@@ -284,15 +309,43 @@ export class PlayScene extends Phaser.Scene {
     this.log('start');
   }
 
+  private earnedFeathers(): number {
+    const { dead, deathT, t, stats } = this.world;
+    return runFeathers(dead ? deathT : t, stats.bossKills, stats.gemValue);
+  }
+
+  private stageFeathers(): void {
+    const earned = this.earnedFeathers();
+    if (earned <= this.stagedFeathers) return;
+    this.progression.stageRun(this.runId, earned);
+    this.stagedFeathers = earned;
+  }
+
+  private finishRun(): Promise<number> {
+    return this.runPayout ??= this.progression.settleRun(this.runId, this.earnedFeathers(), true);
+  }
+
+  private async leaveForLobby(): Promise<void> {
+    if (this.leaving) return;
+    this.leaving = true;
+    // Not final: the browser's Back button can restore this page with the run still alive.
+    if (this.mode === 'play') await this.progression.settleRun(this.runId, this.earnedFeathers());
+    await this.progression.settled;
+    this.kit.backToLobby();
+  }
+
   private onDeath(): void {
+    void this.finishRun();
     this.mode = 'dead';
     this.courseHint.setVisible(false);
+    this.launchCallout.setVisible(false);
     this.deadAtMs = this.time.now;
     this.freezeMs = DEATH_HITSTOP_MS;
     this.slowMs = DEATH_SLOWMO_MS;
     this.synth.play('death');
     this.synth.stopMusic();
-    const secs = Math.floor(this.world.t);
+    const secs = Math.floor(this.world.deathT);
+    this.finishedSeconds = secs;
     const best = this.kit.session.best;
     void this.kit.session.gameOver(secs);
     this.time.delayedCall(RESULTS_AT * 1000, () => this.showCard(secs, best));
@@ -302,7 +355,7 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private retry(): void {
-    if (this.mode !== 'dead' || !this.armed) return;
+    if (this.mode !== 'dead' || !this.armed || this.leaving) return;
     const before = `${this.scale.width}x${this.scale.height}`;
     this.kit.applyPendingFrame();
     if (`${this.scale.width}x${this.scale.height}` !== before) {
@@ -314,8 +367,12 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private restartRun(): void {
+    if (this.leaving) return;
     this.setPaused(false);
-    if (this.mode === 'play') void this.kit.session.gameOver(Math.floor(this.world.t));
+    if (this.mode === 'play') {
+      void this.finishRun();
+      void this.kit.session.gameOver(Math.floor(this.world.t));
+    }
     this.mode = 'dead';
     this.armed = true;
     this.retry();
@@ -327,9 +384,9 @@ export class PlayScene extends Phaser.Scene {
     const { width: w, height: h } = this.scale;
     this.sky = this.add.graphics().setDepth(0).setScrollFactor(0);
     const defs: Array<[string, number, number, number]> = [
-      ['pb-far', 0.2, 1, 0.45],
-      ['pb-isles', 0.5, 2, 0.6],
-      ['pb-near', 0.8, 3, 0.4],
+      ['pb-far', 0.2, 1, 0.38],
+      ['pb-isles', 0.5, 2, 0.48],
+      ['pb-near', 0.8, 3, 0.28],
     ];
     for (const [tex, , depth, alpha] of defs) {
       const t = this.add.tileSprite(0, 0, w, h, tex).setOrigin(0, 0).setDepth(depth).setScrollFactor(0).setAlpha(alpha);
@@ -341,7 +398,7 @@ export class PlayScene extends Phaser.Scene {
 
   private buildPlayer(): void {
     this.aura = this.add.image(0, 0, 'pb-disc').setDepth(18).setTint(PAL.feather).setBlendMode(Phaser.BlendModes.ADD).setVisible(false);
-    this.puffo = this.add.image(0, 0, 'pb-puffo').setDepth(20).setScale(artScale());
+    this.puffo = this.add.image(0, 0, puffoKey(this.progression.state.equipped)).setDepth(20).setScale(artScale());
     this.ring = this.add.graphics().setDepth(21);
   }
 
@@ -453,6 +510,9 @@ export class PlayScene extends Phaser.Scene {
       fontFamily: font, fontSize: '30px', fontStyle: 'bold', align: 'center',
       color: '#ffffff', backgroundColor: '#1a1033', padding: { x: 18, y: 10 },
     }).setName('gk:first-run-controls').setOrigin(0.5).setScrollFactor(0).setDepth(120);
+    this.launchCallout = this.add.text(0, 0, this.kit.t('pb.launch'), {
+      fontFamily: font, fontSize: '44px', fontStyle: 'bold', color: '#FFD23F', stroke: '#171332', strokeThickness: 10,
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(119).setVisible(false);
   }
 
   /** Positions every screen-space element for the current view size (also after a mid-run rotation). */
@@ -468,7 +528,8 @@ export class PlayScene extends Phaser.Scene {
     if (portrait) this.launchBtn.setPosition(w - LAUNCH_R - 36, h - LAUNCH_R - 64);
     else this.launchBtn.setPosition(w - LAUNCH_R - 40, h * 0.64);
     this.logo.setPosition(28, portrait ? 24 : 16);
-    this.courseHint.setPosition(w / 2, h * (portrait ? 0.24 : 0.73)).setWordWrapWidth(w * 0.78);
+    this.courseHint.setPosition(w / 2, h * (portrait ? 0.24 : 0.91)).setWordWrapWidth(w * 0.78);
+    this.layoutLaunchCallout();
     this.flashRect.setSize(w, h);
     this.skyKey = -1;
     for (const l of this.layers) l.setSize(w, h);
@@ -552,7 +613,7 @@ export class PlayScene extends Phaser.Scene {
       this.openPanel();
     });
     const buttons = [resume, restart, mute, motion];
-    if (hasLobby) buttons.push(this.button(w / 2, h / 2 + 280, bw, 70, this.kit.t('gk.lobby'), false, () => this.kit.backToLobby()));
+    if (hasLobby) buttons.push(this.button(w / 2, h / 2 + 280, bw, 70, this.kit.t('gk.lobby'), false, () => void this.leaveForLobby()));
     this.panel = this.add.container(0, 0, [dim, box, title, ...buttons]).setDepth(300).setScrollFactor(0, 0, true);
     // Hit tests use each object's own scroll factor: the nested buttons must be screen-locked too.
     for (const b of buttons) b.setScrollFactor(0, 0, true);
@@ -606,6 +667,18 @@ export class PlayScene extends Phaser.Scene {
       this.primaryTouch = -1;
       if (this.mode === 'play' && !this.bot) this.setPaused(true);
     };
+    const checkpoint = (): void => {
+      if (this.mode === 'play' && !this.runPayout) void this.progression.settleRun(this.runId, this.earnedFeathers());
+    };
+    const onVisibility = (): void => {
+      if (document.visibilityState === 'hidden') checkpoint();
+    };
+    const onPageShow = (e: PageTransitionEvent): void => {
+      if (e.persisted) this.leaving = false;
+    };
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('pagehide', checkpoint);
+    document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
@@ -668,6 +741,9 @@ export class PlayScene extends Phaser.Scene {
       this.mouse = null;
     });
     this.events.once('shutdown', () => {
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('pagehide', checkpoint);
+      document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
@@ -693,7 +769,8 @@ export class PlayScene extends Phaser.Scene {
     if (this.panel) this.openPanel();
     if (this.card) {
       this.tweens.killTweensOf(this.card);
-      this.card.setPosition(size.width / 2, size.height / 2);
+      const { y, scale } = resultsPlacement(size.height, this.strip, this.card.height);
+      this.card.setPosition(size.width / 2, y).setScale(scale);
     }
     this.log('rotate');
   }
@@ -759,6 +836,7 @@ export class PlayScene extends Phaser.Scene {
       this.synth.play('move-whoosh');
     }
     if (this.mode === 'play') {
+      this.stageFeathers();
       const b = this.world.boss;
       this.synth.pump(this.world, { bloom: this.world.bloom, boss: !!b && !b.done, hearts: this.world.player.hearts, playing: true });
     }
@@ -867,12 +945,16 @@ export class PlayScene extends Phaser.Scene {
           this.shake(e.shake ?? 0.35);
           this.burst(e.x, e.y, PAL.friendly, 18);
           this.flash(PAL.accent, 0.1);
-          this.pop(this.world.player.x, this.world.player.y + 165, this.kit.t('pb.launch'), PAL.accent, 44);
+          this.showLaunchCallout();
           if (sfx) this.synth.play('launch');
-          if (this.mode === 'play' && !this.bot && this.world.stats.launches >= DAILY_LAUNCH_GOAL && this.dailyCompletedDay < this.runDay) {
-            this.dailyCompletedDay = this.runDay;
-            void this.kit.save.setNumber('dailyLaunchDay', this.runDay);
-            this.callout(this.kit.t('pb.dailyDone'));
+          if (this.mode === 'play' && !this.bot && !this.dailyPayout && this.world.stats.launches >= DAILY_LAUNCH_GOAL) {
+            this.dailyPayout = this.progression.daily(this.runDay);
+            const world = this.world;
+            void this.dailyPayout.then((earned) => {
+              if (earned && this.world === world && this.mode === 'play') {
+                this.callout(this.kit.t('pb.dailyFeathers').replace('{n}', String(DAILY_FEATHERS)));
+              }
+            });
           }
           break;
         case 'boomerang':
@@ -1090,6 +1172,36 @@ export class PlayScene extends Phaser.Scene {
     this.log(`fx:pop`);
   }
 
+  private showLaunchCallout(): void {
+    const text = this.launchCallout;
+    this.tweens.killTweensOf(text);
+    text.setAlpha(1).setScale(reduceMotion ? 1 : 1.35).setVisible(true);
+    this.layoutLaunchCallout();
+    if (!reduceMotion) this.tweens.add({ targets: text, scale: 1, duration: 200, ease: 'Cubic.easeOut' });
+    this.tweens.add({
+      targets: text, alpha: 0, delay: 500, duration: 300, ease: 'Cubic.easeIn',
+      onComplete: () => text.setVisible(false),
+    });
+    this.log('fx:pop');
+  }
+
+  private layoutLaunchCallout(reserved?: readonly Bounds[]): void {
+    const text = this.launchCallout;
+    if (!text.visible) return;
+    const travel = reduceMotion ? 0 : 60 * (1 - text.alpha);
+    const prompt = this.courseHint.getBounds();
+    const portrait = this.orientation === 'portrait';
+    const preferred = { x: this.scale.width / 2, y: launchCalloutY(prompt, text.displayHeight, portrait, travel) };
+    const size = { width: text.displayWidth, height: text.displayHeight };
+    const frame = this.playfieldBounds();
+    const lane = portrait ? { ...frame, top: Math.max(frame.top, prompt.bottom + 18) }
+      : { ...frame, bottom: Math.min(frame.bottom, prompt.top - 18) };
+    const obstacles = reserved ?? [this.screenBounds(this.puffo, 8)];
+    const position = clearHudPosition(preferred, size, lane, obstacles)
+      ?? clearHudPosition(preferred, size, frame, [...obstacles, prompt]);
+    if (position) text.setPosition(position.x, position.y);
+  }
+
   /** Kill ladder over Puffo: "x7", and at 10+ "SMASH x12" (diegetic, not HUD). */
   private ladder(n: number): void {
     const t = this.ladderText;
@@ -1111,6 +1223,7 @@ export class PlayScene extends Phaser.Scene {
     for (const p of this.pods.values()) {
       this.release(p.bubble);
       this.release(p.icon);
+      p.label.destroy();
     }
     this.pods.clear();
   }
@@ -1148,7 +1261,7 @@ export class PlayScene extends Phaser.Scene {
 
     this.renderSky();
     const bk = w.bloomVis / 4;
-    const tints = [lerpColor(0xc9d3ea, 0xffffff, bk), lerpColor(0x86a89a, PAL.hillA, bk), lerpColor(0xd9e2f2, 0xffffff, bk)];
+    const tints = [lerpColor(0xe3edff, 0xffffff, bk), lerpColor(0x9fd4c3, PAL.hillA, bk), lerpColor(0xecf1ff, 0xffffff, bk)];
     const factors = [0.2, 0.5, 0.8];
     this.layers.forEach((l, i) => {
       l.tilePositionX = w.camera.x * factors[i]! * 2;
@@ -1159,15 +1272,16 @@ export class PlayScene extends Phaser.Scene {
     this.tele.clear();
     this.renderEnts();
     this.renderTelegraphs();
-    this.renderCourseHint();
     this.renderPuffo(real);
+    this.renderCourseHint();
+    this.layoutPlayCallouts();
     this.renderChevrons();
     this.renderHud();
   }
 
   private renderSky(): void {
     const { top, bottom } = skyAt(this.world.bloomVis, this.world.t);
-    const key = top * 31 + bottom;
+    const key = top * 0x1000000 + bottom;
     if (key === this.skyKey) return;
     this.skyKey = key;
     this.sky.clear();
@@ -1287,6 +1401,7 @@ export class PlayScene extends Phaser.Scene {
       if (!seen.has(id)) {
         this.release(pv.bubble);
         this.release(pv.icon);
+        pv.label.destroy();
         this.pods.delete(id);
       }
     }
@@ -1378,7 +1493,13 @@ export class PlayScene extends Phaser.Scene {
   private renderPod(e: Ent): void {
     let v = this.pods.get(e.id);
     if (!v) {
-      v = { bubble: this.take('pb-pod').setDepth(17), icon: this.take(`pb-icon-${e.upgrade}`).setDepth(18) };
+      const label = this.add.text(0, 0, `${this.kit.t(`pb.u.${e.upgrade}`)}
+${this.kit.t(`pb.effect.${e.upgrade}`)}`, {
+        fontFamily: this.kit.theme.font, fontSize: '30px', fontStyle: 'bold', align: 'center',
+        color: '#FFFFFF', backgroundColor: '#24305E', padding: { x: 10, y: 6 },
+        wordWrap: { width: 296, useAdvancedWrap: true },
+      }).setOrigin(0.5).setDepth(38).setScrollFactor(0).setVisible(false);
+      v = { bubble: this.take('pb-pod').setDepth(17), icon: this.take(`pb-icon-${e.upgrade}`).setDepth(18), label, settled: false };
       this.pods.set(e.id, v);
     }
     const w = this.world;
@@ -1387,6 +1508,7 @@ export class PlayScene extends Phaser.Scene {
     const drop = falling ? (1 - k) * -220 : 0;
     const bob = Math.sin(w.t * 5 + e.id) * 4;
     const bursting = e.burstAt > 0;
+    v.settled = !falling && !bursting && !e.dead;
     const s = bursting ? Math.max(0.3, (e.burstAt - w.t) / 1.0) : 0.6 + 0.4 * k;
     const blink = !bursting && e.age > POD_LIFE - 0.5 && Math.floor(w.t * 10) % 2 === 0 ? 0.5 : 1;
     v.bubble.setPosition(e.x, e.y + drop + bob).setScale(artScale(s * (1 + Math.sin(w.t * 8 + e.id) * 0.04))).setAlpha(blink);
@@ -1400,6 +1522,56 @@ export class PlayScene extends Phaser.Scene {
         this.tele.fillStyle(i < lv ? 0xffffff : i === lv ? PAL.accent : 0x24305e, i <= lv ? 1 : 0.6);
         this.tele.fillCircle(px, py, 6);
       }
+    }
+  }
+
+  private playfieldBounds(): Bounds {
+    return { left: 12, top: this.strip, right: this.scale.width - 12, bottom: this.scale.height - 12 };
+  }
+
+  private screenBounds(object: Phaser.GameObjects.Image | Phaser.GameObjects.Text, padding = 0): Bounds {
+    const { scrollX, scrollY } = this.cameras.main;
+    const { left, right, top, bottom } = object.getBounds();
+    return { left: left - scrollX - padding, right: right - scrollX + padding, top: top - scrollY - padding, bottom: bottom - scrollY + padding };
+  }
+
+  private layoutPlayCallouts(): void {
+    if (!this.courseHint.visible && !this.launchCallout.visible && this.pods.size === 0) return;
+    for (const { label } of this.pods.values()) label.setVisible(false);
+    if (this.mode !== 'play') {
+      this.layoutLaunchCallout();
+      return;
+    }
+    const { width, height } = this.scale;
+    const frame = this.playfieldBounds();
+    const reserved = [this.screenBounds(this.puffo, 8)];
+    if (this.ladderText.visible) reserved.push(this.screenBounds(this.ladderText, 6));
+    if (this.launchBtn.visible) {
+      const { x, y } = this.launchBtn;
+      reserved.push({ left: x - LAUNCH_R, right: x + LAUNCH_R, top: y - LAUNCH_R, bottom: y + LAUNCH_R });
+    }
+    const choices: Array<{ view: PodView; bounds: Bounds }> = [];
+    for (const view of this.pods.values()) {
+      const bubble = this.screenBounds(view.bubble, 4);
+      if (bubble.right < 0 || bubble.left > width || bubble.bottom < 0 || bubble.top > height) continue;
+      const bounds = view.settled ? { ...bubble, bottom: Math.max(bubble.bottom, (bubble.top + bubble.bottom) / 2 + 57) } : bubble;
+      reserved.push(bounds);
+      if (view.settled) choices.push({ view, bounds });
+    }
+    if (this.courseHint.visible) {
+      const preferred = { x: width / 2, y: height * (this.orientation === 'portrait' ? 0.24 : 0.91) };
+      const position = clearHudPosition(preferred, this.courseHint, frame, reserved);
+      if (position) this.courseHint.setPosition(position.x, position.y);
+      else this.courseHint.setVisible(false);
+      if (this.courseHint.visible) reserved.push(this.courseHint.getBounds());
+    }
+    this.layoutLaunchCallout(reserved);
+    if (this.launchCallout.visible) reserved.push(this.launchCallout.getBounds());
+    for (const { view, bounds } of choices) {
+      const position = podLabelPosition(bounds, view.label, frame, reserved);
+      if (!position) continue;
+      view.label.setPosition(position.x, position.y).setVisible(true);
+      reserved.push(view.label.getBounds());
     }
   }
 
@@ -1527,7 +1699,8 @@ export class PlayScene extends Phaser.Scene {
     const puffing = p.puffT > 0 && sincePuff < PUFF_POSE_S;
     const easing = p.puffT > 0 && !puffing ? Math.max(0, 1 - (sincePuff - PUFF_POSE_S) / 0.14) : 0;
     const hurt = p.iframes > 0.75;
-    this.puffo.setTexture(puffing ? 'pb-puffo-puff' : hurt ? 'pb-puffo-hurt' : p.hearts === 1 && this.mode === 'play' ? 'pb-puffo-nervous' : w.combo >= 20 ? 'pb-puffo-smug' : 'pb-puffo');
+    const mood = puffing ? 'puffed' : hurt ? 'hurt' : p.hearts === 1 && this.mode === 'play' ? 'nervous' : w.combo >= 20 ? 'smug' : 'happy';
+    this.puffo.setTexture(puffoKey(this.progression.state.equipped, mood));
     this.squash = Math.max(0, this.squash - real * 5);
     const bob = this.mode === 'attract' ? Math.sin(this.time.now / 260) * 4 : 0;
     const speed = Math.hypot(p.vx, p.vy);
@@ -1598,8 +1771,7 @@ export class PlayScene extends Phaser.Scene {
     if (this.mode === 'attract') return;
     const max = w.player.maxHearts;
     this.hearts.forEach((h, i) => h.setVisible(i < max).setTexture(i < w.player.hearts ? 'pb-heart' : 'pb-heart-empty'));
-    const s = Math.floor(w.t);
-    this.timer.setText(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+    this.timer.setText(formatTime(this.finishedSeconds ?? Math.floor(w.t)));
     this.renderBossBar();
     // XP bar: a thin rim along the top edge.
     const { width } = this.scale;
@@ -1687,61 +1859,97 @@ export class PlayScene extends Phaser.Scene {
     const font = this.kit.theme.font;
     const cw = Math.min(580, w - 64);
     const hasLobby = this.kit.platform.features.externalLinks;
-    const ch = hasLobby ? 634 : 500;
-    const c = this.add.container(w / 2, h + ch).setDepth(200).setScrollFactor(0, 0, true);
+    const ch = hasLobby ? 652 : 580;
+    const placement = resultsPlacement(h, this.strip, ch);
+    const c = this.add.container(w / 2, h + ch).setSize(cw, ch).setScale(placement.scale).setDepth(200).setScrollFactor(0, 0, true);
     const g = this.add.graphics();
-    g.fillStyle(PAL.panel, 0.95);
+    g.fillStyle(PAL.panel, 0.97);
     g.fillRoundedRect(-cw / 2, -ch / 2, cw, ch, 30);
     g.lineStyle(4, 0xffffff, 0.25);
     g.strokeRoundedRect(-cw / 2, -ch / 2, cw, ch, 30);
-    const fmt = (v: number): string => `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`;
     const best = Math.max(bestBefore, secs);
     const isNew = secs > bestBefore && secs > 0;
-    const s = this.world.stats;
+    const stats = this.world.stats;
     const txt = (y: number, str: string, size: number, color = '#ffffff'): Phaser.GameObjects.Text =>
-      this.add.text(0, y, str, { fontFamily: font, fontSize: `${size}px`, fontStyle: 'bold', color, align: 'center', stroke: '#24305E', strokeThickness: 4 }).setOrigin(0.5);
-    // One moving bar: this run vs best.
-    const barW = cw - 100;
-    const bar = this.add.graphics();
-    bar.fillStyle(0x101633, 1);
-    bar.fillRoundedRect(-barW / 2, -46, barW, 22, 11);
-    const fill = this.add.graphics();
-    const btn = this.add.graphics();
-    btn.fillStyle(PAL.accent, 1);
-    btn.fillRoundedRect(-185, 120, 370, 100, 28);
-    btn.lineStyle(5, 0xffffff, 0.9);
-    btn.strokeRoundedRect(-185, 120, 370, 100, 28);
+      this.add.text(0, y, str, { fontFamily: font, fontSize: `${size}px`, fontStyle: 'bold', color, align: 'center' }).setOrigin(0.5);
+    const shift = hasLobby ? 0 : 30;
+    const retry = this.button(0, 204 + shift, 370, 80, this.kit.t('pb.retry'), true, () => this.retry()).setScrollFactor(0, 0, true);
+    const daily = txt(-109 + shift, '', 26, '#C9D3F5');
     c.add([
       g,
-      txt(-178, fmt(secs), 84),
-      txt(-104, isNew ? this.kit.t('pb.newBest') : `${this.kit.t('pb.best')} ${fmt(best)}`, 32, '#FFD23F').setName('pb:result-best'),
-      bar,
-      fill,
-      txt(26, `${this.kit.t('pb.kills')} ${s.kills}   ${this.kit.t('pb.wreckers')} ${s.wreckers}`, 30),
-      txt(76, this.bot ? this.kit.t('pb.tapRetry') : this.dailyCompletedDay >= this.runDay
-        ? this.kit.t('pb.dailyDone')
-        : this.kit.t('pb.dailyGoal').replace('{progress}', `${Math.min(s.launches, DAILY_LAUNCH_GOAL)}/${DAILY_LAUNCH_GOAL}`),
-      25, '#C9D3F5'),
-      btn,
-      this.add.text(0, 170, this.kit.t('pb.retry'), { fontFamily: font, fontSize: '50px', fontStyle: 'bold', color: '#24305E' }).setOrigin(0.5),
+      txt(-256 + shift, formatTime(secs), 76).setName('pb:result-time'),
+      txt(-194 + shift, isNew ? this.kit.t('pb.newBest') : `${this.kit.t('pb.best')} ${formatTime(best)}`, 32, '#FFD23F').setName('pb:result-best'),
+      txt(-152 + shift, `${this.kit.t('pb.kills')} ${stats.kills}   ${this.kit.t('pb.wreckers')} ${stats.wreckers}`, 30),
+      daily,
+      retry,
     ]);
-    if (hasLobby) {
-      const lobby = this.button(0, 265, 370, 74, this.kit.t('gk.lobby'), false, () => this.kit.backToLobby());
-      c.add(lobby.setScrollFactor(0, 0, true));
-    }
+    if (hasLobby) c.add(this.button(0, 278, 370, 62, this.kit.t('gk.lobby'), false, () => void this.leaveForLobby()).setScrollFactor(0, 0, true));
     this.card = c;
-    this.tweens.add({ targets: c, y: h / 2, duration: 260, ease: 'Back.easeOut' });
-    const target = best > 0 ? Math.min(1, secs / best) : 1;
-    const prog = { k: 0 };
-    this.tweens.add({
-      targets: prog, k: target, delay: 250, duration: 600, ease: 'Cubic.easeOut',
-      onUpdate: () => {
-        fill.clear();
-        fill.fillStyle(isNew ? PAL.accent : PAL.friendly, 1);
-        fill.fillRoundedRect(-barW / 2, -46, Math.max(22, barW * prog.k), 22, 11);
-      },
+    this.tweens.add({ targets: c, y: placement.y, duration: 260, ease: 'Cubic.easeOut' });
+    void Promise.all([this.runPayout, this.dailyPayout]).then(([run, bonus]) => {
+      if (this.card !== c) return;
+      daily.setText(bonus ? this.kit.t('pb.dailyFeathers').replace('{n}', String(bonus))
+        : this.progression.state.dailyDay >= this.runDay ? this.kit.t('pb.dailyDone')
+        : this.kit.t('pb.dailyGoal').replace('{progress}', `${Math.min(stats.launches, DAILY_LAUNCH_GOAL)}/${DAILY_LAUNCH_GOAL}`));
+      this.buildSkinPicker(c, cw, shift, (run ?? 0) + (bonus ?? 0));
     });
     this.log('card');
+  }
+
+  private buildSkinPicker(card: Phaser.GameObjects.Container, width: number, shift: number, earned: number): void {
+    const text = (x: number, y: number, size: number): Phaser.GameObjects.Text => this.add.text(x, y + shift, '', {
+      fontFamily: this.kit.theme.font, fontSize: `${size}px`, fontStyle: 'bold', color: '#FFFFFF',
+    }).setOrigin(0.5);
+    const earnings = text(0, -63, 34).setColor('#FFD23F').setName('pb:result-earnings');
+    const progressLabel = text(0, -21, 28).setName('pb:result-progress');
+    const bar = this.add.graphics();
+    const preview = this.add.image(-104, 59 + shift, puffoKey('sunny')).setDisplaySize(64, 64);
+    const name = text(35, 59, 32);
+    const firstLocked = () => SKINS.find((skin) => !this.progression.state.owned.includes(skin.id));
+    let index = SKINS.indexOf(firstLocked() ?? SKINS.find((skin) => skin.id === this.progression.state.equipped)!);
+    let busy = false;
+    let canEquip = false;
+    const browse = (step: number): void => {
+      if (busy) return;
+      index = (index + step + SKINS.length) % SKINS.length;
+      refresh();
+    };
+    const prev = this.button(-width / 2 + 72, 59 + shift, 82, 70, '‹', false, () => browse(-1));
+    const next = this.button(width / 2 - 72, 59 + shift, 82, 70, '›', false, () => browse(1));
+    const equip = this.button(0, 131 + shift, 350, 64, '', false, () => {
+      if (!canEquip) return;
+      busy = true;
+      refresh();
+      void this.progression.equip(SKINS[index]!.id).then(() => {
+        if (this.card !== card) return;
+        busy = false;
+        refresh();
+      });
+    });
+    const refresh = (): void => {
+      const { feathers, owned, equipped } = this.progression.state;
+      const skin = SKINS[index]!;
+      const locked = firstLocked();
+      earnings.setText(this.kit.t(earned === 1 ? 'pb.featherEarned' : 'pb.feathersEarned').replace('{earned}', String(earned)).replace('{balance}', String(feathers)));
+      const progressKey = !locked ? 'pb.allSkins' : feathers >= locked.price ? 'pb.skinReady' : 'pb.nextSkin';
+      progressLabel.setText(this.kit.t(progressKey).replace('{balance}', String(feathers)).replace('{price}', String(locked?.price ?? 0)));
+      const barW = width - 96;
+      const fillW = barW * (locked ? Math.min(1, feathers / locked.price) : 1);
+      bar.clear();
+      bar.fillStyle(0x101633).fillRoundedRect(-barW / 2, shift + 3, barW, 14, 7);
+      if (fillW > 0) bar.fillStyle(PAL.friendly).fillRoundedRect(-barW / 2, shift + 3, fillW, 14, Math.min(fillW / 2, 7));
+      preview.setTexture(puffoKey(skin.id));
+      name.setText(this.kit.t(`pb.skin.${skin.id}`));
+      const unlocked = owned.includes(skin.id);
+      equip.getAt<Phaser.GameObjects.Text>(1).setText(this.kit.t(skin.id === equipped ? 'pb.equippedSkin' : unlocked ? 'pb.equipSkin' : 'pb.unlockSkin').replace('{price}', String(skin.price)));
+      canEquip = !busy && skin.id !== equipped && (unlocked || feathers >= skin.price);
+      // Stays interactive when dimmed: a non-interactive button lets the tap fall through to retry().
+      equip.setAlpha(canEquip ? 1 : 0.55);
+    };
+    equip.setName('pb:result-equip');
+    card.add([earnings, progressLabel, bar, prev, next, preview, name, equip]);
+    for (const button of [prev, next, equip]) button.setScrollFactor(0, 0, true);
+    refresh();
   }
 
   // ---------------------------------------------------------------- perf + hook
@@ -1793,7 +2001,11 @@ export class PlayScene extends Phaser.Scene {
       get hud() {
         const controls = scene.courseHint.visible ? scene.courseHint : null;
         const bounds = controls?.getBounds();
-        const resultBest = scene.card?.getByName<Phaser.GameObjects.Text>('pb:result-best');
+        const callout = scene.launchCallout.visible ? scene.launchCallout.getBounds() : null;
+        const card = scene.card;
+        const resultBest = card?.getByName<Phaser.GameObjects.Text>('pb:result-best');
+        const resultTime = card?.getByName<Phaser.GameObjects.Text>('pb:result-time');
+        const boundsOf = ({ left, right, top, bottom }: Bounds): Bounds => ({ left, right, top, bottom });
         return {
           hearts: scene.hearts.filter((h) => h.visible).length, timer: scene.timer.text, pauseVisible: scene.pauseBtn.visible,
           pauseXY: { x: scene.pauseBtn.x, y: scene.pauseBtn.y }, strip: scene.strip, panel: !!scene.panel, card: !!scene.card,
@@ -1801,7 +2013,29 @@ export class PlayScene extends Phaser.Scene {
           hint: scene.hint.visible, bossBar: scene.bossBarShown, timerVisible: scene.timer.visible,
           backdrop: scene.layers.map(({ width, height }) => ({ width, height })),
           bestText: resultBest?.text ?? null,
-          controls: controls && bounds ? { x: controls.x, y: controls.y, left: bounds.left, right: bounds.right, text: controls.text } : null,
+          resultTime: resultTime?.text ?? null,
+          cardTop: card ? card.y - card.height * card.scaleY / 2 : null,
+          timerBottom: scene.timer.getBounds().bottom,
+          feathers: scene.progression.state.feathers,
+          equipXY: (() => {
+            const m = card?.getByName<Phaser.GameObjects.Container>('pb:result-equip')?.getWorldTransformMatrix();
+            return m ? { x: m.tx, y: m.ty } : null;
+          })(),
+          puffoBounds: scene.screenBounds(scene.puffo),
+          ladderBounds: scene.ladderText.visible ? scene.screenBounds(scene.ladderText) : null,
+          upgradeBubbleBounds: [...scene.pods.values()].filter(({ settled }) => settled).map(({ bubble }) => scene.screenBounds(bubble)),
+          resultEarnings: card?.getByName<Phaser.GameObjects.Text>('pb:result-earnings')?.text ?? null,
+          resultProgress: card?.getByName<Phaser.GameObjects.Text>('pb:result-progress')?.text ?? null,
+          podLabels: [...scene.pods.values()].filter(({ label }) => label.visible).map(({ label }) => ({
+            text: label.text,
+            fontSize: parseInt(String(label.style.fontSize), 10),
+            bounds: boundsOf(label.getBounds()),
+          })),
+          controls: controls && bounds ? {
+            x: controls.x, y: controls.y, left: bounds.left, right: bounds.right,
+            top: bounds.top, bottom: bounds.bottom, text: controls.text,
+          } : null,
+          launchCallout: callout ? boundsOf(callout) : null,
         };
       },
       wrecker() {
@@ -1811,6 +2045,13 @@ export class PlayScene extends Phaser.Scene {
         if (!b) return;
         b.mass = 8;
         w.makeBall(b, 0, -1200);
+      },
+      ladderCallout(n: number) {
+        scene.ladder(n);
+      },
+      earnPod() {
+        const w = scene.world;
+        if (scene.mode === 'play') w.xp = Math.max(w.xp, w.nextPodXp);
       },
       kill() {
         const w = scene.world;

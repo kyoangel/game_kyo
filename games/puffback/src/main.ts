@@ -1,7 +1,7 @@
 import { defineGame } from '@gf/game-kit';
 import manifest from '../game.json';
 import { pickOrientation, type Orientation } from './sim/view.ts';
-import { PAL } from './art/palette.ts';
+import { css, PAL } from './art/palette.ts';
 import { PlayScene } from './scenes/PlayScene.ts';
 import { strings } from './strings.ts';
 
@@ -22,7 +22,7 @@ void defineGame({
   strings,
   playScene: PlayScene,
   skipTitle: true,
-  backgroundColor: '#5B6C8F',
+  backgroundColor: css(PAL.skyB0Top),
   theme: { bgTop: PAL.skyB0Top, bgBottom: PAL.skyB0Bottom, accent: PAL.accent, primary: PAL.friendly, danger: PAL.danger, font: '"Trebuchet MS", "Arial Rounded MT Bold", system-ui, sans-serif' },
   scoreFormat: 'time',
 });

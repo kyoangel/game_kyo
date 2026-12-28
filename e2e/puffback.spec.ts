@@ -1,6 +1,8 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
+test.use({ locale: 'en-US' });
+
 const SLUG = 'puffback';
 const SHOTS = 'docs/specs/puffback/shots/G2';
 type PbState = {
@@ -10,17 +12,30 @@ type PbState = {
   boss: { state: string; hp: number; hpMax: number; phase: number; lid: boolean; done: boolean; result: string | null } | null;
   stems: string[]; layers: Record<string, number>; layerLog: Array<{ t: number; bar: number; layers: string }>; bloom: number;
 };
+type PbBounds = { left: number; right: number; top: number; bottom: number };
 type PbHud = {
   hearts: number; timer: string; pauseVisible: boolean; pauseXY: { x: number; y: number }; strip: number; panel: boolean; card: boolean;
   launchVisible: boolean; launchXY: { x: number; y: number }; launchR: number; hint: boolean; bossBar: boolean; timerVisible: boolean;
   backdrop: { width: number; height: number }[];
-  controls: { x: number; y: number; left: number; right: number; text: string } | null;
+  controls: { x: number; y: number; left: number; right: number; top: number; bottom: number; text: string } | null;
+  launchCallout: PbBounds | null;
   bestText: string | null;
+  podLabels: Array<{ text: string; fontSize: number; bounds: PbBounds }>;
+  puffoBounds: PbBounds;
+  ladderBounds: PbBounds | null;
+  upgradeBubbleBounds: PbBounds[];
+  resultTime: string | null;
+  cardTop: number | null;
+  equipXY: { x: number; y: number } | null;
+  timerBottom: number;
+  resultEarnings: string | null;
+  resultProgress: string | null;
+  feathers: number;
 };
 type W = {
   __pb?: {
     state: PbState; hud: PbHud; events: Array<{ type: string; t: number }>; kill(): void; autopilot(on: boolean): void;
-    bloom(l: number): void; swarm(): void; pause(on: boolean): void; wrecker(): void; boss(): void; bossHp(f: number): void; bossLid(): void;
+    bloom(l: number): void; swarm(): void; pause(on: boolean): void; wrecker(): void; earnPod(): void; ladderCallout(n: number): void; boss(): void; bossHp(f: number): void; bossLid(): void;
   };
   __gk?: { activeScenes: string[]; state: string };
 };
@@ -82,7 +97,7 @@ test('puffback: the opening guide leads to a real launch and the previous Best s
   const errors = watch(page);
   await page.addInitScript(() => localStorage.setItem('gk:puffback:bestTime', '284'));
   await page.setViewportSize({ width: 720, height: 1280 });
-  await page.goto('/puffback/?seed=5&lang=en');
+  await page.goto('/puffback/?seed=5');
   await waitMode(page, 'attract');
   await page.keyboard.down('ArrowUp');
   try {
@@ -428,4 +443,113 @@ test.describe('puffback touch', () => {
     expect(await launches()).toBe(1);
     expect(errors).toEqual([]);
   });
+});
+
+const overlap = (a: PbBounds, b: PbBounds): boolean =>
+  a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+for (const [locale, expected] of [
+  ['en-US', ['Big Puff\n+15% puff reach', 'Sticky Ball\n+3 mass cap\n+1.5s orbit', 'Magnet Belly\n+30% gem reach']],
+  ['zh-TW', ['大膨脹\n膨脹範圍 +15%', '黏黏球\n重量上限 +3\n環繞時間 +1.5 秒', '磁鐵肚\n吸寶石範圍 +30%']],
+] as const) {
+  test.describe(`PUFFBACK HUD in ${locale}`, () => {
+    test.use({ locale });
+
+    for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+      test(`upgrade bubble labels at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+        await page.setViewportSize(viewport);
+        await page.goto('/puffback/?seed=5&god=1');
+        await waitMode(page, 'attract');
+        await page.keyboard.press('Enter');
+        await waitMode(page, 'play');
+        await page.evaluate(() => (window as unknown as W).__pb!.earnPod());
+        await expect.poll(async () => (await hud(page)).podLabels.map(({ text }) => text)).toEqual(expect.arrayContaining([...expected]));
+        await page.evaluate(() => (window as unknown as W).__pb!.ladderCallout(4));
+        await expect.poll(async () => {
+          const { podLabels, ladderBounds, controls, upgradeBubbleBounds } = await hud(page);
+          return !!ladderBounds && !!controls && upgradeBubbleBounds.length === 3 && podLabels.length === 3
+            && upgradeBubbleBounds.every((bubble) => !overlap(bubble, controls))
+            && podLabels.every(({ bounds }, i) => !overlap(bounds, ladderBounds)
+              && !overlap(bounds, controls)
+              && podLabels.slice(0, i).every((other) => !overlap(bounds, other.bounds)));
+        }, { intervals: [16, 32, 50] }).toBe(true);
+        const { podLabels } = await hud(page);
+        const portrait = viewport.height > viewport.width;
+        const [width, height] = portrait ? [720, 1280] : [1280, 720];
+        const canvas = (await page.locator('canvas').boundingBox())!;
+        for (const { fontSize, bounds } of podLabels) {
+          expect(fontSize * (canvas.width / width)).toBeGreaterThanOrEqual(16);
+          expect(bounds.left).toBeGreaterThanOrEqual(0);
+          expect(bounds.top).toBeGreaterThanOrEqual(0);
+          expect(bounds.right).toBeLessThanOrEqual(width);
+          expect(bounds.bottom).toBeLessThanOrEqual(height);
+        }
+      });
+    }
+
+    const [width, height] = locale === 'en-US' ? [390, 844] : [844, 390];
+    test(`LAUNCH stays clear of Puffo and the instruction at ${width}×${height}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.goto('/puffback/?seed=5&god=1');
+      await waitMode(page, 'attract');
+      await page.keyboard.press('Enter');
+      await waitMode(page, 'play');
+      await page.evaluate(() => (window as unknown as W).__pb!.wrecker());
+      await expect.poll(async () => (await hud(page)).launchVisible).toBe(true);
+      await page.keyboard.press('Space');
+      await expect.poll(async () => {
+        const { controls, launchCallout, puffoBounds } = await hud(page);
+        return !!controls && !!launchCallout && !overlap(controls, launchCallout) && !overlap(puffoBounds, launchCallout);
+      }, { intervals: [16, 32, 50] }).toBe(true);
+      expect((await state(page)).stats.launches).toBe(1);
+    });
+  });
+}
+
+test('puffback: landscape results leave the frozen HUD timer visible', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('gk:puffback:featherProgress', JSON.stringify({ feathers: 20 })));
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.goto('/puffback/?seed=5&god=1');
+  await waitMode(page, 'attract');
+  await page.keyboard.press('Enter');
+  await waitMode(page, 'play');
+  await waitT(page, 0.85, 3000);
+  await page.evaluate(() => (window as unknown as W).__pb!.kill());
+  await expect.poll(async () => (await hud(page)).resultEarnings).toBe('+1 Feather · 21 saved');
+  expect((await hud(page)).resultProgress).toBe('Next skin ready to unlock');
+  await waitT(page, 1.5, 5000);
+  const result = await hud(page);
+  expect(result.resultTime).toBe(result.timer);
+  expect(result.cardTop).toBeGreaterThan(result.timerBottom);
+});
+
+test('puffback: tapping a dimmed skin button keeps the results card open', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/puffback/?seed=5&god=1');
+  await waitMode(page, 'attract');
+  await page.keyboard.press('Enter');
+  await waitMode(page, 'play');
+  await waitT(page, 0.85, 3000);
+  await page.evaluate(() => (window as unknown as W).__pb!.kill());
+  await expect.poll(async () => (await hud(page)).resultEarnings).not.toBeNull();
+  await waitT(page, 1.5, 5000);
+  const at = (await hud(page)).equipXY!;
+  const point = (await canvasMap(page, 720, 1280))(at.x, at.y);
+  await page.mouse.click(point.x, point.y);
+  await page.waitForTimeout(500);
+  expect((await hud(page)).card).toBe(true);
+  expect((await state(page)).mode).toBe('dead');
+});
+
+test('puffback: reload recovers an active run exactly once', async ({ page }) => {
+  await page.goto('/puffback/?seed=5&god=1');
+  await waitMode(page, 'attract');
+  await page.keyboard.press('Enter');
+  await waitMode(page, 'play');
+  await page.reload();
+  await waitMode(page, 'attract');
+  await expect.poll(async () => (await hud(page)).feathers).toBe(1);
+  await page.reload();
+  await waitMode(page, 'attract');
+  await expect.poll(async () => (await hud(page)).feathers).toBe(1);
 });

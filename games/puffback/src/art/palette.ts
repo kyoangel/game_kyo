@@ -8,10 +8,10 @@ export function css(n: number): string {
 }
 
 export const PAL = {
-  skyB0Top: hex('#5B6C8F'),
-  skyB0Bottom: hex('#9AA5C4'),
-  skyB4Top: hex('#6EC6FF'),
-  skyB4Bottom: hex('#FFD6E8'),
+  skyB0Top: hex('#6EC6FF'),
+  skyB0Bottom: hex('#FFD6E8'),
+  skyB4Top: hex('#2CA7EF'),
+  skyB4Bottom: hex('#FF9ED6'),
   hillA: hex('#9BE8C8'),
   hillB: hex('#6CC4A1'),
   puffoBody: hex('#FFC23D'),
