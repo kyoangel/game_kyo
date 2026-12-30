@@ -241,9 +241,13 @@ const NAV_SCRIPT = `(function () {
   })();
 document.querySelectorAll('.js-year').forEach(function (el) { el.textContent = new Date().getFullYear(); });`;
 
+const STUDIO = { en: 'KYMI STUDIO is a two-person studio by engineer K and writer Mimi, making lifestyle apps, macOS utilities, free browser games and e-books about finance, technology and gentle minimalism.', 'zh-TW': 'KYMI STUDIO 趣味工作室是由工程師 K 與寫作者 Mimi 組成的雙人工作室，做生活 App、macOS 小工具、免費網頁遊戲與電子書，分享財經科技、生活體悟與溫柔減法。' };
+const STUDIO_LD = '<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://kymistudio.tw/#org","name":"KYMI STUDIO","alternateName":"KYMI STUDIO 趣味工作室","url":"https://kymistudio.tw/","logo":"https://kymistudio.tw/images/logo.png","email":"hello@kymistudio.tw","sameAs":["https://github.com/kymistudio","https://kymistudio.gumroad.com/"],"founder":[{"@type":"Person","@id":"https://kymistudio.tw/about#k","name":"K"},{"@type":"Person","@id":"https://kymistudio.tw/about#mimi","name":"Mimi"}]},{"@type":"WebSite","@id":"https://games.kymistudio.tw/#website","url":"https://games.kymistudio.tw/","name":"KYMI STUDIO GAMES","description":"KYMI STUDIO is a two-person studio by engineer K and writer Mimi, making lifestyle apps, macOS utilities, free browser games and e-books about finance, technology and gentle minimalism.","publisher":{"@id":"https://kymistudio.tw/#org"}}]}</script>';
+
 function lobbyFooter() {
   return `<footer class="footer">
   <p class="footer__brand">KYMI STUDIO</p>
+  <p class="footer__copyright">KYMI STUDIO 趣味工作室 — K 與 Mimi 的雙人工作室</p>
   <nav class="footer__links" aria-label="站點連結"><a href="https://kymistudio.tw/">主站</a><a href="https://blog.kymistudio.tw/">BLOG</a><a href="https://games.kymistudio.tw/">GAMES</a><a href="https://kymistudio.tw/privacy">隱私權政策</a></nav>
   <div class="footer__contact"><a class="footer__contact-label" href="mailto:hello@kymistudio.tw">hello@kymistudio.tw</a></div>
   <p class="footer__copyright">© <span class="js-year">${new Date().getFullYear()}</span> KYMI STUDIO 趣味工作室. All rights reserved.</p>
@@ -281,7 +285,7 @@ ${faviconLink(o.root, o.icon)}
 <title>${escapeHtml(o.title)}</title>
 <meta name="description" content="${escapeHtml(o.description)}">
 <link rel="canonical" href="${escapeHtml(o.canonical)}">
-<link rel="stylesheet" href="${o.root}static/site.css${o.assetVersion ? `?v=${encodeURIComponent(o.assetVersion)}` : ''}">
+${o.lobby ? `${STUDIO_LD}\n` : ''}<link rel="stylesheet" href="${o.root}static/site.css${o.assetVersion ? `?v=${encodeURIComponent(o.assetVersion)}` : ''}">
 ${analyticsHead(o.root)}
 <script>${LANG_BOOT}</script>
 </head>
@@ -384,6 +388,7 @@ export function renderLobby(games: GameManifest[], legacy: LegacyGame[], opts: R
   const body = `<header class="lobby-head">
 <div class="lang-switch"><button data-set-lang="en">EN</button><button data-set-lang="zh-TW">繁中</button></div>
 <h1>${bilingual(UI.games!)}</h1><p class="tagline">${bilingual(UI.tagline!)}</p>
+<p class="tagline">${bilingual(STUDIO)}</p>
 </header>
 <main class="catalog">
 ${sections.join('\n')}
@@ -393,7 +398,7 @@ ${sections.join('\n')}
     assetVersion: opts.assetVersion,
     siteName: opts.siteName,
     title: `GAMES · ${opts.siteName}`,
-    description: pick(UI.tagline!, 'en'),
+    description: STUDIO.en,
     canonical: opts.siteUrl,
     root: './',
     body,
