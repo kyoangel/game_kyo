@@ -1,9 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import type Phaser from 'phaser';
 import {
-  BLESSING_IDS, defaultMeta, MAX_BLESSING_RANK, MAX_LIVE_ENEMIES,
-  waveBuildSpacing, waveSpawnCount, xpForLevel,
-  type BlessingId, type BossState, type MetaSave, type RunState,
+  computeHeroStats, defaultMeta, GUARD_HOLD_MS, MAX_LIVE_ENEMIES,
+  MINI_BOSSES, waveBuildSpacing, waveSpawnCount, xpForLevel,
+  type BossState, type MetaSave, type RunState, type SkillId,
 } from '../games/chrono-blade/src/sim.ts';
 import { exerciseHud } from './fixtures/chrono-controls.ts';
 import { slow } from './fixtures/slow.ts';
@@ -54,12 +54,10 @@ interface BladeScene {
   updateWaves(dt: number): void;
   waveIndex: number;
   waveMarker: Phaser.GameObjects.Graphics;
-  pendingBlessingPicks: number;
-  blessingOverlay: Phaser.GameObjects.GameObject[];
+  bossPrepOverlay: Phaser.GameObjects.GameObject[];
   time: Phaser.Time.Clock;
   swingCount: number;
   swingCooldown: number;
-  dashCooldown: number;
   dashTimer: number;
   dashDir: { x: number; y: number };
   heroX: number;
@@ -73,11 +71,23 @@ interface BladeScene {
   worldTime: number;
   invulnTimer: number;
   orbs: { kind: string; value: number }[];
+  miniBoss?: Enemy;
+  relics: { spec: { skill: SkillId }; x: number; y: number }[];
   guardDown(): void;
   guardUp(): void;
-  strikeLightning(x: number, y: number, damage: number): void;
+  executeCleave(angle: number, isDash: boolean, isCounter: boolean, isIai: boolean): void;
   resolveIncomingHit(source: { kind: 'minion'; enemy: Enemy }, damage: number): string;
-  parryDebug: { guardHeld: boolean; lastPressMs: number; chain: number; counts: { parry: number; block: number; hit: number; tooLate: number } };
+  parryDebug: {
+    guardHeld: boolean;
+    lastPressMs: number;
+    dashCooldownMs: number;
+    cooldownType: 'tap' | 'hold' | null;
+    miniBoss: { kind: string; x: number; y: number; alive: boolean } | null;
+    relics: { x: number; y: number; skill: SkillId }[];
+    skills: SkillId[];
+    chain: number;
+    counts: { parry: number; perfectGuard: number; iai: number; block: number; hit: number; tooLate: number };
+  };
   finishRun(reason: 'timeUp'): void;
   updateBossArena(dt: number): void;
   updateOverworld(dt: number): void;
@@ -86,7 +96,6 @@ interface BladeScene {
   killEnemy(enemy: Enemy, isDash: boolean): void;
   damageHero(damage: number): void;
   spawnOrb(kind: 'gold' | 'xp', x: number, y: number, value: number): void;
-  openBlessingDraft(): void;
 }
 
 type BladeWindow = Window & {
@@ -164,11 +173,11 @@ for (const touch of [false, true]) test.describe(`Chrono Blade Camp tier pills o
     expect((await pills()).filter((pill) => pill.locked).map((pill) => pill.id)).toEqual(['hard', 'demon']);
     const hard = (await pills())[3]!;
     if (touch) {
-      expect(hard.labels).toContain('必須彈反');
+      expect(hard.labels).toContain('需要精準防禦或居合');
       expect(hard.labels).toContain('🔒 通關普通難度');
       expect((await pills()).map((pill) => pill.labels).join(' ')).not.toMatch(/[a-z]/i);
     } else {
-      expect(hard.labels).toContain('Parry required');
+      expect(hard.labels).toContain('Perfect guard or iai required');
       expect(hard.labels).toContain('🔒 Win on Normal');
     }
     await pressAt(884, 557);
@@ -304,8 +313,8 @@ test('Space opens a timed parry, then only blocks while held', async ({ page }) 
   });
   await page.keyboard.up('Space');
   expect(result).toEqual({
-    parry: 'parry', block: 'block', hp: 100, hpAfterParry: 100, hpAfterBlock: 93,
-    punish: true, stun: 1.2, counts: { parry: 1, block: 1, hit: 0, tooLate: 0 },
+    parry: 'parry', block: 'block', hp: 100, hpAfterParry: 100, hpAfterBlock: 90,
+    punish: true, stun: 1.2, counts: { parry: 1, perfectGuard: 1, iai: 0, block: 1, hit: 0, tooLate: 0 },
   });
 });
 
@@ -314,24 +323,39 @@ test('Beginner parry chain triggers Chrono Break and the punish bonus lasts for 
   const result = await page.evaluate(() => {
     const play = (window as BladeWindow).__gk!.playScene;
     const [first, second] = play.enemies;
-    for (const enemy of [first!, second!]) {
-      play.guardDown();
-      play.resolveIncomingHit({ kind: 'minion', enemy }, 20);
-      play.guardUp();
-      play.worldTime += 0.5;
-    }
+    // First tap opens perfect guard; release triggers 1s tap cooldown (1.12.0).
+    play.guardDown();
+    play.resolveIncomingHit({ kind: 'minion', enemy: first! }, 20);
+    play.guardUp();
+    // Advancing only 0.5s stays inside the 1s tap cooldown, so guardDown is refused.
+    play.worldTime += 0.5;
+    play.guardDown();
+    const refusedDuringTapCooldown = !play.parryDebug.guardHeld;
+    // Advancing past the 1s tap cooldown allows the second perfect guard to complete the chain.
+    play.worldTime += 0.55;
+    play.guardDown();
+    play.resolveIncomingHit({ kind: 'minion', enemy: second! }, 20);
+    play.guardUp();
+    // Verify 3x punish bonus applies to the first cleave on first and returns to 1x on follow-up.
+    // Pass isDash=true so isCrit is deterministically true without stubbing Math.random.
+    first!.hp = first!.maxHp = 1000;
+    play.heroX = first!.x - 60;
+    play.heroY = first!.y;
     const startingHp = first!.hp;
-    play.strikeLightning(first!.x, first!.y, 1);
+    play.executeCleave(0, true, false, false);
     const punished = startingHp - first!.hp;
-    play.strikeLightning(first!.x, first!.y, 1);
+    play.executeCleave(0, true, false, false);
     const followUp = startingHp - first!.hp - punished;
     play.killEnemy(first!, false);
     return {
-      punished, followUp, parries: play.run.stats.parries, breaks: play.run.stats.chronoBreaks,
+      refusedDuringTapCooldown,
+      punishRatio: punished / followUp,
+      parries: play.run.stats.parries,
+      breaks: play.run.stats.chronoBreaks,
       goldDrop: play.orbs.find((orb) => orb.kind === 'gold')?.value,
     };
   });
-  expect(result).toEqual({ punished: 3, followUp: 1, parries: 2, breaks: 1, goldDrop: 16 });
+  expect(result).toEqual({ refusedDuringTapCooldown: true, punishRatio: 3, parries: 2, breaks: 1, goldDrop: 16 });
 });
 
 test('Chrono Blade guarantees a fan on Hard even when the boss rolls consecutive leaps', async ({ page }) => {
@@ -358,7 +382,7 @@ test('Chrono Blade guarantees a fan on Hard even when the boss rolls consecutive
     }
     return { elapsed, notice };
   });
-  expect(result.notice).toContain('彈反火球或震地攻擊即可破甲！');
+  expect(result.notice).toContain('對火球或震地攻擊使出精準防禦或居合來破甲！');
   expect(result.elapsed.length).toBeGreaterThanOrEqual(3);
   result.elapsed.forEach((time, index) => expect(time - (result.elapsed[index - 1] ?? 0)).toBeLessThanOrEqual(3.500001));
 });
@@ -370,15 +394,16 @@ function readBlade(page: Page) {
       phase: scene.run.phase,
       level: scene.run.level,
       kills: scene.run.stats.kills,
-      blessings: scene.run.blessings,
+      skills: [...scene.run.skills],
+      miniBoss: scene.parryDebug?.miniBoss ?? null,
+      relics: scene.parryDebug?.relics ?? [],
       alive: scene.enemies.filter((enemy) => enemy.alive).length,
       enemyHp: scene.enemies[0]?.hp ?? 0,
       waveIndex: scene.waveIndex,
       waveElapsed: scene.waveElapsed,
       waveMarker: scene.waveMarker.visible,
-      pendingBlessingPicks: scene.pendingBlessingPicks,
       bossHp: scene.bossState?.hp ?? 0,
-      dashCooldown: scene.dashCooldown,
+      dashCooldownMs: scene.parryDebug?.dashCooldownMs ?? 0,
       dashTimer: scene.dashTimer,
       swingCount: scene.swingCount,
       gameplayPaused,
@@ -402,44 +427,36 @@ async function waitSceneClock(page: Page, millis: number, budget = { timeout: sl
   }, { started, millis }, budget);
 }
 
-async function killPack(page: Page, openDraft: boolean): Promise<void> {
-  await page.evaluate((draft) => {
+async function killPack(page: Page): Promise<void> {
+  await page.evaluate(() => {
     const scene = (window as BladeWindow).__gk!.playScene;
-    // Keep the hero away from drops so they cannot open a draft on their own.
     scene.heroX = 1000;
     scene.heroY = 1120;
     for (const enemy of scene.enemies) scene.killEnemy(enemy, false);
-    if (draft) {
-      scene.pendingBlessingPicks += 1;
-      scene.openBlessingDraft();
-    }
-  }, openDraft);
+  });
 }
 
-async function pickBlessings(page: Page, ids: readonly BlessingId[]): Promise<void> {
-  for (const id of ids) {
-    await page.evaluate(({ id, all, rankCap }) => {
-      const scene = (window as BladeWindow).__gk!.playScene;
-      const pool = all.filter((option) => (scene.run.blessings[option] ?? 0) < rankCap);
-      // Fix the first card draw while leaving Phaser's subsequent random calls intact.
-      const random = Math.random;
-      const firstDraw = (pool.indexOf(id) + 0.5) / pool.length;
-      let drewFirst = false;
-      try {
-        Math.random = () => {
-          if (drewFirst) return random();
-          drewFirst = true;
-          return firstDraw;
-        };
-        scene.pendingBlessingPicks += 1;
-        scene.openBlessingDraft();
-      } finally {
-        Math.random = random;
-      }
-    }, { id, all: BLESSING_IDS, rankCap: MAX_BLESSING_RANK });
-    await page.keyboard.press('1');
-    await expect.poll(async () => (await readBlade(page)).blessings[id], stepBudget).toBe(1);
-  }
+async function grantSkills(page: Page, ids: readonly SkillId[]): Promise<void> {
+  await page.evaluate((skills) => {
+    const scene = (window as BladeWindow).__gk!.playScene;
+    for (const id of skills) {
+      if (!scene.run.skills.includes(id)) scene.run.skills.push(id);
+    }
+  }, ids);
+}
+
+/** Hold Space past GUARD_HOLD_MS (200 ms) on guardClockMs (worldTime * 1000) and release to dash/iai. */
+async function holdAndReleaseDash(page: Page): Promise<void> {
+  await page.keyboard.down('Space');
+  await page.waitForFunction((holdMs) => {
+    const scene = (window as BladeWindow).__gk?.playScene;
+    if (!scene) return false;
+    const debug = scene.parryDebug;
+    // If guardDown was refused (e.g. button cooling down), don't hang waiting for holdMs.
+    if (!debug.guardHeld) return true;
+    return scene.worldTime * 1000 - debug.lastPressMs >= holdMs;
+  }, GUARD_HOLD_MS + 25, stepBudget);
+  await page.keyboard.up('Space');
 }
 
 async function aimAtTarget(page: Page, mode: 'auto' | 'dash', target: 'enemy' | 'boss' = 'enemy') {
@@ -474,7 +491,7 @@ async function stopAutoCleave(page: Page): Promise<void> {
 test.describe('Chrono Blade combat and waves', () => {
   test.use({ viewport: { width: 1280, height: 720 } });
 
-  test('XP bursts queue five separate picks and the shrine offers one more past level 9', async ({ page }) => {
+  test('XP level-ups stay in overworld and mini-boss relics grant all three skills in order', async ({ page }) => {
     await startBlade(page);
     const firstBurst = xpForLevel(1) + xpForLevel(2) + xpForLevel(3);
     const secondBurst = Array.from({ length: 7 }, (_, i) => xpForLevel(i + 4)).reduce((sum, xp) => sum + xp, 0);
@@ -483,61 +500,71 @@ test.describe('Chrono Blade combat and waves', () => {
       scene.spawnOrb('xp', scene.heroX, scene.heroY, first);
       scene.spawnOrb('xp', scene.heroX, scene.heroY, second);
     }, { first: firstBurst, second: secondBurst });
-    await expect.poll(async () => (await readBlade(page)).phase, stepBudget).toBe('blessing');
-    expect(await readBlade(page)).toMatchObject({ level: 11, pendingBlessingPicks: 4, blessings: {} });
+    await expect.poll(async () => (await readBlade(page)).level, stepBudget).toBe(11);
+    expect(await readBlade(page)).toMatchObject({ phase: 'overworld', level: 11, skills: [] });
+    const run = await page.evaluate(() => (window as BladeWindow).__gk!.playScene.run);
+    expect(computeHeroStats(run, defaultMeta()).moveSpeed).toBe(291);
 
-    await page.keyboard.press('1');
-    await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit1', repeat: true })));
-    expect(await readBlade(page)).toMatchObject({ phase: 'blessing', pendingBlessingPicks: 3 });
-    for (let remaining = 2; remaining >= 0; remaining--) {
-      await page.keyboard.press('1');
-      expect(await readBlade(page)).toMatchObject({ phase: 'blessing', pendingBlessingPicks: remaining });
+    // Trigger each mini-boss at 14% / 38% / 65% gate quota, defeat it, and walk onto its relic.
+    for (const spec of MINI_BOSSES) {
+      await page.evaluate((share) => {
+        const scene = (window as BladeWindow).__gk!.playScene;
+        scene.run.stats.kills = Math.ceil(scene.gateQuota * share);
+      }, spec.quotaShare);
+      await expect.poll(async () => (await readBlade(page)).miniBoss?.kind, stepBudget).toBe(spec.kind);
+      expect((await readBlade(page)).miniBoss?.alive).toBe(true);
+      await page.evaluate(() => {
+        const scene = (window as BladeWindow).__gk!.playScene;
+        scene.killEnemy(scene.miniBoss!, false);
+      });
+      await expect.poll(async () => (await readBlade(page)).relics.some((r) => r.skill === spec.skill), stepBudget).toBe(true);
+      await page.evaluate((skill) => {
+        const scene = (window as BladeWindow).__gk!.playScene;
+        const relic = scene.relics.find((r) => r.spec.skill === skill)!;
+        scene.heroX = relic.x;
+        scene.heroY = relic.y;
+      }, spec.skill);
+      await expect.poll(async () => (await readBlade(page)).skills.includes(spec.skill), stepBudget).toBe(true);
     }
-    await page.keyboard.press('1');
-    expect(await readBlade(page)).toMatchObject({ phase: 'overworld', pendingBlessingPicks: 0 });
-
-    await page.evaluate(() => {
-      const scene = (window as BladeWindow).__gk!.playScene;
-      scene.heroX = 1560;
-      scene.heroY = 830;
-    });
-    await expect.poll(async () => (await readBlade(page)).phase, stepBudget).toBe('blessing');
-    await page.keyboard.press('1');
-    await waitSceneClock(page, 220);
-    const state = await readBlade(page);
-    expect(state).toMatchObject({ phase: 'overworld', pendingBlessingPicks: 0 });
-    expect(Object.values(state.blessings).reduce((total, rank) => total + rank, 0)).toBe(6);
+    expect(await readBlade(page)).toMatchObject({ phase: 'overworld', skills: ['whirlwind', 'parry-mastery', 'thunder-iai'] });
   });
 
-  for (const draft of [true, false]) {
-    test(`the build rhythm pauses for ${draft ? 'a blessing draft' : 'the pause menu'}`, async ({ page }) => {
-      const waveBudget = { timeout: Math.max(45_000, slow(12_000)) };
-      test.setTimeout(waveBudget.timeout * 3);
-      await startBlade(page, waveBudget);
-      expect(await readBlade(page)).toMatchObject({ waveElapsed: 0, waveMarker: false, alive: enemyCount });
-      await killPack(page, draft);
-      if (!draft) await page.keyboard.press('Escape');
-      const spacing = waveBuildSpacing('beginner');
-      const frozenAt = await page.evaluate((due) => {
-        const scene = (window as BladeWindow).__gk!.playScene;
-        scene.awaitingFirstInput = false;
-        scene.waveElapsed = due - 0.25;
-        scene.waveDueAt = due;
-        return scene.waveElapsed;
-      }, spacing);
-      await waitSceneClock(page, 600, waveBudget);
-      expect(await readBlade(page)).toMatchObject({ waveElapsed: frozenAt, waveIndex: 0, alive: 0, kills: enemyCount });
-      await page.keyboard.press(draft ? '1' : 'Escape');
-      await page.waitForFunction(() => (window as BladeWindow).__gk?.playScene.waveMarker.visible, undefined, waveBudget);
-      await expect.poll(async () => (await readBlade(page)).waveIndex, waveBudget).toBe(1);
-      expect(await readBlade(page)).toMatchObject({ phase: 'overworld', alive: waveSpawnCount(0, 0), kills: enemyCount });
+  test('the build rhythm pauses for the pause menu', async ({ page }) => {
+    const waveBudget = { timeout: Math.max(45_000, slow(12_000)) };
+    test.setTimeout(waveBudget.timeout * 3);
+    await startBlade(page, waveBudget);
+    expect(await readBlade(page)).toMatchObject({ waveElapsed: 0, waveMarker: false, alive: enemyCount });
+    await killPack(page);
+    await page.keyboard.press('Escape');
+    const spacing = waveBuildSpacing('beginner');
+    const frozenAt = await page.evaluate((due) => {
+      const scene = (window as BladeWindow).__gk!.playScene;
+      // Move outside PLAZA_POS radius (350 px) so plazaSpawnDensity (0.5) does not halve wave 1.
+      scene.heroX = 1000;
+      scene.heroY = 500;
+      scene.awaitingFirstInput = false;
+      scene.waveElapsed = due - 0.25;
+      scene.waveDueAt = due;
+      return scene.waveElapsed;
+    }, spacing);
+    await waitSceneClock(page, 600, waveBudget);
+    // Killing 17 enemies on Beginner (>= 14% of 66) spawns the Slime King mini-boss, so alive is 1.
+    expect(await readBlade(page)).toMatchObject({
+      waveElapsed: frozenAt, waveIndex: 0, alive: 1, kills: enemyCount, miniBoss: { kind: 'slime', alive: true },
     });
-  }
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => (window as BladeWindow).__gk?.playScene.waveMarker.visible, undefined, waveBudget);
+    await expect.poll(async () => (await readBlade(page)).waveIndex, waveBudget).toBe(1);
+    expect(await readBlade(page)).toMatchObject({ phase: 'overworld', alive: waveSpawnCount(0, 0) + 1, kills: enemyCount });
+  });
 
   test('build keeps its live cap and peak and harvest continue after the gate opens', async ({ page }) => {
     await startBlade(page);
     const state = await page.evaluate(() => {
       const scene = (window as BladeWindow).__gk!.playScene;
+      // Move outside PLAZA_POS radius (350 px) so plazaSpawnDensity (0.5) does not halve build waves.
+      scene.heroX = 1000;
+      scene.heroY = 500;
       scene.awaitingFirstInput = false;
       scene.updateWaves(0.8);
       const buildCount = scene.enemies.length;
@@ -561,52 +588,51 @@ test.describe('Chrono Blade combat and waves', () => {
     });
   });
 
-  for (const blessings of [[], ['thunder-dash'], ['twin-echo'], ['thunder-dash', 'twin-echo']] as const) {
-    test(`auto-cleave and dash work with ${blessings.join(' + ') || 'no blessings'}`, async ({ page }) => {
+  for (const skills of [[], ['whirlwind'], ['thunder-iai']] as const) {
+    test(`auto-cleave and hold-Space dash work with ${skills.join(' + ') || 'no skills'}`, async ({ page }) => {
       test.setTimeout(slow(20000));
       await startBlade(page);
-      await pickBlessings(page, blessings);
+      await grantSkills(page, skills);
       await page.evaluate(() => {
         const target = (window as BladeWindow).__gk!.playScene.enemies[0]!;
-        // Leave enough HP on the same enemy for two dashes, lightning, and echoes.
+        // Leave enough HP on the same enemy for auto-cleave, two dashes, and thunder-iai bolts.
         target.hp = target.maxHp = 1000;
       });
 
       const beforeCleave = await aimAtTarget(page, 'auto');
       await expect.poll(async () => (await readBlade(page)).enemyHp, stepBudget).toBeLessThan(beforeCleave.hp);
       await stopAutoCleave(page);
-      await waitSceneClock(page, 220); // The queued 140 ms echo cannot land during the dash check.
 
       const beforeDash = await aimAtTarget(page, 'dash');
-      await page.keyboard.press('Shift');
+      await holdAndReleaseDash(page);
       await expect.poll(async () => (await readBlade(page)).enemyHp, stepBudget).toBeLessThan(beforeDash.hp);
       expect((await readBlade(page)).swingCount).toBe(beforeDash.swingCount + 1);
-      await waitSceneClock(page, 220); // Let the dash movement, last lightning strike, and echo settle.
+      await waitSceneClock(page, 220); // Let dash movement and any thunder-iai bolts settle.
       await expect.poll(async () => (await readBlade(page)).dashTimer, stepBudget).toBe(0);
 
       const beforeBlocked = await aimAtTarget(page, 'dash');
       const cooldown = await readBlade(page);
-      expect(cooldown.dashCooldown).toBeGreaterThan(0);
-      await page.keyboard.press('Shift');
+      expect(cooldown.dashCooldownMs).toBeGreaterThan(0);
+      await holdAndReleaseDash(page);
       expect(await readBlade(page)).toMatchObject({
         enemyHp: beforeBlocked.hp, dashTimer: 0, swingCount: cooldown.swingCount,
       });
 
-      await expect.poll(async () => (await readBlade(page)).dashCooldown, stepBudget).toBe(0);
+      await expect.poll(async () => (await readBlade(page)).dashCooldownMs, stepBudget).toBe(0);
       expect(await readBlade(page)).toMatchObject({
         enemyHp: beforeBlocked.hp, swingCount: cooldown.swingCount,
       });
       const beforeSecondDash = await aimAtTarget(page, 'dash');
-      await page.keyboard.press('Shift');
+      await holdAndReleaseDash(page);
       await expect.poll(async () => (await readBlade(page)).enemyHp, stepBudget).toBeLessThan(beforeSecondDash.hp);
       expect((await readBlade(page)).swingCount).toBe(beforeSecondDash.swingCount + 1);
     });
   }
 
-  test('auto-cleave and dash both damage the boss with Thunder Dash and Twin Echo', async ({ page }) => {
+  test('auto-cleave and hold-Space dash both damage the boss with Thunder Iai', async ({ page }) => {
     test.setTimeout(slow(16000));
     await startBlade(page);
-    await pickBlessings(page, ['thunder-dash', 'twin-echo']);
+    await grantSkills(page, ['thunder-iai']);
     await enterBladeBoss(page);
 
     const beforeCleave = await aimAtTarget(page, 'auto', 'boss');
@@ -614,12 +640,12 @@ test.describe('Chrono Blade combat and waves', () => {
     await stopAutoCleave(page);
     await waitSceneClock(page, 220);
     const beforeDash = await aimAtTarget(page, 'dash', 'boss');
-    await page.keyboard.press('Shift');
+    await holdAndReleaseDash(page);
     await expect.poll(async () => (await readBlade(page)).bossHp, stepBudget).toBeLessThan(beforeDash.hp);
     expect((await readBlade(page)).swingCount).toBe(beforeDash.swingCount + 1);
   });
 
-  test('pause-menu restart clears a drafted blessing and keeps the existing meta save', async ({ page }) => {
+  test('pause-menu restart clears acquired skills and keeps the existing meta save', async ({ page }) => {
     test.setTimeout(slow(16000));
     const saved: MetaSave = {
       ...defaultMeta(),
@@ -633,24 +659,22 @@ test.describe('Chrono Blade combat and waves', () => {
     await startBlade(page);
     expect((await readBlade(page)).meta).toEqual(saved);
 
-    await killPack(page, true);
-    await page.keyboard.press('1');
-    await expect.poll(async () => Object.keys((await readBlade(page)).blessings).length, stepBudget).toBe(1);
+    await grantSkills(page, ['whirlwind']);
+    expect((await readBlade(page)).skills).toEqual(['whirlwind']);
     await page.keyboard.press('Escape');
     await expect.poll(async () => (await readBlade(page)).gameplayPaused, stepBudget).toBe(true);
     await page.keyboard.press('r');
 
     await expect.poll(async () => (await readBlade(page)).alive, stepBudget).toBe(enemyCount);
     const restarted = await readBlade(page);
-    expect(restarted).toMatchObject({ phase: 'overworld', gameplayPaused: false, kills: 0, pendingBlessingPicks: 0, meta: saved });
-    expect(restarted.blessings).toEqual({});
+    expect(restarted).toMatchObject({ phase: 'overworld', gameplayPaused: false, kills: 0, skills: [], meta: saved });
     const beforeCleave = await aimAtTarget(page, 'auto');
     await expect.poll(async () => (await readBlade(page)).enemyHp, stepBudget).toBeLessThan(beforeCleave.hp);
     expect(await page.evaluate((key) => localStorage.getItem(key), metaKey)).toBe(JSON.stringify(saved));
   });
 });
 
-for (const touch of [false, true]) test.describe(`Chrono Blade ${touch ? 'touch' : 'desktop'} draft`, () => {
+for (const touch of [false, true]) test.describe(`Chrono Blade ${touch ? 'touch' : 'desktop'} boss prep`, () => {
   test.use({ viewport: touch ? { width: 844, height: 390 } : { width: 1280, height: 720 }, hasTouch: touch, isMobile: touch });
 
   test('boss prep freezes the clock and accepts a card on the scrolled playfield', async ({ page }) => {
@@ -659,10 +683,10 @@ for (const touch of [false, true]) test.describe(`Chrono Blade ${touch ? 'touch'
     const prep = await page.evaluate(() => {
       const scene = (window as BladeWindow).__gk!.playScene;
       scene.run.timeLeft = 20;
-      const labels = scene.blessingOverlay
+      const labels = scene.bossPrepOverlay
         .filter((object): object is Phaser.GameObjects.Text => object.type === 'Text')
         .map((object) => object.text);
-      return { labels, cards: scene.blessingOverlay.filter((object) => object.type === 'Zone').length };
+      return { labels, cards: scene.bossPrepOverlay.filter((object) => object.type === 'Zone').length };
     });
     expect(prep.cards).toBe(3);
     expect(prep.labels).toEqual(expect.arrayContaining([
@@ -695,37 +719,13 @@ for (const touch of [false, true]) test.describe(`Chrono Blade ${touch ? 'touch'
     expect(result.time).toBeGreaterThan(64);
     expect(result.time).toBeLessThanOrEqual(65);
   });
-
-  test('centers the only eligible card and skips the remaining pick when all blessings are maxed', async ({ page }) => {
-    await startBlade(page);
-    const deck = await page.evaluate(({ all, rankCap }) => {
-      const scene = (window as BladeWindow).__gk!.playScene;
-      for (const id of all) scene.run.blessings[id] = rankCap;
-      scene.run.blessings.whirlwind = rankCap - 1;
-      scene.pendingBlessingPicks = 2;
-      scene.openBlessingDraft();
-      const texts = scene.blessingOverlay.filter((object) => object.type === 'Text') as Phaser.GameObjects.Text[];
-      const cards = scene.blessingOverlay.filter((object) => object.type === 'Zone') as Phaser.GameObjects.Zone[];
-      return { labels: texts.map((text) => text.text), cards: cards.map(({ x, y }) => ({ x, y })) };
-    }, { all: BLESSING_IDS, rankCap: MAX_BLESSING_RANK });
-    const prompt = touch ? 'Tap a card' : 'Click a card or press its number';
-    expect(deck.labels).toEqual(expect.arrayContaining([prompt, 'Rank 3', expect.stringContaining('48% range')]));
-    expect(deck.labels.filter((label) => /^\[/.test(label))).toEqual(touch ? [] : ['[ 1 ]']);
-    expect(deck.cards).toEqual([{ x: 640, y: 400 }]);
-
-    const canvas = page.locator('canvas');
-    const bounds = (await canvas.boundingBox())!;
-    if (touch) await canvas.tap({ position: { x: bounds.width / 2, y: bounds.height * 400 / 720 } });
-    else await page.keyboard.press('1');
-    expect(await readBlade(page)).toMatchObject({ phase: 'overworld', pendingBlessingPicks: 0, blessings: { whirlwind: 3 } });
-  });
 });
 
 test.describe('Chrono Blade restarts after the boss', () => {
   test.use({ viewport: { width: 1280, height: 720 } });
 
   for (const route of ['pause menu', 'defeat results'] as const) {
-    test(`a meadow draft returns to combat after restarting from the ${route}`, async ({ page }) => {
+    test(`combat and relic pickup work after restarting from the ${route}`, async ({ page }) => {
       test.setTimeout(resultsBudget.timeout * 3);
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
@@ -744,20 +744,26 @@ test.describe('Chrono Blade restarts after the boss', () => {
       }
       await page.keyboard.press('r');
       await waitForOverworld(page, resultsBudget);
-      expect((await readBlade(page)).alive).toBe(enemyCount);
+      const afterRestart = await readBlade(page);
+      expect(afterRestart).toMatchObject({ alive: enemyCount, bossHp: 0, skills: [] });
 
-      // Enter the meadow shrine, then take the first card through the real input handler.
+      // Defeat the Slime King mini-boss and collect its Whirlwind relic in the restarted run.
+      await page.evaluate((share) => {
+        const scene = (window as BladeWindow).__gk!.playScene;
+        scene.run.stats.kills = Math.ceil(scene.gateQuota * share);
+      }, MINI_BOSSES[0].quotaShare);
+      await expect.poll(async () => (await readBlade(page)).miniBoss?.alive, stepBudget).toBe(true);
       await page.evaluate(() => {
         const scene = (window as BladeWindow).__gk!.playScene;
-        scene.heroX = 1560;
-        scene.heroY = 830;
+        scene.killEnemy(scene.miniBoss!, false);
       });
-      await expect.poll(async () => (await readBlade(page)).phase, stepBudget).toBe('blessing');
-      await page.keyboard.press('1');
-      await expect.poll(async () => (await readBlade(page)).phase, stepBudget).toBe('overworld');
-      const afterDraft = await readBlade(page);
-      expect(afterDraft.bossHp).toBe(0);
-      expect(Object.keys(afterDraft.blessings)).toHaveLength(1);
+      await expect.poll(async () => (await readBlade(page)).relics.length, stepBudget).toBe(1);
+      await page.evaluate(() => {
+        const scene = (window as BladeWindow).__gk!.playScene;
+        scene.heroX = scene.relics[0]!.x;
+        scene.heroY = scene.relics[0]!.y;
+      });
+      await expect.poll(async () => (await readBlade(page)).skills, stepBudget).toEqual(['whirlwind']);
 
       await page.evaluate(() => {
         const enemy = (window as BladeWindow).__gk!.playScene.enemies[0]!;
@@ -768,14 +774,14 @@ test.describe('Chrono Blade restarts after the boss', () => {
       await stopAutoCleave(page);
       await waitSceneClock(page, 220);
       const beforeDash = await aimAtTarget(page, 'dash');
-      await page.keyboard.press('Shift');
+      await holdAndReleaseDash(page);
       await expect.poll(async () => (await readBlade(page)).enemyHp, stepBudget).toBeLessThan(beforeDash.hp);
       expect((await readBlade(page)).swingCount).toBe(beforeDash.swingCount + 1);
       expect(errors).toEqual([]);
     });
   }
 
-  test('queued level-up drafts in the boss arena return to the boss fight', async ({ page }) => {
+  test('XP level-up in the boss arena stays in the boss fight without interrupting combat', async ({ page }) => {
     test.setTimeout(slow(12000));
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -783,20 +789,14 @@ test.describe('Chrono Blade restarts after the boss', () => {
     await enterBladeBoss(page);
     const bossHp = (await readBlade(page)).bossHp;
 
-    // One XP orb crosses both level-2 and level-3 draft milestones.
+    // One XP orb crosses both level 2 and level 3; 1.13.0 removes blessing drafts so combat stays live.
     await page.evaluate((xp) => {
       const scene = (window as BladeWindow).__gk!.playScene;
       scene.spawnOrb('xp', scene.heroX, scene.heroY, xp);
     }, xpForLevel(1) + xpForLevel(2));
-    await expect.poll(async () => (await readBlade(page)).phase, stepBudget).toBe('blessing');
-    expect(await readBlade(page)).toMatchObject({ level: 3, pendingBlessingPicks: 1 });
-    await page.keyboard.press('1');
-    expect(await readBlade(page)).toMatchObject({ phase: 'blessing', pendingBlessingPicks: 0 });
-    await page.keyboard.press('1');
-    await expect.poll(async () => (await readBlade(page)).phase, stepBudget).toBe('boss');
-    const afterDraft = await readBlade(page);
-    expect(afterDraft.bossHp).toBe(bossHp);
-    expect(Object.values(afterDraft.blessings).reduce((total, rank) => total + rank, 0)).toBe(2);
+    await expect.poll(async () => (await readBlade(page)).level, stepBudget).toBe(3);
+    const afterLevelUp = await readBlade(page);
+    expect(afterLevelUp).toMatchObject({ phase: 'boss', level: 3, bossHp });
     expect(errors).toEqual([]);
   });
 });
@@ -937,7 +937,10 @@ for (const touch of [false, true]) test.describe(`Chrono Blade ${touch ? 'mobile
         if (bossHp === null) play.run.stats.kills = play.gateQuota - 9;
         else play.bossState!.hp = Math.round(play.bossState!.maxHp * bossHp / 100);
         play.activeSeconds = 30;
-        Object.assign(play.run.stats, { parries: 5, blocks: 3, chronoBreaks: 2, parryableHitsTaken: 2, armorBreaks: 2, lastDamageAt: 7 });
+        Object.assign(play.run.stats, {
+          parries: 5, perfectParries: 5, iais: 2, blocks: 3, chronoBreaks: 2,
+          parryableHitsTaken: 2, armorBreaks: 2, lastDamageAt: 7,
+        });
         if (timeUp) {
           play.run.timeLeft = 0;
           play.finishRun('timeUp');
@@ -971,9 +974,11 @@ for (const touch of [false, true]) test.describe(`Chrono Blade ${touch ? 'mobile
       expect(lines['cb-results-skill']?.text).toBe(lang === 'en'
         ? 'Armor breaks 2 · No-hit 23s' : '破甲 2 · 最長無傷 23 秒');
       expect(lines['cb-results-parry']?.text).toBe(lang === 'en'
-        ? 'Parries 5 · Blocks 3 · Chrono breaks 2 · Perfect 50%' : '彈反 5 · 格擋 3 · 時光破綻 2 · 完美率 50%');
+        ? 'Perfect guards 5 · Timed iai 2 · Blocks 3 · Chrono breaks 2 · Guard timing 50%'
+        : '精準防禦 5 · 精準居合 2 · 格擋 3 · 時光破綻 2 · 精準率 50%');
       expect(lines['cb-results-next-unlock']?.text).toBeTruthy();
-      const details = results.lines.filter((line) => ['cb-results-parry', 'cb-results-skill', 'cb-results-progress', 'cb-results-near-miss',
+      const details = results.lines.filter((line) => ['cb-results-parry', 'cb-results-skill', 'cb-results-counter',
+        'cb-results-owned-skills', 'cb-results-progress', 'cb-results-near-miss',
         'cb-results-next-unlock'].includes(line.name)).sort((a, b) => a.top - b.top);
       const rowBottom = Math.max(...results.lines.filter((line) => !line.name).map((line) => line.bottom));
       expect(details[0]!.top).toBeGreaterThan(rowBottom);
