@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  clampDdaStep, ddaMultipliers, fanChargeIsDue, fanIsDue, isTierUnlocked, minionAttackMultiplier, nextDdaStep, stepFanTimer, TIER_IDS, TIERS, type DdaOutcome,
+  clampDdaStep, ddaMultipliers, fanChargeIsDue, fanIsDue, leapFitsBeforeFan, isTierUnlocked, minionAttackMultiplier, nextDdaStep, stepFanTimer, TIER_IDS, TIERS, type DdaOutcome,
 } from './difficulty.ts';
 import {
   applyBossDamage, applyPadUpgrade, bossDifficulty, bossStaggerGain, calculateRunShards, combatStatsForLoop,
@@ -226,5 +226,14 @@ describe('Chrono Blade difficulty tiers', () => {
     expect(shouldShowForgeHint({ ...run, tier: 'normal', gold: 40 }, false)).toBe(true);
     expect(shouldShowForgeHint({ ...run, tier: 'hard', gold: 40 }, true)).toBe(false);
     expect(shouldShowForgeHint({ ...run, tier: 'demon', gold: 500, armorTier: 4, weaponTier: 4 }, false)).toBe(false);
+  });
+});
+
+describe('leapFitsBeforeFan', () => {
+  it('rejects a leap that would land after the fan charge is due', () => {
+    expect(leapFitsBeforeFan(2.02, 0.72)).toBe(true);
+    expect(leapFitsBeforeFan(2.04, 0.72)).toBe(false);
+    // Full mercy stretches the 0.72 s leap to about 0.97 s.
+    expect(leapFitsBeforeFan(2.02, 0.72 * 1.35)).toBe(false);
   });
 });

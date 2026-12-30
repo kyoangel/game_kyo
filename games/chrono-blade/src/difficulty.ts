@@ -170,3 +170,8 @@ export function fanIsDue(elapsed: number): boolean {
 export function fanChargeIsDue(elapsed: number): boolean {
   return elapsed >= FAN_INTERVAL - FAN_CHARGE_LEAD;
 }
+
+/** A leap cannot be interrupted, so it may only start if the fan can still charge on time after landing. */
+export function leapFitsBeforeFan(elapsed: number, leapSeconds: number): boolean {
+  return !fanChargeIsDue(elapsed + leapSeconds);
+}

@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { ensureTextures, getKit, type Fx, type GameInput, type Kit } from '@gf/game-kit';
 import { ensureChronoBladeArt } from './art.ts';
 import {
-  ddaMultipliers, FAN_CHARGE_TIME, fanChargeIsDue, GUARD_MOVE_MULT,
+  ddaMultipliers, FAN_CHARGE_TIME, fanChargeIsDue, leapFitsBeforeFan, GUARD_MOVE_MULT,
   minionAttackMultiplier, PARRY_FOCUS_MS, PARRY_LATE_MS, PARRY_PUNISH_MULT, PARRY_STUN_SECONDS,
   stepFanTimer, TIERS,
 } from './difficulty.ts';
@@ -2317,7 +2317,10 @@ export class PlayScene extends Phaser.Scene {
         this.bossSprite.setY(Math.sin(this.worldTime * 5) * 6);
         const fanDue = fanChargeIsDue(this.fanElapsed);
         if (fanDue || this.bossAiTimer <= 0) {
-          if (fanDue || Math.random() < 0.55) {
+          const leapSeconds = 0.72 * this.ddaDebug.cooldownMult / enragedMult;
+          // Only tiers that need a reflect to break armour promise a fan every FAN_INTERVAL.
+          const leapTooLate = TIERS[this.run.tier].parryRequired && !leapFitsBeforeFan(this.fanElapsed, leapSeconds);
+          if (fanDue || leapTooLate || Math.random() < 0.55) {
             this.startBossFan();
           } else {
             this.bossAiState = 'leapUp';

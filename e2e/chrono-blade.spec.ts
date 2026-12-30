@@ -358,8 +358,7 @@ test('Beginner parry chain triggers Chrono Break and the punish bonus lasts for 
   expect(result).toEqual({ refusedDuringTapCooldown: true, punishRatio: 3, parries: 2, breaks: 1, goldDrop: 16 });
 });
 
-// @manual while the game misses this guarantee (fan fires at 3.7s, PlayScene.ts stalk-only charge); open decision, do not loosen.
-test('Chrono Blade guarantees a fan on Hard even when the boss rolls consecutive leaps', { tag: '@manual' }, async ({ page }) => {
+test('Chrono Blade guarantees a fan on Hard even when the boss rolls consecutive leaps', async ({ page }) => {
   await page.addInitScript((key) => {
     localStorage.setItem(key, JSON.stringify({ difficulty: 'hard', clearedTiers: ['normal'] }));
   }, metaKey);
