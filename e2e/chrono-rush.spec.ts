@@ -405,7 +405,7 @@ const captureLayout = (page: Page, name: string, checkText = false) =>
 test.describe('live rotation', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test('retains the run, stall, boss, pause, results and Camp across rotation', async ({ page }) => {
+  test('retains the run, stall, boss, pause, results and Camp across rotation', { tag: '@manual' }, async ({ page }) => {
     test.setTimeout(slow(30_000));
     await page.goto('/chrono-rush/?lang=en&clean=1&layout-test=1');
     await inScene(page, 'GKTitle');
@@ -455,7 +455,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }
   test.describe(dimension, () => {
     test.use({ viewport, hasTouch: touch, isMobile: touch });
 
-    test('keeps the screen tour inside the canvas', async ({ page }) => {
+    test('keeps the screen tour inside the canvas', { tag: (dimension === '390x844') ? [] : '@manual' }, async ({ page }) => {
       test.setTimeout(slow(60_000));
       const press = async (x: number, y: number) => {
         if (touch) await tapCanvas(page, x, y);

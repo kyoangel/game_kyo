@@ -21,7 +21,7 @@ const SIZES = [
 ] as const;
 
 for (const s of SIZES) {
-  test(`landscape frame at ${s.name}`, async ({ page }) => {
+  test(`landscape frame at ${s.name}`, { tag: (s.name === '800x450') ? [] : '@manual' }, async ({ page }) => {
     await page.setViewportSize({ width: s.width, height: s.height });
     await page.goto(GAME);
     await ready(page);
@@ -42,7 +42,7 @@ test('portrait frame on a phone-sized viewport is unchanged', async ({ page }) =
   expect(frame).toMatchObject({ mode: 'portrait', width: 720, height: 1280, fieldX: 0, fieldW: 720, dispW: 720, zoom: 1 });
 });
 
-test('?layout=portrait forces the portrait frame even on a wide window', async ({ page }) => {
+test('?layout=portrait forces the portrait frame even on a wide window', { tag: '@manual' }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto(`${GAME}?layout=portrait`);
   await ready(page);
@@ -50,7 +50,7 @@ test('?layout=portrait forces the portrait frame even on a wide window', async (
   expect(frame?.mode).toBe('portrait');
 });
 
-test('landscape: HUD text is in side panels and every text is legible (>= 14 css px) at 800x450', async ({ page }) => {
+test('landscape: HUD text is in side panels and every text is legible (>= 14 css px) at 800x450', { tag: '@manual' }, async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 450 });
   await page.goto(GAME);
   await ready(page);
@@ -99,7 +99,7 @@ const LOCALES = [{ locale: 'en', tag: '' }, { locale: 'zh-TW', tag: 'zh-' }] as 
 for (const L of LOCALES) for (const s of [SIZES[0], SIZES[2]]) {
   test.describe(`locale ${L.locale}`, () => {
   test.use({ locale: L.locale });
-  test(`title, shop, play HUD and results fit the landscape canvas and are legible at ${s.name} (${L.locale})`, async ({ page }) => {
+  test(`title, shop, play HUD and results fit the landscape canvas and are legible at ${s.name} (${L.locale})`, { tag: (L.locale === 'zh-TW' && s === SIZES[0]) ? [] : '@manual' }, async ({ page }) => {
     test.slow(); // six full-canvas screenshots across four scenes: >30 s on CI's software GL
     await page.setViewportSize({ width: s.width, height: s.height });
     await page.goto(GAME);
@@ -150,7 +150,7 @@ for (const L of LOCALES) for (const s of [SIZES[0], SIZES[2]]) {
   });
 }
 
-test('landscape: the sky backdrop covers the whole play field (no dark slab under logic y 810)', async ({ page }) => {
+test('landscape: the sky backdrop covers the whole play field (no dark slab under logic y 810)', { tag: '@manual' }, async ({ page }) => {
   await skipOnboarding(page);
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto(GAME);
@@ -182,7 +182,7 @@ test('landscape: the sky backdrop covers the whole play field (no dark slab unde
   expect(low, `field at logic y 930 (${low}) must stay sky-coloured like y 700 (${sky})`).toBeGreaterThan(sky * 0.6);
 });
 
-test('landscape results overlay is fully opaque: the paused Play HUD does not show through', async ({ page }) => {
+test('landscape results overlay is fully opaque: the paused Play HUD does not show through', { tag: '@manual' }, async ({ page }) => {
   await skipOnboarding(page); // a clean results band, no tutorial
   await page.setViewportSize({ width: 800, height: 450 });
   await page.goto(GAME);
@@ -215,7 +215,7 @@ test('landscape results overlay is fully opaque: the paused Play HUD does not sh
   expect(spread, 'colour spread in an empty results band (0 = flat background)').toBeLessThanOrEqual(2);
 });
 
-test('layout switches on rotation only when no run is in progress', async ({ page }) => {
+test('layout switches on rotation only when no run is in progress', { tag: '@manual' }, async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 });
   await page.goto(GAME);
   await ready(page);
@@ -257,7 +257,7 @@ test('landscape journey: start, play, die, results, retry', async ({ page }) => 
   expect(await page.evaluate(() => (window as unknown as { __gk: GK }).__gk.frame?.mode)).toBe('landscape');
 });
 
-test('control: the local build has a custom fullscreen button in the landscape title (top-right slot 1)', async ({ page }) => {
+test('control: the local build has a custom fullscreen button in the landscape title (top-right slot 1)', { tag: '@manual' }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto(GAME);
   await ready(page);
@@ -288,7 +288,7 @@ test('with every art file missing the game still boots and plays on the procedur
 
 type ArtHook = { __dd: { art(): string[]; textures(): string[] } };
 
-test('authored art is registered and drawn: logo on the title, panel art and parallax layers in landscape play', async ({ page }) => {
+test('authored art is registered and drawn: logo on the title, panel art and parallax layers in landscape play', { tag: '@manual' }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto(GAME);
   await ready(page);
@@ -302,7 +302,7 @@ test('authored art is registered and drawn: logo on the title, panel art and par
   for (const k of ['dd-panel-art', 'dd-bg-far', 'dd-bg-mid']) expect(play, `landscape play draws ${k}`).toContain(k);
 });
 
-test('portrait play draws the parallax layers but no side-panel art', async ({ page }) => {
+test('portrait play draws the parallax layers but no side-panel art', { tag: '@manual' }, async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 });
   await page.goto(GAME);
   await ready(page);

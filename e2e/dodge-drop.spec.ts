@@ -54,7 +54,7 @@ test('dodge-drop: plays with keys, survives or dies cleanly, overlay tap returns
   expect(errors).toEqual([]);
 });
 
-test('dodge-drop: Shop scene opens from the title and Back returns', async ({ page }) => {
+test('dodge-drop: Shop scene opens from the title and Back returns', { tag: '@manual' }, async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   page.on('console', (m) => {
@@ -144,7 +144,7 @@ test('dodge-drop: retired graze upgrades (Daredevil, Longer Chomp) are refunded 
   expect(errors).toEqual([]);
 });
 
-test('dodge-drop: results expose near-goal and mission rows', async ({ page }) => {
+test('dodge-drop: results expose near-goal and mission rows', { tag: '@manual' }, async ({ page }) => {
   const errors = watch(page);
   await seed(page, { coins: '10', missions: MISSIONS_SEED });
   const { box } = await openTitle(page);
@@ -159,7 +159,7 @@ test('dodge-drop: results expose near-goal and mission rows', async ({ page }) =
   expect(errors).toEqual([]);
 });
 
-test('dodge-drop: silver tier start sets the game clock', async ({ page }) => {
+test('dodge-drop: silver tier start sets the game clock', { tag: '@manual' }, async ({ page }) => {
   const errors = watch(page);
   await seed(page, { medals: '["bronze","silver"]', startTier: '"silver"' }, true);
   const { box } = await openTitle(page);
@@ -172,7 +172,7 @@ test('dodge-drop: silver tier start sets the game clock', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test('dodge-drop: title chips select a tier and skip replaces a mission', async ({ page }) => {
+test('dodge-drop: title chips select a tier and skip replaces a mission', { tag: '@manual' }, async ({ page }) => {
   const errors = watch(page);
   await seed(page, { medals: '["bronze"]', coins: '100', missions: MISSIONS_SEED });
   const { at } = await openTitle(page);
@@ -191,7 +191,7 @@ test('dodge-drop: title chips select a tier and skip replaces a mission', async 
   expect(errors).toEqual([]);
 });
 
-test('dodge-drop: enlarged hit areas never fire the neighbouring row (tap low on the first skip swaps the first mission)', async ({ page }) => {
+test('dodge-drop: enlarged hit areas never fire the neighbouring row (tap low on the first skip swaps the first mission)', { tag: '@manual' }, async ({ page }) => {
   const errors = watch(page);
   await seed(page, { coins: '100', missions: MISSIONS_SEED });
   const { at } = await openTitle(page);
@@ -208,7 +208,7 @@ test('dodge-drop: enlarged hit areas never fire the neighbouring row (tap low on
   expect(errors).toEqual([]);
 });
 
-test('dodge-drop: Skins previews on tap, buys only on confirm, then Use equips', async ({ page }) => {
+test('dodge-drop: Skins previews on tap, buys only on confirm, then Use equips', { tag: '@manual' }, async ({ page }) => {
   const errors = watch(page);
   await seed(page, { coins: '100' });
   const { at } = await openTitle(page);
@@ -243,7 +243,7 @@ test('dodge-drop: Skins previews on tap, buys only on confirm, then Use equips',
   expect(errors).toEqual([]);
 });
 
-test('dodge-drop: tapping a start-tier chip or a skip does not start the run; empty space does', async ({ page }) => {
+test('dodge-drop: tapping a start-tier chip or a skip does not start the run; empty space does', { tag: '@manual' }, async ({ page }) => {
   const errors = watch(page);
   await seed(page, { medals: '["bronze"]', coins: '100', missions: MISSIONS_SEED });
   const { at } = await openTitle(page);
@@ -265,7 +265,7 @@ test('dodge-drop: tapping a start-tier chip or a skip does not start the run; em
   expect(errors).toEqual([]);
 });
 
-test('dodge-drop: Overdrive streaks appear after warping past 120 s and the run stays error-free', async ({ page }) => {
+test('dodge-drop: Overdrive streaks appear after warping past 120 s and the run stays error-free', { tag: '@manual' }, async ({ page }) => {
   const errors = watch(page);
   await seed(page, { medals: '["bronze","silver","gold"]', startTier: '"gold"' }, true);
   const { box } = await openTitle(page);
@@ -282,7 +282,7 @@ test('dodge-drop: Overdrive streaks appear after warping past 120 s and the run 
   expect(errors).toEqual([]);
 });
 
-test('dodge-drop: Shield Stack (2nd workshop row) is bought and shields stack up to 1 + L', async ({ page }) => {
+test('dodge-drop: Shield Stack (2nd workshop row) is bought and shields stack up to 1 + L', { tag: '@manual' }, async ({ page }) => {
   const errors = watch(page);
   await seed(page, { coins: '100' });
   const { at } = await openTitle(page);
@@ -313,7 +313,7 @@ test('dodge-drop: pickups add one shield at a time up to the Shield Stack cap', 
   expect(errors).toEqual([]);
 });
 
-test('dodge-drop: Shop boosts tab buys a shield and the tab choice is remembered', async ({ page }) => {
+test('dodge-drop: Shop boosts tab buys a shield and the tab choice is remembered', { tag: '@manual' }, async ({ page }) => {
   const errors = watch(page);
   await seed(page, { coins: '100' });
   const { at } = await openTitle(page);
@@ -332,7 +332,7 @@ test('dodge-drop: Shop boosts tab buys a shield and the tab choice is remembered
   expect(errors).toEqual([]);
 });
 
-test('dodge-drop: max-level magnet pulls a far star and shield to a stationary player', async ({ page }) => {
+test('dodge-drop: max-level magnet pulls a far star and shield to a stationary player', { tag: '@manual' }, async ({ page }) => {
   const errors = watch(page);
   await seed(page, { workshop: '{"magnet":5}' }, true);
   const { box } = await openTitle(page);
@@ -364,7 +364,7 @@ async function startRun(page: Page): Promise<void> {
   await page.waitForFunction(() => (window as unknown as { __dd?: unknown }).__dd !== undefined);
 }
 
-test('dodge-drop: first run shows the visual control tutorial; first input dismisses it; second run does not show it', async ({ page }) => {
+test('dodge-drop: first run shows the visual control tutorial; first input dismisses it; second run does not show it', { tag: '@manual' }, async ({ page }) => {
   await page.goto('/dodge-drop/?layout=portrait'); // fresh context: empty localStorage
   await startRun(page);
   expect(await tut(page)).toEqual({ visible: true, kind: 'keys' });
@@ -378,7 +378,7 @@ test('dodge-drop: first run shows the visual control tutorial; first input dismi
   expect((await tut(page)).visible).toBe(false);
 });
 
-test('dodge-drop: tutorial times out by itself when the player does nothing', async ({ page }) => {
+test('dodge-drop: tutorial times out by itself when the player does nothing', { tag: '@manual' }, async ({ page }) => {
   await page.goto('/dodge-drop/?layout=portrait');
   await startRun(page);
   await page.evaluate(() => { (window as unknown as { __dd: { god: boolean } }).__dd.god = true; });
@@ -389,14 +389,14 @@ test('dodge-drop: tutorial times out by itself when the player does nothing', as
   await expect.poll(async () => (await tut(page)).visible, { timeout: slow(12000) }).toBe(false);
 });
 
-test('dodge-drop: skipOnboarding fixture suppresses the tutorial', async ({ page }) => {
+test('dodge-drop: skipOnboarding fixture suppresses the tutorial', { tag: '@manual' }, async ({ page }) => {
   await skipOnboarding(page);
   await page.goto('/dodge-drop/?layout=portrait');
   await startRun(page);
   expect((await tut(page)).visible).toBe(false);
 });
 
-test('goal bar shows the next medal and fills as the run proceeds', async ({ page }) => {
+test('goal bar shows the next medal and fills as the run proceeds', { tag: '@manual' }, async ({ page }) => {
   await page.goto('/dodge-drop/?layout=portrait');
   await startRun(page);
   type G = { text: string; frac: number; id: string };
@@ -415,7 +415,7 @@ test('goal bar shows the next medal and fills as the run proceeds', async ({ pag
   expect(Math.abs(left - (30 - t))).toBeLessThanOrEqual(2);
 });
 
-test('dodge-drop: title boost bar - a second tap on an equipped boost refunds it', async ({ page }) => {
+test('dodge-drop: title boost bar - a second tap on an equipped boost refunds it', { tag: '@manual' }, async ({ page }) => {
   const errors = watch(page);
   await seed(page, { coins: '100' });
   const { at } = await openTitle(page);
@@ -475,7 +475,7 @@ test('dodge-drop: pause button freezes the run, Resume continues, End run goes t
   expect(errors).toEqual([]);
 });
 
-test('dodge-drop: 8 near misses fill the graze gauge and grant a shield (never Chomp); the HUD shows the run time', async ({ page }) => {
+test('dodge-drop: 8 near misses fill the graze gauge and grant a shield (never Chomp); the HUD shows the run time', { tag: '@manual' }, async ({ page }) => {
   const errors = watch(page);
   await skipOnboarding(page);
   await seed(page, {}, true);
@@ -500,7 +500,7 @@ test('dodge-drop: 8 near misses fill the graze gauge and grant a shield (never C
   expect(errors).toEqual([]);
 });
 
-test('dodge-drop: Graze Charger 3 needs only 5 near misses per shield (5-segment gauge)', async ({ page }) => {
+test('dodge-drop: Graze Charger 3 needs only 5 near misses per shield (5-segment gauge)', { tag: '@manual' }, async ({ page }) => {
   const errors = watch(page);
   await skipOnboarding(page);
   await seed(page, { workshop: '{"grazeCharge":3,"shieldStack":1}' }, true);

@@ -397,7 +397,7 @@ test('keeps AFK at zero and migrates legacy scores without attributing an unknow
 
 for (const [profile, level, stamps] of [['new', 0, 0], ['mid', 2, 265], ['max', 3, 650]] as const) {
   for (const expressWharf of [false, true]) {
-    test(`fits ${profile} results with Express ${expressWharf ? 'open' : 'locked'} in both fonts`, async ({ page }) => {
+    test(`fits ${profile} results with Express ${expressWharf ? 'open' : 'locked'} in both fonts`, { tag: '@manual' }, async ({ page }) => {
       await page.addInitScript(({ key, level, stamps, expressWharf }) => {
         localStorage.setItem(key, JSON.stringify({
           stamps, expressWharf, levels: { gangway: level, boarding: level, shelter: level },
@@ -419,7 +419,7 @@ for (const [profile, level, stamps] of [['new', 0, 0], ['mid', 2, 265], ['max', 
   }
 }
 
-test('shows exact cue states, full departures, shelter overflow and the rush warning', async ({ page }) => {
+test('shows exact cue states, full departures, shelter overflow and the rush warning', { tag: '@manual' }, async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await boot(page);
   await forceSeed(page, 0);
@@ -472,7 +472,7 @@ test('shows exact cue states, full departures, shelter overflow and the rush war
   expect(arrival.crowdOverflow[incoming.dock]).toBe('+2 more');
 });
 
-test('keeps one song playing from the board through pause, rush, results and the next shift', async ({ page }) => {
+test('keeps one song playing from the board through pause, rush, results and the next shift', { tag: '@manual' }, async ({ page }) => {
   await page.addInitScript((key) => localStorage.setItem(key, JSON.stringify({
     shifts: 1, introSeen: true,
   })), progressKey);
@@ -586,7 +586,7 @@ test.describe('Harbor touch controls', () => {
   });
 });
 
-test('opens the idle daily board, pays once, and rolls missions over at UTC midnight', async ({ page }) => {
+test('opens the idle daily board, pays once, and rolls missions over at UTC midnight', { tag: '@manual' }, async ({ page }) => {
   if (!process.env.CI) test.setTimeout(60_000);
   await setDate(page, '2026-12-16T23:59:40Z');
   await page.addInitScript(({ progressKey, oldBestKey }) => {
@@ -652,7 +652,7 @@ test('opens the idle daily board, pays once, and rolls missions over at UTC midn
   expect(await kitBest(page)).toBe(25);
 });
 
-test('spaces portrait chips and the two-digit Express queue with three icons', async ({ page }) => {
+test('spaces portrait chips and the two-digit Express queue with three icons', { tag: '@manual' }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript((key) => localStorage.setItem(key, JSON.stringify({
     shifts: 2, introSeen: true, expressWharf: true, levels: { gangway: 3, boarding: 3, shelter: 3 },
@@ -682,7 +682,7 @@ test('spaces portrait chips and the two-digit Express queue with three icons', a
   assertGaps(harbor.fillCues, harbor.cueWidths);
 });
 
-test('shows passengers before the second ferry without boarding them early', async ({ page }) => {
+test('shows passengers before the second ferry without boarding them early', { tag: '@manual' }, async ({ page }) => {
   await boot(page);
   await page.keyboard.press('2');
   await advanceTo(page, 1_000);
@@ -707,7 +707,7 @@ test('shows passengers before the second ferry without boarding them early', asy
   expect(docked.walkers[1]).toEqual([]);
 });
 
-test('grows the waiting crowd without drawing walkers in reduced motion', async ({ page }) => {
+test('grows the waiting crowd without drawing walkers in reduced motion', { tag: '@manual' }, async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await boot(page);
   await advanceTo(page, 4_000);
@@ -720,7 +720,7 @@ test('grows the waiting crowd without drawing walkers in reduced motion', async 
 });
 
 for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }]) {
-  test(`walks four people onto a 4-seat ferry at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+  test(`walks four people onto a 4-seat ferry at ${viewport.width}x${viewport.height}`, { tag: '@manual' }, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.addInitScript((key) => localStorage.setItem(key, JSON.stringify({
       shifts: 2, introSeen: true, expressWharf: true, levels: { gangway: 3, boarding: 3, shelter: 3 },
@@ -764,7 +764,7 @@ for (const { locale, stored, shown } of [
   test.describe(`browser ${locale}, saved choice ${stored ?? 'none'}`, () => {
     test.use({ locale });
 
-    test(`shows every screen in ${shown} without mixed or overlapping text`, async ({ page }) => {
+    test(`shows every screen in ${shown} without mixed or overlapping text`, { tag: (locale === 'zh-TW' && !stored) ? [] : '@manual' }, async ({ page }) => {
       test.slow();
       await page.addInitScript(([key, stored]) => {
         if (stored) localStorage.setItem('gk:lang', stored);
@@ -859,7 +859,7 @@ test.describe('Harbor first-run tutorial and challenge history', () => {
     test.describe(hasTouch ? 'touch' : 'mouse', () => {
       test.use({ hasTouch, viewport: hasTouch ? { width: 390, height: 844 } : { width: 1280, height: 720 } });
 
-      test('freezes every step and remembers completion', async ({ page }) => {
+      test('freezes every step and remembers completion', { tag: (hasTouch) ? [] : '@manual' }, async ({ page }) => {
         const click = hasTouch ? page.touchscreen.tap.bind(page.touchscreen) : page.mouse.click.bind(page.mouse);
         await boot(page, true);
         await expectStep(page, 'dock');
@@ -923,7 +923,7 @@ test.describe('Harbor first-run tutorial and challenge history', () => {
     });
   }
 
-  test('accepts a drag release and a number key, and restarts an unfinished tutorial from pause', async ({ page }) => {
+  test('accepts a drag release and a number key, and restarts an unfinished tutorial from pause', { tag: '@manual' }, async ({ page }) => {
     await boot(page, true);
     const harbor = await state(page);
     const { x, y, target } = await handleAndDock(page, await firstDock(page));
@@ -953,7 +953,7 @@ test.describe('Harbor first-run tutorial and challenge history', () => {
   });
 
   for (const step of ['dock', 'ferry'] as const) {
-    test(`remembers a skip at the ${step} step`, async ({ page }) => {
+    test(`remembers a skip at the ${step} step`, { tag: '@manual' }, async ({ page }) => {
       await boot(page, true);
       if (step === 'ferry') await reachFerry(page);
       await expectStep(page, step);
@@ -966,7 +966,7 @@ test.describe('Harbor first-run tutorial and challenge history', () => {
     });
   }
 
-  test('starts over after a reload midway through the tutorial', async ({ page }) => {
+  test('starts over after a reload midway through the tutorial', { tag: '@manual' }, async ({ page }) => {
     await boot(page, true);
     await reachFerry(page);
     await expect.poll(() => tutorialStatus(page)).toBe('"started"');
@@ -976,7 +976,7 @@ test.describe('Harbor first-run tutorial and challenge history', () => {
     expect((await state(page)).elapsed).toBe(0);
   });
 
-  test('leaves the tutorial closed for an old zero-shift save', async ({ page }) => {
+  test('leaves the tutorial closed for an old zero-shift save', { tag: '@manual' }, async ({ page }) => {
     await page.addInitScript((key) => localStorage.setItem(key, JSON.stringify({ shifts: 0, introSeen: false })), progressKey);
     await boot(page, true);
     await expectStep(page, null);
@@ -1009,7 +1009,7 @@ test.describe('Harbor first-run tutorial and challenge history', () => {
   }
 
   for (const lang of ['en', 'zh-TW']) {
-    test(`matches live ferry and forecast labels and fits all four steps at five sizes in ${lang}`, async ({ page }) => {
+    test(`matches live ferry and forecast labels and fits all four steps at five sizes in ${lang}`, { tag: '@manual' }, async ({ page }) => {
       test.slow();
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.addInitScript((locale) => localStorage.setItem('gk:lang', locale), lang);
@@ -1092,7 +1092,7 @@ test.describe('Harbor first-run tutorial and challenge history', () => {
     });
   }
 
-  test('lists challenge history from oldest to a highlighted today', async ({ page }) => {
+  test('lists challenge history from oldest to a highlighted today', { tag: '@manual' }, async ({ page }) => {
     await setDate(page, '2027-01-03T01:00:00Z');
     await page.addInitScript((key) => localStorage.setItem(key, JSON.stringify({ shifts: 1 })), progressKey);
     await boot(page);

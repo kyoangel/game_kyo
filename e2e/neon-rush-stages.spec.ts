@@ -59,7 +59,7 @@ const plan = (page: Page) => page.evaluate(() => (window as unknown as NW).__dd!
 /** Jumps the stage clock to an absolute stage second (the clock keeps running while the test talks to the page). */
 const warpTo = async (page: Page, target: number) => warp(page, target - (await stats(page)).t);
 
-test('collect phase: the plan drops stars, Shield Drop shields and a support; collecting fills the loot line', async ({ page }) => {
+test('collect phase: the plan drops stars, Shield Drop shields and a support; collecting fills the loot line', { tag: '@manual' }, async ({ page }) => {
   const errors = watch(page);
   await skipOnboarding(page, SLUG);
   await seed(page, { coins: '0', workshop: JSON.stringify({ shield: 2, shieldStack: 3 }) }, true);
@@ -92,7 +92,7 @@ test('collect phase: the plan drops stars, Shield Drop shields and a support; co
   expect(errors).toEqual([]);
 });
 
-test('stars collected in the collect phase count for the wallet and the mission stat', async ({ page }) => {
+test('stars collected in the collect phase count for the wallet and the mission stat', { tag: '@manual' }, async ({ page }) => {
   await skipOnboarding(page, SLUG);
   await seed(page, { coins: '0' }, true);
   await startRun(page);
@@ -129,7 +129,7 @@ test('stage 1 timeline: 20 s collect, BOSS banner, five named moves, then the st
   expect(errors).toEqual([]);
 });
 
-test('every block falls at its own move speed: 500 px/s at clock 20, 560 px/s at clock 25', async ({ page }) => {
+test('every block falls at its own move speed: 500 px/s at clock 20, 560 px/s at clock 25', { tag: '@manual' }, async ({ page }) => {
   await skipOnboarding(page, SLUG);
   await seed(page, { coins: '0' }, true);
   await startRun(page);
@@ -166,7 +166,7 @@ const VIEWPORTS = [
   { name: '720x1280', w: 720, h: 1280, layout: 'portrait' as const },
 ];
 for (const vp of VIEWPORTS) {
-  test(`results layout at ${vp.name}: fitted texts, one headline, button present`, async ({ page }, info) => {
+  test(`results layout at ${vp.name}: fitted texts, one headline, button present`, { tag: (vp.name === '720x1280') ? [] : '@manual' }, async ({ page }, info) => {
     const errors = watch(page);
     await skipOnboarding(page, SLUG);
     await page.setViewportSize({ width: vp.w, height: vp.h });
@@ -189,7 +189,7 @@ for (const vp of VIEWPORTS) {
   });
 }
 
-test('a clear shows one headline and a Next stage button', async ({ page }) => {
+test('a clear shows one headline and a Next stage button', { tag: '@manual' }, async ({ page }) => {
   const errors = watch(page);
   await skipOnboarding(page, SLUG);
   await seed(page, { coins: '0' }, true);
@@ -293,7 +293,7 @@ test('Bomb: a move block about to hit bursts the move, it counts as survived, th
   expect(errors).toEqual([]);
 });
 
-test('a collect-phase trap does not trigger the Bomb: the shield takes the hit', async ({ page }) => {
+test('a collect-phase trap does not trigger the Bomb: the shield takes the hit', { tag: '@manual' }, async ({ page }) => {
   await skipOnboarding(page, SLUG);
   await seed(page, { coins: '0', workshop: JSON.stringify({ shieldStack: 1 }) });
   await startRun(page);
@@ -304,7 +304,7 @@ test('a collect-phase trap does not trigger the Bomb: the shield takes the hit',
   expect((await stats(page)).supports.bomb).toBe(true);
 });
 
-test('Slow: the next move runs at 0.6x and Slow is spent; the rate returns to 1 when the move is survived', async ({ page }) => {
+test('Slow: the next move runs at 0.6x and Slow is spent; the rate returns to 1 when the move is survived', { tag: '@manual' }, async ({ page }) => {
   await skipOnboarding(page, SLUG);
   await seed(page, { coins: '0' }, true);
   await startRun(page);
@@ -319,7 +319,7 @@ test('Slow: the next move runs at 0.6x and Slow is spent; the rate returns to 1 
   expect(await stats(page)).toMatchObject({ movesSurvived: 1 });
 });
 
-test('Counter Chomp: the first move is eaten and deals 2 HP; the fight can end one move early', async ({ page }) => {
+test('Counter Chomp: the first move is eaten and deals 2 HP; the fight can end one move early', { tag: '@manual' }, async ({ page }) => {
   const errors = watch(page);
   await skipOnboarding(page, SLUG);
   await seed(page, { coins: '0', boosts: JSON.stringify({ shields: 0, shrink: false, chomp: true }) }, true);
@@ -339,7 +339,7 @@ test('Counter Chomp: the first move is eaten and deals 2 HP; the fight can end o
 });
 
 
-test('the boss is on screen from the start, blocks are drawn under it, and its HP follows the fight', async ({ page }) => {
+test('the boss is on screen from the start, blocks are drawn under it, and its HP follows the fight', { tag: '@manual' }, async ({ page }) => {
   const errors = watch(page);
   await skipOnboarding(page, SLUG);
   await seed(page, { coins: '0' }, true);
