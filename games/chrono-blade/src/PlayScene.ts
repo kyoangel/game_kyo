@@ -1044,14 +1044,20 @@ export class PlayScene extends Phaser.Scene {
       this.dismissStartGuide();
     }
 
+    if (this.awaitingFirstInput) {
+      // Until the player acts, only the idle pose and HUD run: no clock, enemies, auto attack or rewards.
+      this.updateHeroMovement(dt, vec);
+      this.updateGuardVisuals();
+      this.syncMusic();
+      this.updateHud();
+      return;
+    }
 
-    if (!this.awaitingFirstInput) {
-      this.activeSeconds += Math.min(dt, this.run.timeLeft);
-      this.run.timeLeft = Math.max(0, this.run.timeLeft - dt);
-      if (this.run.timeLeft <= 0) {
-        this.finishRun('timeUp');
-        return;
-      }
+    this.activeSeconds += Math.min(dt, this.run.timeLeft);
+    this.run.timeLeft = Math.max(0, this.run.timeLeft - dt);
+    if (this.run.timeLeft <= 0) {
+      this.finishRun('timeUp');
+      return;
     }
 
     this.swingCooldown = Math.max(0, this.swingCooldown - dt);

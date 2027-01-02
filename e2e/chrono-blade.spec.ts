@@ -40,6 +40,7 @@ interface BladeScene {
   game: Phaser.Game;
   kit: { start(): void; save: { setJSON(key: string, value: unknown): Promise<void> } };
   ready: boolean;
+  runEnded: boolean;
   tierDebug: { tier: RunState['tier']; step: number; quota: number; minionAtkMult: number; effectiveMinionAtkMult: number };
   run: RunState;
   meta: MetaSave;
@@ -129,6 +130,113 @@ async function startBlade(page: Page, budget = stepBudget, lang = 'en'): Promise
   await canvas.click({ position: { x: bounds.width / 2, y: bounds.height * 353 / 720 } });
   await waitForOverworld(page, budget);
 }
+
+/** Skip the opening wait, which holds enemies, auto attack and rewards until the first input. */
+async function beginCombat(page: Page): Promise<void> {
+  await page.evaluate(() => { (window as BladeWindow).__gk!.playScene.awaitingFirstInput = false; });
+}
+
+/** The clock, enemies and auto attack all run. */
+async function waitForCombat(page: Page, before: { enemies: number[][]; timeLeft: number }): Promise<void> {
+  await page.waitForFunction(({ enemies, timeLeft }) => {
+    const play = (window as BladeWindow).__gk!.playScene;
+    return play.activeSeconds > 0 && play.run.timeLeft !== timeLeft && play.swingCount > 0
+      && play.enemies.some((enemy, i) => enemy.x !== enemies[i]?.[0] || enemy.y !== enemies[i]?.[1]);
+  }, { enemies: before.enemies, timeLeft: before.timeLeft }, stepBudget);
+}
+
+test('Chrono Blade holds combat until the first input, then starts everything together', { tag: '@manual' }, async ({ page }, testInfo) => {
+  test.setTimeout(slow(45_000)); // 10 s of real idle time, plus the boot and two waits.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await startBlade(page);
+
+  // The title click starts the run. Leave all gameplay controls untouched after that.
+  const observation = await page.evaluate(async () => {
+    const sample = () => {
+      const play = (window as BladeWindow).__gk!.playScene;
+      return {
+        tier: play.run.tier,
+        phase: play.run.phase,
+        ended: play.runEnded,
+        hp: play.run.hp,
+        gold: play.run.gold,
+        xp: play.run.xp,
+        level: play.run.level,
+        swings: play.swingCount,
+        enemies: play.enemies.map(({ x, y }) => [x, y]),
+        kills: play.run.stats.kills,
+        timeLeft: play.run.timeLeft,
+        activeSeconds: play.activeSeconds,
+        worldTime: play.worldTime,
+        awaitingFirstInput: play.awaitingFirstInput,
+      };
+    };
+    const start = sample();
+    const startedAt = performance.now();
+    await new Promise<void>((resolve) => setTimeout(resolve, 10_000));
+    return { start, end: sample(), elapsedMs: Math.round(performance.now() - startedAt) };
+  });
+
+  await testInfo.attach('idle-observation', {
+    body: JSON.stringify(observation, null, 2),
+    contentType: 'application/json',
+  });
+  expect(observation.start.tier).toBe('beginner');
+  const { worldTime: startWorldTime, ...before } = observation.start;
+  const { worldTime: endWorldTime, ...after } = observation.end;
+  expect(after.kills, 'kills in a fresh run after 10 seconds without gameplay input').toBe(0);
+  expect(after.ended, 'the run is still going').toBe(false);
+  expect(after.hp, 'hero HP is untouched').toBe(before.hp);
+  expect(after).toEqual(before);
+  expect(endWorldTime, 'the scene keeps animating while it waits').toBeGreaterThan(startWorldTime);
+
+  // A short step is the first input. The clock, enemies and auto attack all start, and the hero then stands still.
+  await page.keyboard.down('KeyD');
+  await page.waitForFunction(() => !(window as BladeWindow).__gk!.playScene.awaitingFirstInput, undefined, stepBudget);
+  await page.keyboard.up('KeyD');
+  await waitForCombat(page, before);
+});
+
+test.describe('Chrono Blade first input', () => {
+  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+
+  for (const input of ['touch joystick', 'touch GUARD button', 'Space tap'] as const) {
+    test(`${input} ends the opening wait and starts combat`, { tag: '@manual' }, async ({ page }) => {
+      await startBlade(page);
+      const opening = () => page.evaluate(() => {
+        const play = (window as BladeWindow).__gk!.playScene;
+        return {
+          waiting: play.awaitingFirstInput, activeSeconds: play.activeSeconds, timeLeft: play.run.timeLeft,
+          hp: play.run.hp, kills: play.run.stats.kills, swings: play.swingCount, heroX: play.heroX,
+          enemies: play.enemies.map(({ x, y }) => [x, y]),
+        };
+      });
+      const before = await opening();
+      expect(before).toMatchObject({ waiting: true, activeSeconds: 0, kills: 0, swings: 0 });
+
+      const box = (await page.locator('canvas').boundingBox())!;
+      const at = (x: number, y: number) => ({ x: box.x + x * box.width / 1280, y: box.y + y * box.height / 720 });
+      const cdp = await page.context().newCDPSession(page);
+      const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: { x: number; y: number }[]) =>
+        cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+
+      if (input === 'Space tap') await page.keyboard.down('Space');
+      else await touch('touchStart', [input === 'touch joystick' ? at(260, 520) : at(1180, 652)]);
+      if (input === 'touch joystick') {
+        await page.waitForTimeout(500);
+        expect(await opening(), 'a resting thumb is not a move yet').toEqual(before);
+        await touch('touchMove', [at(340, 520)]);
+      }
+      await page.waitForFunction(() => !(window as BladeWindow).__gk!.playScene.awaitingFirstInput, undefined, stepBudget);
+      if (input === 'touch joystick') {
+        await page.waitForFunction((x) => (window as BladeWindow).__gk!.playScene.heroX > x, before.heroX, stepBudget);
+      }
+      if (input === 'Space tap') await page.keyboard.up('Space');
+      else await touch('touchEnd', []);
+      await waitForCombat(page, before);
+    });
+  }
+});
 
 for (const touch of [false, true]) test.describe(`Chrono Blade Camp tier pills on ${touch ? 'touch' : 'desktop'}`, () => {
   const viewport = touch ? { width: 844, height: 390 } : { width: 1280, height: 720 };
@@ -243,6 +351,7 @@ function waitForResultsAction(page: Page) {
 }
 
 async function reachBladeGate(page: Page, budget = stepBudget): Promise<void> {
+  await beginCombat(page);
   await page.evaluate(() => {
     const scene = (window as BladeWindow).__gk!.playScene;
     scene.run.stats.kills = scene.gateQuota;
@@ -428,6 +537,7 @@ async function waitSceneClock(page: Page, millis: number, budget = { timeout: sl
 }
 
 async function killPack(page: Page): Promise<void> {
+  await beginCombat(page);
   await page.evaluate(() => {
     const scene = (window as BladeWindow).__gk!.playScene;
     scene.heroX = 1000;
@@ -493,6 +603,7 @@ test.describe('Chrono Blade combat and waves', () => {
 
   test('XP level-ups stay in overworld and mini-boss relics grant all three skills in order', async ({ page }) => {
     await startBlade(page);
+    await beginCombat(page);
     const firstBurst = xpForLevel(1) + xpForLevel(2) + xpForLevel(3);
     const secondBurst = Array.from({ length: 7 }, (_, i) => xpForLevel(i + 4)).reduce((sum, xp) => sum + xp, 0);
     await page.evaluate(({ first, second }) => {
@@ -592,6 +703,7 @@ test.describe('Chrono Blade combat and waves', () => {
     test(`auto-cleave and hold-Space dash work with ${skills.join(' + ') || 'no skills'}`, { tag: (skills[0] !== 'whirlwind') ? [] : '@manual' }, async ({ page }) => {
       test.setTimeout(slow(20000));
       await startBlade(page);
+      await beginCombat(page);
       await grantSkills(page, skills);
       await page.evaluate(() => {
         const target = (window as BladeWindow).__gk!.playScene.enemies[0]!;
@@ -668,6 +780,7 @@ test.describe('Chrono Blade combat and waves', () => {
     await expect.poll(async () => (await readBlade(page)).alive, stepBudget).toBe(enemyCount);
     const restarted = await readBlade(page);
     expect(restarted).toMatchObject({ phase: 'overworld', gameplayPaused: false, kills: 0, skills: [], meta: saved });
+    await beginCombat(page);
     const beforeCleave = await aimAtTarget(page, 'auto');
     await expect.poll(async () => (await readBlade(page)).enemyHp, stepBudget).toBeLessThan(beforeCleave.hp);
     expect(await page.evaluate((key) => localStorage.getItem(key), metaKey)).toBe(JSON.stringify(saved));
@@ -746,6 +859,7 @@ test.describe('Chrono Blade restarts after the boss', () => {
       await waitForOverworld(page, resultsBudget);
       const afterRestart = await readBlade(page);
       expect(afterRestart).toMatchObject({ alive: enemyCount, bossHp: 0, skills: [] });
+      await beginCombat(page);
 
       // Defeat the Slime King mini-boss and collect its Whirlwind relic in the restarted run.
       await page.evaluate((share) => {
@@ -1011,6 +1125,7 @@ test.describe('portrait phones', () => {
     const bounds = (await canvas.boundingBox())!;
     await canvas.click({ position: { x: bounds.width / 2, y: bounds.height * 353 / 720 } });
     await waitForOverworld(page);
+    await beginCombat(page); // The clock must be live for the frozen-clock check below to mean anything.
     await page.keyboard.down('KeyS');
     await expect.poll(async () => (await readBlade(page)).gameplayPaused, stepBudget).toBe(false);
     await page.keyboard.up('KeyS');
